@@ -1,0 +1,22 @@
+#pragma once
+/**
+	@file
+	@brief mnova : Nova IVC on the BN254 / Grumpkin cycle built on mcl
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+*/
+#include <mnova/nova.hpp>
+
+namespace mnova {
+
+// initialize mcl (BN_SNARK1 and Grumpkin) and the Poseidon parameters
+inline bool initAll()
+{
+	bool b;
+	init(&b);
+	if (!b) return false;
+	return initPoseidon();
+}
+
+} // mnova

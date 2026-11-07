@@ -1,0 +1,96 @@
+#pragma once
+/**
+	@file
+	@brief C API of mnova : Nova IVC on the BN254 / Grumpkin cycle
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+*/
+#include <mcl/bn_c256.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+	opaque handles
+	The public parameters and the IVC proof have variable sizes, so they are created and destroyed by the functions below.
+*/
+struct mnovaStepCircuit;
+struct mnovaPublicParams;
+struct mnovaRecursiveSNARK;
+
+/*
+	a step circuit z_{i+1} = F(z_i) as R1CS matrices and a witness generator
+	The variables are 0 .. numVars : the column 0 is the constant 1 and the columns 1 .. numVars are the variables.
+	A, B, C : COO triples (row, col, val) with (A z) o (B z) = C z for z = (1, var_1, ..., var_numVars)
+	zInIdx[k] / zOutIdx[k] (k < arity, in [1, numVars]) : the variables of the input / output z
+	witness(W, zIn, userData) : fills W[v - 1] for the variables v = 1 .. numVars given zIn[0 .. arity). W[zInIdx[k] - 1] is set to zIn[k] before the call. return nonzero if success.
+	The arrays are copied by mnovaStepCircuitCreate. witness and userData are kept and called at each step.
+*/
+typedef struct {
+	const uint32_t *Arow; const uint32_t *Acol; const mclBnFr *Aval;
+	const uint32_t *Brow; const uint32_t *Bcol; const mclBnFr *Bval;
+	const uint32_t *Crow; const uint32_t *Ccol; const mclBnFr *Cval;
+	const uint32_t *zInIdx;
+	const uint32_t *zOutIdx;
+	int (*witness)(mclBnFr *W, const mclBnFr *zIn, void *userData);
+	void *userData;
+	uint32_t numCons;
+	uint32_t numVars;
+	uint32_t arity;
+	uint32_t Annz;
+	uint32_t Bnnz;
+	uint32_t Cnnz;
+} mnovaStepCircuitR1CS;
+
+/*
+	initialize the library : mclBn_init(MCL_BN_SNARK1, compiledTimeVar), Grumpkin and the Poseidon parameters
+	compiledTimeVar : MCLBN_COMPILED_TIME_VAR
+	return 1 if success
+	This function is not thread safe. Do not call it while other functions are running.
+*/
+MCL_DLL_API int mnovaInit(int compiledTimeVar);
+
+// return NULL if the circuit is invalid (an index out of range)
+MCL_DLL_API mnovaStepCircuit *mnovaStepCircuitCreate(const mnovaStepCircuitR1CS *c);
+MCL_DLL_API void mnovaStepCircuitDestroy(mnovaStepCircuit *c);
+MCL_DLL_API uint32_t mnovaStepCircuitGetArity(const mnovaStepCircuit *c);
+
+/*
+	public parameters from the step circuit (the shapes of the augmented circuits, the commitment keys and the digest)
+	return NULL if the synthesis fails
+*/
+MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreate(const mnovaStepCircuit *c);
+MCL_DLL_API void mnovaPublicParamsDestroy(mnovaPublicParams *pp);
+MCL_DLL_API uint32_t mnovaPublicParamsGetArity(const mnovaPublicParams *pp);
+// the number of constraints of the primary (BN254 side, primary = 1) or secondary (Grumpkin side, primary = 0) augmented circuit
+MCL_DLL_API uint32_t mnovaPublicParamsGetNumCons(const mnovaPublicParams *pp, int primary);
+MCL_DLL_API uint32_t mnovaPublicParamsGetNumVars(const mnovaPublicParams *pp, int primary);
+// the digest (250 bits) as an element of Fr
+MCL_DLL_API void mnovaPublicParamsGetDigest(mclBnFr *digest, const mnovaPublicParams *pp);
+
+/*
+	create the IVC proof of the base step (i = 0) from z0[0 .. arity)
+	The circuit c must be the one of pp.
+	return NULL if it fails
+*/
+MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKCreate(const mnovaPublicParams *pp, const mnovaStepCircuit *c, const mclBnFr *z0);
+MCL_DLL_API void mnovaRecursiveSNARKDestroy(mnovaRecursiveSNARK *s);
+/*
+	prove one more step (the first call only sets the number of steps to 1 as in microsoft/Nova)
+	return 1 if success
+*/
+MCL_DLL_API int mnovaProveStep(mnovaRecursiveSNARK *s, const mnovaPublicParams *pp, const mnovaStepCircuit *c);
+/*
+	verify the proof of numSteps steps from z0 and write z_numSteps to zOut[0 .. arity)
+	return 1 if valid
+*/
+MCL_DLL_API int mnovaVerify(mclBnFr *zOut, const mnovaRecursiveSNARK *s, const mnovaPublicParams *pp, uint64_t numSteps, const mclBnFr *z0);
+MCL_DLL_API uint64_t mnovaGetNumSteps(const mnovaRecursiveSNARK *s);
+// the current z_i (arity elements, not verified)
+MCL_DLL_API void mnovaGetOutputs(mclBnFr *zi, const mnovaRecursiveSNARK *s);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif

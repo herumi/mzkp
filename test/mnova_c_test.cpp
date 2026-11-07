@@ -1,0 +1,119 @@
+/*
+	test of the C API (this file uses only mnova.h)
+*/
+#include <mnova/mnova.h>
+#include <cybozu/test.hpp>
+#include <stdio.h>
+#include <string.h>
+
+/*
+	z_{i+1} = z_i^3 + z_i + 5
+	variables : 1 = x (in), 2 = x2, 3 = x3, 4 = y (out)
+	x * x = x2 ; x2 * x = x3 ; (x3 + x + 5) * 1 = y
+*/
+static int cubicWitness(mclBnFr *W, const mclBnFr *zIn, void *userData)
+{
+	int *count = (int*)userData;
+	(*count)++;
+	mclBnFr x2, x3, five;
+	mclBnFr_sqr(&x2, &zIn[0]);
+	mclBnFr_mul(&x3, &x2, &zIn[0]);
+	mclBnFr_setInt(&five, 5);
+	W[0] = zIn[0];
+	W[1] = x2;
+	W[2] = x3;
+	mclBnFr_add(&W[3], &x3, &zIn[0]);
+	mclBnFr_add(&W[3], &W[3], &five);
+	return 1;
+}
+
+static void cubic(mclBnFr *y, const mclBnFr *x)
+{
+	mclBnFr t, five;
+	mclBnFr_sqr(&t, x);
+	mclBnFr_mul(&t, &t, x);
+	mclBnFr_add(&t, &t, x);
+	mclBnFr_setInt(&five, 5);
+	mclBnFr_add(y, &t, &five);
+}
+
+CYBOZU_TEST_AUTO(init)
+{
+	CYBOZU_TEST_EQUAL(mnovaInit(MCLBN_COMPILED_TIME_VAR), 1);
+}
+
+CYBOZU_TEST_AUTO(cubic)
+{
+	const uint32_t Arow[] = { 0, 1, 2, 2, 2 };
+	const uint32_t Acol[] = { 1, 2, 3, 1, 0 };
+	mclBnFr Aval[5];
+	const int AvalInt[] = { 1, 1, 1, 1, 5 };
+	for (int i = 0; i < 5; i++) mclBnFr_setInt(&Aval[i], AvalInt[i]);
+	const uint32_t Brow[] = { 0, 1, 2 };
+	const uint32_t Bcol[] = { 1, 1, 0 };
+	mclBnFr Bval[3];
+	for (int i = 0; i < 3; i++) mclBnFr_setInt(&Bval[i], 1);
+	const uint32_t Crow[] = { 0, 1, 2 };
+	const uint32_t Ccol[] = { 2, 3, 4 };
+	mclBnFr Cval[3];
+	for (int i = 0; i < 3; i++) mclBnFr_setInt(&Cval[i], 1);
+	const uint32_t zInIdx[] = { 1 };
+	const uint32_t zOutIdx[] = { 4 };
+	int count = 0;
+	mnovaStepCircuitR1CS c;
+	memset(&c, 0, sizeof(c));
+	c.numCons = 3;
+	c.numVars = 4;
+	c.arity = 1;
+	c.Arow = Arow; c.Acol = Acol; c.Aval = Aval; c.Annz = 5;
+	c.Brow = Brow; c.Bcol = Bcol; c.Bval = Bval; c.Bnnz = 3;
+	c.Crow = Crow; c.Ccol = Ccol; c.Cval = Cval; c.Cnnz = 3;
+	c.zInIdx = zInIdx;
+	c.zOutIdx = zOutIdx;
+	c.witness = cubicWitness;
+	c.userData = &count;
+	mnovaStepCircuit *step = mnovaStepCircuitCreate(&c);
+	CYBOZU_TEST_ASSERT(step != 0);
+	CYBOZU_TEST_EQUAL(mnovaStepCircuitGetArity(step), 1u);
+	// an invalid index
+	{
+		mnovaStepCircuitR1CS bad = c;
+		const uint32_t badIdx[] = { 5 };
+		bad.zOutIdx = badIdx;
+		CYBOZU_TEST_ASSERT(mnovaStepCircuitCreate(&bad) == 0);
+	}
+	mnovaPublicParams *pp = mnovaPublicParamsCreate(step);
+	CYBOZU_TEST_ASSERT(pp != 0);
+	CYBOZU_TEST_EQUAL(mnovaPublicParamsGetArity(pp), 1u);
+	printf("numCons primary=%u secondary=%u\n", mnovaPublicParamsGetNumCons(pp, 1), mnovaPublicParamsGetNumCons(pp, 0));
+	CYBOZU_TEST_ASSERT(mnovaPublicParamsGetNumCons(pp, 1) > 10000);
+	mclBnFr digest;
+	mnovaPublicParamsGetDigest(&digest, pp);
+	CYBOZU_TEST_ASSERT(!mclBnFr_isZero(&digest));
+
+	mclBnFr z0, expect, zOut;
+	mclBnFr_setInt(&z0, 3);
+	mnovaRecursiveSNARK *s = mnovaRecursiveSNARKCreate(pp, step, &z0);
+	CYBOZU_TEST_ASSERT(s != 0);
+	CYBOZU_TEST_EQUAL(mnovaGetNumSteps(s), 0u);
+	expect = z0;
+	const uint64_t numSteps = 3;
+	for (uint64_t i = 0; i < numSteps; i++) {
+		CYBOZU_TEST_EQUAL(mnovaProveStep(s, pp, step), 1);
+		cubic(&expect, &expect);
+		CYBOZU_TEST_EQUAL(mnovaGetNumSteps(s), i + 1);
+		mnovaGetOutputs(&zOut, s);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
+	}
+	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps, &z0), 1);
+	CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
+	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps + 1, &z0), 0);
+	mclBnFr badZ0;
+	mclBnFr_setInt(&badZ0, 4);
+	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps, &badZ0), 0);
+	// the witness callback was called at the base step and at each step
+	CYBOZU_TEST_EQUAL(count, int(numSteps) + 1); // setup (shape) + init + (numSteps - 1) steps (the first proveStep synthesizes nothing)
+	mnovaRecursiveSNARKDestroy(s);
+	mnovaPublicParamsDestroy(pp);
+	mnovaStepCircuitDestroy(step);
+}

@@ -1,0 +1,12 @@
+CLAUDE.md
+memo.md
+*.o
+*.d
+*.exe
+*.a
+*.so
+*.swp
+obj/
+lib/
+bin/
+__pycache__/
