@@ -53,11 +53,12 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 - `PublicParams` : the shapes of the two augmented circuits, the Pedersen commitment keys and the digest.
 - `RecursiveSNARK` : the IVC proof. `init`, `proveStep` (the first call only sets the number of steps to 1 as in microsoft/Nova), `verify`.
 - `PublicParams` and `RecursiveSNARK` have `serialize(buf, maxBufSize)` / `getSerializedByteSize()` / `deserialize(buf, bufSize)` (the return value is the size if success else 0). A deserialized proof can be verified and continued.
-- `CompressedSNARK` (`mnova/compressed.hpp`) : a succinct zero-knowledge proof (about 10 KB) made from a `RecursiveSNARK` by Spartan (without preprocessing, for relaxed R1CS) and the inner product argument on both curves, as the CompressedSNARK of microsoft/Nova. `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)`, `cs.verify(zOut, vk, pp, numSteps, z0)`. The verifier is O(|F|) (no preprocessing, IPA) but the proof is O(log |F|).
+- `CompressedSNARK` (`mnova/compressed.hpp`) : a succinct zero-knowledge proof (about 10 KB) made from a `RecursiveSNARK` by Spartan (without preprocessing, for relaxed R1CS) and the inner product argument on both curves, as the CompressedSNARK of microsoft/Nova. `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)`, `cs.verify(zOut, vk, pp, numSteps, z0)`. The verifier is O(|F|) (no preprocessing) but the proof is O(log |F|).
+- `CompressedSNARKKZG` : the same with HyperKZG on the BN254 side (the evaluation argument is verified by two pairings instead of an O(n) MSM). It needs public parameters made by `PublicParams::setupKZG(step, srs)` with a `KZGSRS` (`mnova/kzg.hpp` : powers of tau, loaded from a snarkjs `.ptau` file by `loadPtau`, or an insecure random one by `setupInsecure` for tests). The Spartan verifier still evaluates the R1CS matrices in O(|F|) (no preprocessing).
 
 ## C API
 
-`include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`, and `mnovaCompressedSNARK{Prove,Verify,Serialize,Deserialize}`. See `test/mnova_c_test.cpp`.
+`include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`, `mnovaCompressedSNARK{Prove,Verify,Serialize,Deserialize}` and `mnovaPublicParamsCreateKZG(circuit, ptauFile)` (HyperKZG public parameters ; `ptauFile = NULL` gives an insecure test SRS). See `test/mnova_c_test.cpp`.
 
 ## Demo
 
@@ -65,11 +66,12 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 
 ```
 make sample
-bin/hashchain.exe prove  1000 100 123 proof.bin   # 1000 steps, 100 hashes per step
-bin/hashchain.exe verify 1000 100 123 proof.bin
+bin/hashchain.exe prove  -n 1000 -k 100 -x 123 -o proof.bin   # 1000 steps, 100 hashes per step
+bin/hashchain.exe verify -n 1000 -k 100 -x 123 -o proof.bin
+bin/hashchain.exe -h
 ```
 
-`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 52k constraints, a step takes about 0.45 s and the IVC proof is 4.4 MB. The verification time is independent of the number of steps.
+`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 52k constraints, a step takes about 0.45 s and the IVC proof is 4.4 MB. The verification time is independent of the number of steps. `-kzg` (an insecure fixed SRS) or `-ptau file.ptau` (a snarkjs powers of tau file) switches the BN254 side to HyperKZG.
 
 ## Files
 
@@ -79,7 +81,7 @@ bin/hashchain.exe verify 1000 100 123 proof.bin
 - `include/mnova/cs.hpp` : the constraint system builder and basic gadgets
 - `include/mnova/gadget.hpp` : the gadgets of the verifier circuit (Poseidon, points, limbs, instances)
 - `include/mnova/nova.hpp` : the augmented circuit, `PublicParams`, `RecursiveSNARK`
-- `include/mnova/transcript.hpp`, `include/mnova/spartan/{poly,sumcheck,ipa,snark}.hpp`, `include/mnova/compressed.hpp` : the compressed SNARK (Fiat-Shamir transcript, multilinear polynomials, sum-check, IPA, Spartan for relaxed R1CS)
+- `include/mnova/transcript.hpp`, `include/mnova/spartan/{poly,sumcheck,ipa,hyperkzg,snark}.hpp`, `include/mnova/kzg.hpp`, `include/mnova/compressed.hpp` : the compressed SNARK (Fiat-Shamir transcript, multilinear polynomials, sum-check, IPA, HyperKZG, the KZG SRS, Spartan for relaxed R1CS)
 
 ## License
 

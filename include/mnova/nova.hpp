@@ -14,6 +14,7 @@
 	The hashes are Poseidon truncated to HASH_BITS bits so that they fit in both fields.
 */
 #include <mnova/gadget.hpp>
+#include <mnova/kzg.hpp>
 #include <stdint.h>
 #include <utility>
 
@@ -257,7 +258,15 @@ struct PublicParamsT {
 		setup from the step circuit (the secondary step circuit is trivial)
 		return false if the synthesis fails
 	*/
-	bool setup(const StepCircuit<F1>& step)
+	bool setup(const StepCircuit<F1>& step) { return setupInternal(step, 0); }
+	/*
+		setup with the KZG SRS (powers of tau) of BN254 as the primary commitment key : the primary commitments become KZG commitments
+		so that CompressedSNARKKZG (HyperKZG) can be used. srs.size() must be at least the padded size of the primary circuit.
+	*/
+	bool setupKZG(const StepCircuit<F1>& step, const KZGSRS& srs) { return setupInternal(step, &srs); }
+	bool isKZG() const { return ck1.isKZG(); }
+private:
+	bool setupInternal(const StepCircuit<F1>& step, const KZGSRS *srs)
 	{
 		arity = step.arity();
 		TrivialCircuit<F2> trivial;
@@ -286,11 +295,19 @@ struct PublicParamsT {
 		}
 		if (shape1.numIO != NUM_IO || shape2.numIO != NUM_IO) return false;
 		// the sizes are powers of two for the padded shapes of the compressed SNARK
-		ck1.setup("mnova.ck1", local::nextPow2(std::max(shape1.numVars, shape1.numCons)));
+		const size_t n1 = local::nextPow2(std::max(shape1.numVars, shape1.numCons));
+		if (srs) {
+			std::vector<uint8_t> g2;
+			srs->getG2Bytes(g2);
+			if (!ck1.setupFromSRS(srs->tauG1, g2, n1, "mnova.ck1")) return false;
+		} else {
+			ck1.setup("mnova.ck1", n1);
+		}
 		ck2.setup("mnova.ck2", local::nextPow2(std::max(shape2.numVars, shape2.numCons)));
 		computeDigest();
 		return true;
 	}
+public:
 	void computeDigest()
 	{
 		cybozu::Sha256 h;

@@ -18,6 +18,11 @@ namespace mnova {
 template<class G>
 struct IPA {
 	typedef typename G::Fr F;
+	struct ProverKey {
+	};
+	struct VerifierKey {
+	};
+	static bool setup(ProverKey&, VerifierKey&, const CommitmentKey<G>&) { return true; }
 	struct Proof {
 		std::vector<G> L, R;
 		F aHat;
@@ -48,7 +53,7 @@ struct IPA {
 		prove : comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
 		return false if the sizes do not match
 	*/
-	static bool prove(Proof& proof, const CommitmentKey<G>& ck, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
+	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
 	{
 		const size_t n = poly.size();
 		if (n == 0 || local::nextPow2(n) != n || (size_t(1) << point.size()) != n || ck.size() < n) return false;
@@ -133,7 +138,7 @@ struct IPA {
 		proof.aHat = a[0];
 		return true;
 	}
-	static bool verify(const CommitmentKey<G>& ck, Transcript<F>& T, const G& comm, const std::vector<F>& point, const F& eval, const Proof& proof)
+	static bool verify(const VerifierKey&, const CommitmentKey<G>& ck, Transcript<F>& T, const G& comm, const std::vector<F>& point, const F& eval, const Proof& proof)
 	{
 		const size_t rounds = point.size();
 		if (rounds >= 32 || proof.L.size() != rounds || proof.R.size() != rounds) return false;

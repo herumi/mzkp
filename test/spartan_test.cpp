@@ -274,27 +274,30 @@ void testIPA(size_t n)
 	CYBOZU_TEST_ASSERT(ck.commit(comm, poly, zero));
 	S eval = MultilinearPoly<S>(poly).evaluate(point);
 	typename IPA<G>::Proof proof;
+	typename IPA<G>::ProverKey pk;
+	typename IPA<G>::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(IPA<G>::setup(pk, vk, ck));
 	Transcript<S> tp("ipa");
-	CYBOZU_TEST_ASSERT(IPA<G>::prove(proof, ck, tp, comm, poly, point, eval));
+	CYBOZU_TEST_ASSERT(IPA<G>::prove(proof, ck, pk, tp, comm, poly, point, eval));
 	CYBOZU_TEST_EQUAL(proof.L.size(), n);
 	Transcript<S> tv("ipa");
-	CYBOZU_TEST_ASSERT(IPA<G>::verify(ck, tv, comm, point, eval, proof));
+	CYBOZU_TEST_ASSERT(IPA<G>::verify(vk, ck, tv, comm, point, eval, proof));
 	// wrong eval / point / comm / proof
 	Transcript<S> t1("ipa");
-	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t1, comm, point, eval + 1, proof));
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t1, comm, point, eval + 1, proof));
 	std::vector<S> badPoint = point;
 	badPoint[0] += 1;
 	Transcript<S> t2("ipa");
-	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t2, comm, badPoint, eval, proof));
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t2, comm, badPoint, eval, proof));
 	Transcript<S> t3("ipa");
-	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t3, comm + ck.h, point, eval, proof));
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t3, comm + ck.h, point, eval, proof));
 	typename IPA<G>::Proof bad = proof;
 	bad.aHat += 1;
 	Transcript<S> t4("ipa");
-	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t4, comm, point, eval, bad));
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t4, comm, point, eval, bad));
 	// different transcript label
 	Transcript<S> t5("ipa2");
-	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t5, comm, point, eval, proof));
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t5, comm, point, eval, proof));
 }
 
 CYBOZU_TEST_AUTO(ipa)

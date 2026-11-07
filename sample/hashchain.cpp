@@ -1,17 +1,21 @@
 /*
 	demo of the IVC : a hash chain z_{i+1} = Poseidon^k(z_i)
 
-	prove  : hashchain prove  <numSteps> <k> <x0> <proof.bin>
-	verify : hashchain verify <numSteps> <k> <x0> <proof.bin>
+	hashchain prove  [-n numSteps] [-k hashes] [-x x0] [-o proof.bin] [-kzg | -ptau file.ptau]
+	hashchain verify [-n numSteps] [-k hashes] [-x x0] [-o proof.bin] [-kzg | -ptau file.ptau]
 
 	The prover computes n = numSteps steps (n k Poseidon hashes) and writes the IVC proof (proof.bin) and the compressed SNARK (proof.bin.z).
 	The verifier regenerates the (deterministic) public parameters, reads the proofs and verifies them in a time independent of numSteps.
+	-kzg or -ptau makes the BN254 commitment key a KZG one and the compressed proof a HyperKZG one :
+	-kzg uses an INSECURE SRS with a fixed tau (for the demo), -ptau loads the snarkjs .ptau file.
 	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct (about 10 KB) and zero-knowledge.
 */
 #include <mnova/mnova.hpp>
 #include <cybozu/benchmark.hpp>
+#include <cybozu/option.hpp>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <string>
 #include <vector>
 #include <fstream>
@@ -49,16 +53,9 @@ struct HashChainCircuit : StepCircuit<F> {
 
 double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
 
-int usage()
-{
-	fprintf(stderr, "usage : hashchain prove|verify <numSteps> <k> <x0> <proof.bin>\n"
-		"  numSteps : the number of IVC steps\n"
-		"  k        : the number of Poseidon hashes per step\n"
-		"  x0       : the initial value (decimal or 0x hex)\n");
-	return 1;
-}
 
-bool setup(PublicParams& pp, const HashChainCircuit& step)
+// kzgArg : 0 (Pedersen), "kzg" (insecure SRS) or a ptau file
+bool setup(PublicParams& pp, const HashChainCircuit& step, const char *kzgArg)
 {
 	cybozu::CpuClock clk;
 	clk.begin();
@@ -66,17 +63,82 @@ bool setup(PublicParams& pp, const HashChainCircuit& step)
 		fprintf(stderr, "setup failed\n");
 		return false;
 	}
+	if (kzgArg) {
+		const size_t n = pp.ck1.size();
+		KZGSRS srs;
+		if (strcmp(kzgArg, "kzg") == 0) {
+			// a fixed tau so that the prover and the verifier (separate processes) share the SRS : INSECURE, for the demo only
+			F tau;
+			tau.setHashOf("mnova hashchain demo insecure tau", 33);
+			srs.setupInsecure(n, &tau);
+			printf("SRS             : INSECURE SRS of %zu points with a fixed tau (demo only)\n", n);
+		} else {
+			if (!srs.loadPtau(kzgArg, n)) {
+				fprintf(stderr, "can't load %zu points from %s\n", n, kzgArg);
+				return false;
+			}
+			printf("SRS             : %s (%zu points)\n", kzgArg, n);
+		}
+		if (!pp.setupKZG(step, srs)) {
+			fprintf(stderr, "setupKZG failed\n");
+			return false;
+		}
+	}
 	clk.end();
-	printf("setup           : %.1f msec (primary %u constraints, secondary %u constraints)\n", msec(clk), pp.shape1.numCons, pp.shape2.numCons);
+	printf("setup           : %.1f msec (primary %u constraints, secondary %u constraints, %s)\n", msec(clk), pp.shape1.numCons, pp.shape2.numCons, pp.isKZG() ? "KZG" : "Pedersen");
 	printf("pp digest       : %s\n", pp.digest1.getStr(16).c_str());
 	return true;
 }
 
-int prove(uint64_t numSteps, size_t k, const F& x0, const char *file)
+template<class CS>
+bool compress(std::vector<uint8_t>& cbuf, const PublicParams& pp, const RecursiveSNARK& snark)
+{
+	typename CS::ProverKey pk;
+	typename CS::VerifierKey vk;
+	if (!CS::setup(pk, vk, pp)) {
+		fprintf(stderr, "compressed setup failed\n");
+		return false;
+	}
+	CS cs;
+	cybozu::CpuClock clk;
+	clk.begin();
+	if (!cs.prove(pp, pk, snark)) {
+		fprintf(stderr, "compressed prove failed\n");
+		return false;
+	}
+	clk.end();
+	printf("compress        : %.1f msec\n", msec(clk));
+	cbuf.resize(cs.getSerializedByteSize());
+	return cs.serialize(cbuf.data(), cbuf.size()) == cbuf.size();
+}
+
+template<class CS>
+bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const std::vector<uint8_t>& cbuf, uint64_t numSteps, const std::vector<F>& z0)
+{
+	typename CS::ProverKey pk;
+	typename CS::VerifierKey vk;
+	if (!CS::setup(pk, vk, pp)) {
+		fprintf(stderr, "compressed setup failed\n");
+		return false;
+	}
+	CS cs;
+	if (cs.deserialize(cbuf.data(), cbuf.size()) != cbuf.size()) {
+		fprintf(stderr, "deserialize failed (broken compressed proof)\n");
+		return false;
+	}
+	cybozu::CpuClock clk;
+	clk.begin();
+	bool ok = cs.verify(zOut2, vk, pp, numSteps, z0);
+	clk.end();
+	printf("verify compress.: %s (%.1f msec)\n", ok ? "ok" : "NG", msec(clk));
+	return ok;
+}
+
+int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg)
 {
 	HashChainCircuit step(k);
 	PublicParams pp;
-	if (!setup(pp, step)) return 1;
+	if (!setup(pp, step, kzgArg)) return 1;
 	std::vector<F> z0(1, x0);
 	RecursiveSNARK snark;
 	cybozu::CpuClock clk;
@@ -122,26 +184,8 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file)
 	}
 	printf("IVC proof       : %s (%zu bytes, contains the witnesses : not zero-knowledge)\n", file, buf.size());
 	// compressed SNARK
-	CompressedSNARK::ProverKey pk;
-	CompressedSNARK::VerifierKey vk;
-	if (!CompressedSNARK::setup(pk, vk, pp)) {
-		fprintf(stderr, "compressed setup failed\n");
-		return 1;
-	}
-	CompressedSNARK cs;
-	clk.clear();
-	clk.begin();
-	if (!cs.prove(pp, pk, snark)) {
-		fprintf(stderr, "compressed prove failed\n");
-		return 1;
-	}
-	clk.end();
-	printf("compress        : %.1f msec\n", msec(clk));
-	std::vector<uint8_t> cbuf(cs.getSerializedByteSize());
-	if (cs.serialize(cbuf.data(), cbuf.size()) != cbuf.size()) {
-		fprintf(stderr, "compressed serialize failed\n");
-		return 1;
-	}
+	std::vector<uint8_t> cbuf;
+	if (!(pp.isKZG() ? compress<CompressedSNARKKZG>(cbuf, pp, snark) : compress<CompressedSNARK>(cbuf, pp, snark))) return 1;
 	std::string cfile = std::string(file) + ".z";
 	std::ofstream cofs(cfile.c_str(), std::ios::binary);
 	cofs.write(reinterpret_cast<const char*>(cbuf.data()), cbuf.size());
@@ -149,7 +193,7 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file)
 		fprintf(stderr, "can't write %s\n", cfile.c_str());
 		return 1;
 	}
-	printf("compressed proof: %s (%zu bytes, zero-knowledge)\n", cfile.c_str(), cbuf.size());
+	printf("compressed proof: %s (%zu bytes, zero-knowledge, %s)\n", cfile.c_str(), cbuf.size(), pp.isKZG() ? "HyperKZG" : "IPA");
 	return 0;
 }
 
@@ -161,11 +205,11 @@ static bool readFile(std::vector<uint8_t>& buf, const std::string& file)
 	return true;
 }
 
-int verify(uint64_t numSteps, size_t k, const F& x0, const char *file)
+int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg)
 {
 	HashChainCircuit step(k);
 	PublicParams pp;
-	if (!setup(pp, step)) return 1;
+	if (!setup(pp, step, kzgArg)) return 1;
 	std::vector<uint8_t> buf;
 	if (!readFile(buf, file)) {
 		fprintf(stderr, "can't read %s\n", file);
@@ -188,24 +232,9 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file)
 	std::string cfile = std::string(file) + ".z";
 	std::vector<uint8_t> cbuf;
 	if (readFile(cbuf, cfile)) {
-		CompressedSNARK::ProverKey pk;
-		CompressedSNARK::VerifierKey vk;
-		if (!CompressedSNARK::setup(pk, vk, pp)) {
-			fprintf(stderr, "compressed setup failed\n");
-			return 1;
-		}
-		CompressedSNARK cs;
-		if (cs.deserialize(cbuf.data(), cbuf.size()) != cbuf.size()) {
-			fprintf(stderr, "deserialize failed (broken compressed proof)\n");
-			return 1;
-		}
-		printf("compressed proof: %s (%zu bytes)\n", cfile.c_str(), cbuf.size());
+		printf("compressed proof: %s (%zu bytes, %s)\n", cfile.c_str(), cbuf.size(), pp.isKZG() ? "HyperKZG" : "IPA");
 		std::vector<F> zOut2;
-		clk.clear();
-		clk.begin();
-		bool ok2 = cs.verify(zOut2, vk, pp, numSteps, z0);
-		clk.end();
-		printf("verify compress.: %s (%.1f msec)\n", ok2 ? "ok" : "NG", msec(clk));
+		bool ok2 = pp.isKZG() ? verifyCompressed<CompressedSNARKKZG>(zOut2, pp, cbuf, numSteps, z0) : verifyCompressed<CompressedSNARK>(zOut2, pp, cbuf, numSteps, z0);
 		if (!ok2 || zOut2 != zOut) return 1;
 	}
 	printf("z_n (proved)    : %s\n", zOut[0].getStr(16).c_str());
@@ -222,23 +251,35 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file)
 
 int main(int argc, char *argv[])
 {
-	if (argc != 6) return usage();
-	const std::string cmd = argv[1];
-	const uint64_t numSteps = strtoull(argv[2], 0, 0);
-	const size_t k = strtoul(argv[3], 0, 0);
-	if (numSteps == 0 || k == 0) return usage();
+	std::string cmd, x0Str, file, ptau;
+	uint64_t numSteps;
+	size_t k;
+	bool kzg;
+	cybozu::Option opt;
+	opt.appendParam(&cmd, "cmd", ": prove or verify");
+	opt.appendOpt(&numSteps, 10, "n", ": the number of IVC steps");
+	opt.appendOpt(&k, 100, "k", ": the number of Poseidon hashes per step");
+	opt.appendOpt(&x0Str, "123", "x", ": the initial value (decimal or 0x hex)");
+	opt.appendOpt(&file, "proof.bin", "o", ": the IVC proof file (the compressed proof is <file>.z)");
+	opt.appendBoolOpt(&kzg, "kzg", ": HyperKZG with an INSECURE fixed SRS (demo only)");
+	opt.appendOpt(&ptau, "", "ptau", ": HyperKZG with the snarkjs .ptau file");
+	opt.appendHelp("h", ": show this message");
+	if (!opt.parse(argc, argv) || (cmd != "prove" && cmd != "verify") || numSteps == 0 || k == 0 || (kzg && !ptau.empty())) {
+		opt.usage();
+		return 1;
+	}
 	if (!initAll()) {
 		fprintf(stderr, "initAll failed\n");
 		return 1;
 	}
 	F x0;
 	bool b;
-	x0.setStr(&b, argv[4]);
+	x0.setStr(&b, x0Str.c_str());
 	if (!b) {
-		fprintf(stderr, "bad x0 %s\n", argv[4]);
+		fprintf(stderr, "bad x0 %s\n", x0Str.c_str());
 		return 1;
 	}
-	if (cmd == "prove") return prove(numSteps, k, x0, argv[5]);
-	if (cmd == "verify") return verify(numSteps, k, x0, argv[5]);
-	return usage();
+	const char *kzgArg = kzg ? "kzg" : ptau.empty() ? 0 : ptau.c_str();
+	if (cmd == "prove") return prove(numSteps, k, x0, file.c_str(), kzgArg);
+	return verify(numSteps, k, x0, file.c_str(), kzgArg);
 }

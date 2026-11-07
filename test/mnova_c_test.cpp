@@ -163,8 +163,40 @@ CYBOZU_TEST_AUTO(cubic)
 		mnovaCompressedSNARKDestroy(c2);
 		mnovaCompressedSNARKDestroy(c);
 	}
+	// KZG public parameters (insecure SRS) and the HyperKZG compressed SNARK
+	{
+		mnovaPublicParams *ppk = mnovaPublicParamsCreateKZG(step, 0);
+		CYBOZU_TEST_ASSERT(ppk != 0);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsKZG(ppk), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsKZG(pp), 0);
+		mnovaRecursiveSNARK *sk = mnovaRecursiveSNARKCreate(ppk, step, &z0);
+		CYBOZU_TEST_ASSERT(sk != 0);
+		for (uint64_t i = 0; i < numSteps; i++) CYBOZU_TEST_EQUAL(mnovaProveStep(sk, ppk, step), 1);
+		mclBnFr zIVC, z;
+		CYBOZU_TEST_EQUAL(mnovaVerify(&zIVC, sk, ppk, numSteps, &z0), 1);
+		mnovaCompressedSNARK *c = mnovaCompressedSNARKProve(ppk, sk);
+		CYBOZU_TEST_ASSERT(c != 0);
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c, ppk, numSteps, &z0), 1);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zIVC));
+		// a proof of another kind is rejected
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c, pp, numSteps, &z0), 0);
+		mclSize n = mnovaCompressedSNARKGetSerializedByteSize(c);
+		std::vector<uint8_t> buf(n);
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf.data(), n, c), n);
+		CYBOZU_TEST_EQUAL(buf[0], 1);
+		mnovaCompressedSNARK *c2 = mnovaCompressedSNARKDeserialize(buf.data(), n);
+		CYBOZU_TEST_ASSERT(c2 != 0);
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppk, numSteps, &z0), 1);
+		mnovaCompressedSNARKDestroy(c2);
+		mnovaCompressedSNARKDestroy(c);
+		mnovaRecursiveSNARKDestroy(sk);
+		mnovaPublicParamsDestroy(ppk);
+		// a missing ptau file fails
+		CYBOZU_TEST_ASSERT(mnovaPublicParamsCreateKZG(step, "/nonexistent/file.ptau") == 0);
+	}
 	// the witness callback was called at the base step and at each step
-	CYBOZU_TEST_EQUAL(count, int(numSteps) + 2); // setup (shape) + init + (numSteps - 1) steps (the first proveStep synthesizes nothing) + the step of s2
+	// setup + init + (numSteps - 1) + the step of s2 ; KZG : 2 setups + init + (numSteps - 1) ; the failing CreateKZG : 1 setup
+	CYBOZU_TEST_EQUAL(count, int(numSteps) + 2 + 2 + int(numSteps) + 1);
 	mnovaRecursiveSNARKDestroy(s);
 	mnovaPublicParamsDestroy(pp);
 	mnovaStepCircuitDestroy(step);

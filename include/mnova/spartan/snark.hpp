@@ -18,7 +18,11 @@
 
 namespace mnova {
 
-template<class E>
+/*
+	EE : the evaluation argument (IPA<G> or HyperKZG<E>) with
+	ProverKey, VerifierKey, Proof, setup(pk, vk, ck), prove(proof, ck, pk, T, comm, poly, point, eval), verify(vk, ck, T, comm, point, eval, proof)
+*/
+template<class E, class EE = IPA<typename E::Point> >
 struct RelaxedR1CSSNARK {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -27,10 +31,12 @@ struct RelaxedR1CSSNARK {
 
 	struct ProverKey {
 		F vkDigest;
+		typename EE::ProverKey ee;
 	};
 	struct VerifierKey {
 		R1CSShape<F> S; // padded
 		F digest;
+		typename EE::VerifierKey ee;
 	};
 	struct Proof {
 		SumcheckProof<F> scOuter;
@@ -39,7 +45,7 @@ struct RelaxedR1CSSNARK {
 		F evalW;
 		SumcheckProof<F> scBatch;
 		std::vector<F> evalsBatch;
-		typename IPA<G>::Proof ipa;
+		typename EE::Proof ee;
 
 		static void saveSC(local::Writer& w, const SumcheckProof<F>& sc)
 		{
@@ -67,7 +73,7 @@ struct RelaxedR1CSSNARK {
 			w.writeElem(evalW);
 			saveSC(w, scBatch);
 			w.writeVec(evalsBatch);
-			ipa.save(w);
+			ee.save(w);
 		}
 		void load(local::Reader& r)
 		{
@@ -80,12 +86,12 @@ struct RelaxedR1CSSNARK {
 			r.readElem(evalW);
 			loadSC(r, scBatch);
 			r.readVec(evalsBatch);
-			ipa.load(r);
+			ee.load(r);
 		}
 		bool operator==(const Proof& rhs) const
 		{
 			return scOuter.polys == rhs.scOuter.polys && claimAz == rhs.claimAz && claimBz == rhs.claimBz && claimCz == rhs.claimCz && evalE == rhs.evalE
-				&& scInner.polys == rhs.scInner.polys && evalW == rhs.evalW && scBatch.polys == rhs.scBatch.polys && evalsBatch == rhs.evalsBatch && ipa == rhs.ipa;
+				&& scInner.polys == rhs.scInner.polys && evalW == rhs.evalW && scBatch.polys == rhs.scBatch.polys && evalsBatch == rhs.evalsBatch && ee == rhs.ee;
 		}
 	};
 
@@ -97,7 +103,7 @@ struct RelaxedR1CSSNARK {
 		if (ck.size() < vk.S.numCons) return false;
 		vk.S.getDigest(vk.digest);
 		pk.vkDigest = vk.digest;
-		return true;
+		return EE::setup(pk.ee, vk.ee, ck);
 	}
 	// L0(a) = prod (1 - a_j)
 	static F L0(const F *a, size_t n)
@@ -212,7 +218,7 @@ struct RelaxedR1CSSNARK {
 		for (size_t i = 0; i < W.W.size(); i++) poly[i] = W.W[i];
 		for (size_t i = 0; i < W.E_.size(); i++) poly[i] += c * W.E_[i];
 		F eval = L0(rb.data(), n - nvLog) * proof.evalsBatch[0] + c * L0(rb.data(), n - nx) * proof.evalsBatch[1];
-		return IPA<G>::prove(proof.ipa, ck, T, comm, poly, rb, eval);
+		return EE::prove(proof.ee, ck, pk.ee, T, comm, poly, rb, eval);
 	}
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const RelaxedR1CSInstance<E>& U)
 	{
@@ -294,7 +300,7 @@ struct RelaxedR1CSSNARK {
 		G::mul(comm, U.commE, c);
 		comm += U.commW;
 		F eval = L0(rb.data(), n - nvLog) * proof.evalsBatch[0] + c * L0(rb.data(), n - nx) * proof.evalsBatch[1];
-		return IPA<G>::verify(ck, T, comm, rb, eval, proof.ipa);
+		return EE::verify(vk.ee, ck, T, comm, rb, eval, proof.ee);
 	}
 private:
 	// out[col] += coef sum_row eqRx[row] M[row][col]

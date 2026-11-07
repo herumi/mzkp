@@ -25,6 +25,7 @@ struct BnEngine {
 	typedef mcl::Fr Scalar;
 	typedef mcl::Fp Base;
 	typedef mcl::G1 Point;
+	typedef mcl::G2 G2; // the pairing partner (for KZG)
 	// (1, 2) : the generator of alt_bn128 (mcl::getG1basePoint() is set by initG1only only, not by initPairing)
 	static Point& basePoint() { static Point P; return P; }
 	static const Point& getBasePoint() { return basePoint(); }
@@ -376,23 +377,43 @@ struct CommitmentKey {
 	typedef typename G::Fp Base;
 	std::vector<G> gen;
 	G h;
+	/*
+		KZG : gen[i] = tau^i G and kzgG2 = H || tau H (serialized G2 points, see KZGSRS::getG2Bytes). empty for a plain Pedersen key.
+		The Pedersen commitment with these generators is the KZG commitment of the polynomial whose coefficients are the vector.
+	*/
+	std::vector<uint8_t> kzgG2;
 
 	size_t size() const { return gen.size(); }
+	bool isKZG() const { return !kzgG2.empty(); }
 	/*
 		generate n generators and h
 		label is a domain separator
 	*/
 	void setup(const char *label, size_t n)
 	{
+		kzgG2.clear();
 		gen.resize(n);
 		for (size_t i = 0; i < n; i++) {
 			derive(gen[i], label, i);
 		}
 		derive(h, label, n);
 	}
+	/*
+		KZG key from the powers of tau : the first n points of tauG1 and h derived from the label (h is not in the SRS)
+		return false if the SRS is too short
+	*/
+	bool setupFromSRS(const std::vector<G>& tauG1, const std::vector<uint8_t>& g2Bytes, size_t n, const char *label)
+	{
+		if (tauG1.size() < n || g2Bytes.empty()) return false;
+		gen.assign(tauG1.begin(), tauG1.begin() + n);
+		derive(h, label, n);
+		kzgG2 = g2Bytes;
+		return true;
+	}
 	// extend to n generators (the first generators are unchanged)
 	void extend(const char *label, size_t n)
 	{
+		assert(!isKZG());
 		if (n <= gen.size()) return;
 		size_t old = gen.size();
 		gen.resize(n);
@@ -423,17 +444,29 @@ struct CommitmentKey {
 	{
 		w.writeVec(gen);
 		w.writeElem(h);
+		w.writeU64(kzgG2.size());
+		w.write(kzgG2.data(), kzgG2.size());
 	}
 	void load(local::Reader& r)
 	{
 		r.readVec(gen);
 		r.readElem(h);
+		size_t n = r.readLen(1);
+		if (!r.ok || n > 1024) {
+			r.fail();
+			return;
+		}
+		kzgG2.resize(n);
+		r.read(kzgG2.data(), n);
 	}
-	bool operator==(const CommitmentKey& rhs) const { return gen == rhs.gen && h == rhs.h; }
+	bool operator==(const CommitmentKey& rhs) const { return gen == rhs.gen && h == rhs.h && kzgG2 == rhs.kzgG2; }
 	void update(cybozu::Sha256& hash) const
 	{
 		uint64_t n = gen.size();
 		hash.update(&n, sizeof(n));
+		uint64_t k = kzgG2.size();
+		hash.update(&k, sizeof(k));
+		if (k > 0) hash.update(kzgG2.data(), kzgG2.size());
 		uint8_t buf[128];
 		for (size_t i = 0; i < gen.size(); i++) {
 			size_t m = gen[i].serialize(buf, sizeof(buf));

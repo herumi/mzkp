@@ -63,6 +63,15 @@ MCL_DLL_API uint32_t mnovaStepCircuitGetArity(const mnovaStepCircuit *c);
 	return NULL if the synthesis fails
 */
 MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreate(const mnovaStepCircuit *c);
+/*
+	public parameters whose BN254 commitment key is the KZG SRS (powers of tau), so that the compressed SNARK uses HyperKZG on the BN254 side
+	ptauFile : a snarkjs .ptau file (e.g. powersOfTau28_hez_final_XX.ptau with 2^XX >= the padded size of the primary circuit)
+	           NULL : an INSECURE random SRS generated here (for tests only ; the prover knows tau)
+	return NULL if it fails
+*/
+MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZG(const mnovaStepCircuit *c, const char *ptauFile);
+// 1 if the parameters use the KZG key (the compressed SNARK is the HyperKZG one)
+MCL_DLL_API int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp);
 MCL_DLL_API void mnovaPublicParamsDestroy(mnovaPublicParams *pp);
 MCL_DLL_API uint32_t mnovaPublicParamsGetArity(const mnovaPublicParams *pp);
 // the number of constraints of the primary (BN254 side, primary = 1) or secondary (Grumpkin side, primary = 0) augmented circuit
@@ -108,7 +117,8 @@ MCL_DLL_API mclSize mnovaRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, 
 MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf, mclSize bufSize);
 
 /*
-	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves)
+	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
+	or Spartan + HyperKZG on the BN254 side if pp is a KZG one). The kind is decided by pp and recorded in the serialized proof.
 	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).
 	Prove : return NULL if it fails (e.g. the IVC proof has no step)
 	Verify : return 1 if valid and write z_numSteps to zOut[0 .. arity)

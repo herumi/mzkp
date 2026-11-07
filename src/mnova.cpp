@@ -18,11 +18,21 @@ struct mnovaPublicParams {
 	mnova::PublicParams pp;
 	mnova::CompressedSNARK::ProverKey pk;
 	mnova::CompressedSNARK::VerifierKey vk;
-	bool setupKeys() { return mnova::CompressedSNARK::setup(pk, vk, pp); }
+	mnova::CompressedSNARKKZG::ProverKey pkKZG;
+	mnova::CompressedSNARKKZG::VerifierKey vkKZG;
+	bool setupKeys()
+	{
+		if (pp.isKZG()) return mnova::CompressedSNARKKZG::setup(pkKZG, vkKZG, pp);
+		return mnova::CompressedSNARK::setup(pk, vk, pp);
+	}
 };
 
+// the kind (IPA or HyperKZG) is decided by the public parameters
 struct mnovaCompressedSNARK {
+	bool kzg;
 	mnova::CompressedSNARK c;
+	mnova::CompressedSNARKKZG cKZG;
+	mnovaCompressedSNARK() : kzg(false) {}
 };
 
 struct mnovaRecursiveSNARK {
@@ -96,6 +106,37 @@ mnovaPublicParams *mnovaPublicParamsCreate(const mnovaStepCircuit *c)
 		return 0;
 	}
 	return p;
+}
+
+mnovaPublicParams *mnovaPublicParamsCreateKZG(const mnovaStepCircuit *c, const char *ptauFile)
+{
+	if (c == 0) return 0;
+	mnovaPublicParams *p = new(std::nothrow) mnovaPublicParams();
+	if (p == 0) return 0;
+	// the size of the primary key is known after the first setup
+	if (!p->pp.setup(c->c)) {
+		delete p;
+		return 0;
+	}
+	const size_t n = p->pp.ck1.size();
+	mnova::KZGSRS srs;
+	bool b;
+	if (ptauFile) {
+		b = srs.loadPtau(ptauFile, n);
+	} else {
+		srs.setupInsecure(n);
+		b = true;
+	}
+	if (!b || !p->pp.setupKZG(c->c, srs) || !p->setupKeys()) {
+		delete p;
+		return 0;
+	}
+	return p;
+}
+
+int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp)
+{
+	return pp->pp.isKZG() ? 1 : 0;
 }
 
 void mnovaPublicParamsDestroy(mnovaPublicParams *pp)
@@ -218,7 +259,9 @@ mnovaCompressedSNARK *mnovaCompressedSNARKProve(const mnovaPublicParams *pp, con
 	if (pp == 0 || s == 0) return 0;
 	mnovaCompressedSNARK *p = new(std::nothrow) mnovaCompressedSNARK();
 	if (p == 0) return 0;
-	if (!p->c.prove(pp->pp, pp->pk, s->s)) {
+	p->kzg = pp->pp.isKZG();
+	bool b = p->kzg ? p->cKZG.prove(pp->pp, pp->pkKZG, s->s) : p->c.prove(pp->pp, pp->pk, s->s);
+	if (!b) {
 		delete p;
 		return 0;
 	}
@@ -233,30 +276,40 @@ void mnovaCompressedSNARKDestroy(mnovaCompressedSNARK *c)
 int mnovaCompressedSNARKVerify(mclBnFr *zOut, const mnovaCompressedSNARK *c, const mnovaPublicParams *pp, uint64_t numSteps, const mclBnFr *z0)
 {
 	if (zOut == 0 || c == 0 || pp == 0 || z0 == 0) return 0;
+	if (c->kzg != pp->pp.isKZG()) return 0;
 	std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
 	std::vector<Fr> out;
-	if (!c->c.verify(out, pp->vk, pp->pp, numSteps, z)) return 0;
+	bool b = c->kzg ? c->cKZG.verify(out, pp->vkKZG, pp->pp, numSteps, z) : c->c.verify(out, pp->vk, pp->pp, numSteps, z);
+	if (!b) return 0;
 	for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
 	return 1;
 }
 
+// the serialized form is one byte of the kind (0 : IPA, 1 : HyperKZG) followed by the proof
 mclSize mnovaCompressedSNARKGetSerializedByteSize(const mnovaCompressedSNARK *c)
 {
-	return c->c.getSerializedByteSize();
+	return 1 + (c->kzg ? c->cKZG.getSerializedByteSize() : c->c.getSerializedByteSize());
 }
 
 mclSize mnovaCompressedSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaCompressedSNARK *c)
 {
-	if (buf == 0 || c == 0) return 0;
-	return c->c.serialize(buf, maxBufSize);
+	if (buf == 0 || c == 0 || maxBufSize == 0) return 0;
+	uint8_t *p = static_cast<uint8_t*>(buf);
+	p[0] = c->kzg ? 1 : 0;
+	mclSize n = c->kzg ? c->cKZG.serialize(p + 1, maxBufSize - 1) : c->c.serialize(p + 1, maxBufSize - 1);
+	return n == 0 ? 0 : n + 1;
 }
 
 mnovaCompressedSNARK *mnovaCompressedSNARKDeserialize(const void *buf, mclSize bufSize)
 {
-	if (buf == 0) return 0;
+	if (buf == 0 || bufSize == 0) return 0;
+	const uint8_t *q = static_cast<const uint8_t*>(buf);
+	if (q[0] > 1) return 0;
 	mnovaCompressedSNARK *p = new(std::nothrow) mnovaCompressedSNARK();
 	if (p == 0) return 0;
-	if (p->c.deserialize(buf, bufSize) == 0) {
+	p->kzg = q[0] == 1;
+	mclSize n = p->kzg ? p->cKZG.deserialize(q + 1, bufSize - 1) : p->c.deserialize(q + 1, bufSize - 1);
+	if (n == 0) {
 		delete p;
 		return 0;
 	}

@@ -15,10 +15,11 @@
 */
 #include <mnova/nova.hpp>
 #include <mnova/spartan/snark.hpp>
+#include <mnova/spartan/hyperkzg.hpp>
 
 namespace mnova {
 
-template<class E1, class E2>
+template<class E1, class E2, class EE1 = IPA<typename E1::Point>, class EE2 = IPA<typename E2::Point> >
 struct CompressedSNARKT {
 	typedef typename E1::Scalar F1;
 	typedef typename E2::Scalar F2;
@@ -26,8 +27,8 @@ struct CompressedSNARKT {
 	typedef typename E2::Point G2;
 	typedef PublicParamsT<E1, E2> PP;
 	typedef RecursiveSNARKT<E1, E2> RS;
-	typedef RelaxedR1CSSNARK<E1> S1;
-	typedef RelaxedR1CSSNARK<E2> S2;
+	typedef RelaxedR1CSSNARK<E1, EE1> S1;
+	typedef RelaxedR1CSSNARK<E2, EE2> S2;
 
 	struct ProverKey {
 		typename S1::ProverKey pk1;
@@ -197,6 +198,9 @@ struct CompressedSNARKT {
 	}
 };
 
+// Pedersen + IPA on both curves
 typedef CompressedSNARKT<BnEngine, GrumpkinEngine> CompressedSNARK;
+// HyperKZG on the BN254 side (the primary commitment key must be a KZG key : PublicParams::setup with a KZGSRS), IPA on the Grumpkin side
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, HyperKZG<BnEngine>, IPA<mcl::GG> > CompressedSNARKKZG;
 
 } // mnova
