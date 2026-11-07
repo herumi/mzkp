@@ -593,6 +593,26 @@ struct R1CSShape {
 	{
 		return local::nextPow2(numVars) == numVars && local::nextPow2(numCons) == numCons && numCons >= numVars;
 	}
+	size_t nnz() const { return A.nnz() + B.nnz() + C.nnz(); }
+	// the size N of the preprocessing (Spark) representation : pow2(max(nnz, 2 numVars, numCons))
+	size_t sparkSize() const
+	{
+		return local::nextPow2(std::max<size_t>(nnz(), std::max<size_t>(2 * size_t(numVars), numCons)));
+	}
+	// the COO entries (row, col, val) of M in the row order
+	static void getCOO(std::vector<uint32_t>& row, std::vector<uint32_t>& col, std::vector<F>& val, const SparseMatrix<F>& M)
+	{
+		row.clear();
+		col.clear();
+		val.clear();
+		for (uint32_t r = 0; r < M.numRows; r++) {
+			for (uint32_t k = M.rowPtr[r]; k < M.rowPtr[r + 1]; k++) {
+				row.push_back(r);
+				col.push_back(M.colIdx[k]);
+				val.push_back(M.val[k]);
+			}
+		}
+	}
 	// digest of the shape : H(numCons, numVars, numIO, A, B, C) truncated to 250 bits
 	void update(cybozu::Sha256& h) const
 	{

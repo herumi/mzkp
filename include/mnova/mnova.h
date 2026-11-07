@@ -70,8 +70,15 @@ MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreate(const mnovaStepCircuit *c
 	return NULL if it fails
 */
 MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZG(const mnovaStepCircuit *c, const char *ptauFile);
+/*
+	the same with preprocessing = 1 : the BN254 key has sparkSize (about 2^18 for a small step circuit) generators and the compressed SNARK
+	is the preprocessing one (MicroSpartan + HyperKZG ; the verifier does not touch the R1CS matrices). The ptau must have 2^XX >= sparkSize.
+*/
+MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZGEx(const mnovaStepCircuit *c, const char *ptauFile, int preprocessing);
 // 1 if the parameters use the KZG key (the compressed SNARK is the HyperKZG one)
 MCL_DLL_API int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp);
+// 1 if the parameters are for the preprocessing SNARK
+MCL_DLL_API int mnovaPublicParamsIsPreprocessing(const mnovaPublicParams *pp);
 MCL_DLL_API void mnovaPublicParamsDestroy(mnovaPublicParams *pp);
 MCL_DLL_API uint32_t mnovaPublicParamsGetArity(const mnovaPublicParams *pp);
 // the number of constraints of the primary (BN254 side, primary = 1) or secondary (Grumpkin side, primary = 0) augmented circuit
@@ -118,7 +125,8 @@ MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf,
 
 /*
 	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
-	or Spartan + HyperKZG on the BN254 side if pp is a KZG one). The kind is decided by pp and recorded in the serialized proof.
+	Spartan + HyperKZG on the BN254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
+	The kind is decided by pp and recorded in the first byte of the serialized proof (0, 1, 2).
 	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).
 	Prove : return NULL if it fails (e.g. the IVC proof has no step)
 	Verify : return 1 if valid and write z_numSteps to zOut[0 .. arity)

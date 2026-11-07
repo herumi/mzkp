@@ -47,44 +47,29 @@ struct RelaxedR1CSSNARK {
 		std::vector<F> evalsBatch;
 		typename EE::Proof ee;
 
-		static void saveSC(local::Writer& w, const SumcheckProof<F>& sc)
-		{
-			w.writeU64(sc.polys.size());
-			for (size_t i = 0; i < sc.polys.size(); i++) w.writeVec(sc.polys[i]);
-		}
-		static void loadSC(local::Reader& r, SumcheckProof<F>& sc)
-		{
-			size_t n = r.readLen(1);
-			if (!r.ok || n > 64) {
-				r.fail();
-				return;
-			}
-			sc.polys.resize(n);
-			for (size_t i = 0; i < n; i++) r.readVec(sc.polys[i]);
-		}
 		void save(local::Writer& w) const
 		{
-			saveSC(w, scOuter);
+			scOuter.save(w);
 			w.writeElem(claimAz);
 			w.writeElem(claimBz);
 			w.writeElem(claimCz);
 			w.writeElem(evalE);
-			saveSC(w, scInner);
+			scInner.save(w);
 			w.writeElem(evalW);
-			saveSC(w, scBatch);
+			scBatch.save(w);
 			w.writeVec(evalsBatch);
 			ee.save(w);
 		}
 		void load(local::Reader& r)
 		{
-			loadSC(r, scOuter);
+			scOuter.load(r);
 			r.readElem(claimAz);
 			r.readElem(claimBz);
 			r.readElem(claimCz);
 			r.readElem(evalE);
-			loadSC(r, scInner);
+			scInner.load(r);
 			r.readElem(evalW);
-			loadSC(r, scBatch);
+			scBatch.load(r);
 			r.readVec(evalsBatch);
 			ee.load(r);
 		}

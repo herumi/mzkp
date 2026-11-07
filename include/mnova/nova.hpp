@@ -258,15 +258,26 @@ struct PublicParamsT {
 		setup from the step circuit (the secondary step circuit is trivial)
 		return false if the synthesis fails
 	*/
-	bool setup(const StepCircuit<F1>& step) { return setupInternal(step, 0); }
+	/*
+		preprocessing = true : the primary commitment key has sparkSize() generators (pow2(max(nnz, 2 numVars, numCons)), about 2^18 for the
+		augmented circuit) so that the preprocessing SNARK (PreprocessedR1CSSNARK) can be used. The IVC uses only the first numVars generators.
+	*/
+	bool setup(const StepCircuit<F1>& step, bool preprocessing = false) { return setupInternal(step, 0, preprocessing); }
 	/*
 		setup with the KZG SRS (powers of tau) of BN254 as the primary commitment key : the primary commitments become KZG commitments
-		so that CompressedSNARKKZG (HyperKZG) can be used. srs.size() must be at least the padded size of the primary circuit.
+		so that CompressedSNARKKZG (HyperKZG) can be used. srs.size() must be at least the padded size of the primary circuit (sparkSize if preprocessing).
 	*/
-	bool setupKZG(const StepCircuit<F1>& step, const KZGSRS& srs) { return setupInternal(step, &srs); }
+	bool setupKZG(const StepCircuit<F1>& step, const KZGSRS& srs, bool preprocessing = false) { return setupInternal(step, &srs, preprocessing); }
 	bool isKZG() const { return ck1.isKZG(); }
+	// the size of the primary commitment key for the preprocessing SNARK
+	size_t primaryKeySizeForPreprocessing() const
+	{
+		R1CSShape<F1> P;
+		shape1.getPadded(P);
+		return P.sparkSize();
+	}
 private:
-	bool setupInternal(const StepCircuit<F1>& step, const KZGSRS *srs)
+	bool setupInternal(const StepCircuit<F1>& step, const KZGSRS *srs, bool preprocessing)
 	{
 		arity = step.arity();
 		TrivialCircuit<F2> trivial;
@@ -295,7 +306,7 @@ private:
 		}
 		if (shape1.numIO != NUM_IO || shape2.numIO != NUM_IO) return false;
 		// the sizes are powers of two for the padded shapes of the compressed SNARK
-		const size_t n1 = local::nextPow2(std::max(shape1.numVars, shape1.numCons));
+		const size_t n1 = preprocessing ? primaryKeySizeForPreprocessing() : local::nextPow2(std::max(shape1.numVars, shape1.numCons));
 		if (srs) {
 			std::vector<uint8_t> g2;
 			srs->getG2Bytes(g2);

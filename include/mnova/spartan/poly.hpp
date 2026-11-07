@@ -142,6 +142,84 @@ struct SparsePoly {
 };
 
 /*
+	the identity polynomial id(bits(i)) = i : id(r) = sum_i 2^(ell - 1 - i) r[i] (r[0] is the MSB)
+*/
+template<class F>
+struct IdentityPoly {
+	static F evaluate(size_t ell, const F *r)
+	{
+		F s;
+		s.clear();
+		F pw = 1;
+		for (size_t i = ell; i > 0; ) {
+			i--;
+			F t;
+			F::mul(t, r[i], pw);
+			s += t;
+			pw += pw;
+		}
+		return s;
+	}
+};
+
+/*
+	masked eq : eq~(r, y) with the first 2^m entries (the top n - m bits of y are zero) set to zero
+	evaluate(x) = eq~(r, x) - prod_{i < n - m} (1 - r_i)(1 - x_i) eq~(r_lo, x_lo)
+*/
+template<class F>
+struct MaskedEqPoly {
+	// evals of eq~(r, .) with the first 2^m entries zeroed
+	static void evals(std::vector<F>& out, const std::vector<F>& r, size_t m)
+	{
+		EqPoly<F>::evals(out, r);
+		assert(m <= r.size());
+		for (size_t i = 0; i < (size_t(1) << m); i++) out[i].clear();
+	}
+	static F evaluate(const std::vector<F>& r, size_t m, const std::vector<F>& x)
+	{
+		const size_t n = r.size();
+		assert(x.size() == n && m <= n);
+		F e = EqPoly<F>::evaluate(r, x);
+		F mask = 1, t, u;
+		for (size_t i = 0; i < n - m; i++) {
+			F::sub(t, F(1), r[i]);
+			F::sub(u, F(1), x[i]);
+			mask *= t;
+			mask *= u;
+		}
+		F lo;
+		EqPoly<F>::evaluate(lo, r.data() + (n - m), x.data() + (n - m), m);
+		mask *= lo;
+		return e - mask;
+	}
+};
+
+/*
+	v[i] <- 1 / v[i] by Montgomery's trick. return false if some v[i] is zero (v is unchanged then)
+*/
+template<class F>
+inline bool batchInverse(std::vector<F>& v)
+{
+	const size_t n = v.size();
+	if (n == 0) return true;
+	std::vector<F> prefix(n);
+	prefix[0] = v[0];
+	for (size_t i = 1; i < n; i++) F::mul(prefix[i], prefix[i - 1], v[i]);
+	if (prefix[n - 1].isZero()) return false;
+	F inv;
+	F::inv(inv, prefix[n - 1]);
+	for (size_t i = n; i > 1; ) {
+		i--;
+		F t;
+		F::mul(t, inv, prefix[i - 1]); // 1 / v[i]
+		F::mul(inv, inv, v[i]); // 1 / (v[0] ... v[i-1])
+		v[i] = t;
+	}
+	v[0] = inv;
+	return true;
+}
+
+/*
 	univariate polynomial by coefficients (little endian : c[0] + c[1] X + ...)
 */
 template<class F>

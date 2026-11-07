@@ -14,12 +14,40 @@
 
 namespace mnova {
 
+/*
+	an instance of the batched sum-check (all instances have the same size 2^numRounds)
+	evalPoints gives, for each claim k of the instance, p_k(0), the cubic coefficient of p_k and p_k(-1) of the round polynomial
+	(the cubic coefficient is 0 for claims of degree <= 2).
+*/
+template<class F>
+struct SumcheckInstance {
+	virtual ~SumcheckInstance() {}
+	virtual size_t numClaims() const = 0;
+	virtual void evalPoints(F *p0, F *c3, F *pm1) const = 0;
+	virtual void bind(const F& r) = 0;
+};
+
 template<class F>
 struct SumcheckProof {
 	typedef MultilinearPoly<F> MP;
 	std::vector<std::vector<F> > polys; // the compressed round polynomials
 
 	size_t numRounds() const { return polys.size(); }
+	void save(local::Writer& w) const
+	{
+		w.writeU64(polys.size());
+		for (size_t i = 0; i < polys.size(); i++) w.writeVec(polys[i]);
+	}
+	void load(local::Reader& r)
+	{
+		size_t n = r.readLen(1);
+		if (!r.ok || n > 64) {
+			r.fail();
+			return;
+		}
+		polys.resize(n);
+		for (size_t i = 0; i < n; i++) r.readVec(polys[i]);
+	}
 
 	/*
 		verifier : check the rounds and return the final claim e and the challenges r
@@ -160,6 +188,44 @@ public:
 		}
 		evals[0] = A.Z[0];
 		evals[1] = B.Z[0];
+		return true;
+	}
+	/*
+		batched sum-check over the claims of several instances of the same size : sum_k coeffs[k] claim_k (degree 3, numRounds rounds)
+		The order of the claims is the order of the instances and of their claims.
+	*/
+	bool proveBatched(std::vector<F>& r, size_t numRounds, const std::vector<F>& claims, const std::vector<F>& coeffs, std::vector<SumcheckInstance<F>*>& insts, Transcript<F>& T)
+	{
+		size_t total = 0;
+		for (size_t i = 0; i < insts.size(); i++) total += insts[i]->numClaims();
+		if (total != claims.size() || total != coeffs.size()) return false;
+		polys.clear();
+		F cur;
+		cur.clear();
+		for (size_t k = 0; k < total; k++) cur += claims[k] * coeffs[k];
+		std::vector<F> p0(total), c3(total), pm1(total);
+		r.resize(numRounds);
+		for (size_t j = 0; j < numRounds; j++) {
+			size_t pos = 0;
+			for (size_t i = 0; i < insts.size(); i++) {
+				insts[i]->evalPoints(&p0[pos], &c3[pos], &pm1[pos]);
+				pos += insts[i]->numClaims();
+			}
+			F e0, a3, em1;
+			e0.clear();
+			a3.clear();
+			em1.clear();
+			for (size_t k = 0; k < total; k++) {
+				e0 += p0[k] * coeffs[k];
+				a3 += c3[k] * coeffs[k];
+				em1 += pm1[k] * coeffs[k];
+			}
+			F e1;
+			F::sub(e1, cur, e0);
+			UniPoly<F> p = UniPoly<F>::fromEvalsDeg3(e0, e1, a3, em1);
+			round(cur, r[j], p, T);
+			for (size_t i = 0; i < insts.size(); i++) insts[i]->bind(r[j]);
+		}
 		return true;
 	}
 	/*
