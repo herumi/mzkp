@@ -1,9 +1,9 @@
 MCL_DIR?=./src/mcl
 include $(MCL_DIR)/common.mk
 
-# mcl is built with MCL_FP_BIT=256 (BN254 / BN_SNARK1 and Grumpkin)
 MCL_FP_BIT=256
 MCL_FR_BIT=256
+MCL_USE_GRUMPKIN=1
 # libmcl.a also contains the C API (mclBn_*) of MCL_FP_BIT=256
 MCL_LIB?=$(MCL_DIR)/lib/libmcl.a
 
@@ -11,9 +11,8 @@ LIB_DIR=lib
 OBJ_DIR=obj
 EXE_DIR=bin
 
-# mnova assumes C++17 (mcl itself stays C++03 compatible)
 CFLAGS+=-std=c++17
-CFLAGS+=-DMCL_FP_BIT=$(MCL_FP_BIT) -DMCL_FR_BIT=$(MCL_FR_BIT)
+CFLAGS+=-DMCL_FP_BIT=$(MCL_FP_BIT) -DMCL_FR_BIT=$(MCL_FR_BIT) -DMCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
 CFLAGS+=-I ./include -I $(MCL_DIR)/include
 CFLAGS+=$(CFLAGS_OPT_USER)
 LDFLAGS+=-lpthread
@@ -32,7 +31,7 @@ SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 all: $(MNOVA_LIB)
 
 $(MCL_LIB):
-	$(MAKE) -C $(MCL_DIR) lib/libmcl.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT)
+	$(MAKE) -C $(MCL_DIR) lib/libmcl.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
 
 $(MNOVA_LIB): $(MNOVA_OBJ)
 	$(MKDIR) $(LIB_DIR)

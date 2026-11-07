@@ -15,7 +15,7 @@ make -j
 make test
 ```
 
-`src/mcl` is a git submodule and is built with `MCL_FP_BIT=256`. The library is header only except the C API (`lib/libmnova.a`).
+`src/mcl` is a git submodule and is built with `MCL_FP_BIT=256 MCL_USE_GRUMPKIN=1`. The library is header only except the C API (`lib/libmnova.a`).
 
 ## C++ API
 
@@ -55,7 +55,7 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 - `PublicParams` and `RecursiveSNARK` have `serialize(buf, maxBufSize)` / `getSerializedByteSize()` / `deserialize(buf, bufSize)` (the return value is the size if success else 0). A deserialized proof can be verified and continued.
 - `CompressedSNARK` (`mnova/compressed.hpp`) : a succinct zero-knowledge proof (about 10 KB) made from a `RecursiveSNARK` by Spartan (without preprocessing, for relaxed R1CS) and the inner product argument on both curves, as the CompressedSNARK of microsoft/Nova. `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)`, `cs.verify(zOut, vk, pp, numSteps, z0)`. The verifier is O(|F|) (no preprocessing) but the proof is O(log |F|).
 - `CompressedSNARKKZG` : the same with HyperKZG on the BN254 side (the evaluation argument is verified by two pairings instead of an O(n) MSM). It needs public parameters made by `PublicParams::setupKZG(step, srs)` with a `KZGSRS` (`mnova/kzg.hpp` : powers of tau, loaded from a snarkjs `.ptau` file by `loadPtau`, or an insecure random one by `setupInsecure` for tests). The Spartan verifier still evaluates the R1CS matrices in O(|F|) (no preprocessing).
-- `CompressedSNARKPP` : the preprocessing SNARK (MicroSpartan, `mnova/spartan/ppsnark.hpp`, as the ppsnark of microsoft/Nova) with HyperKZG on the BN254 side. The sparse matrices are committed in the setup and their evaluations are proved by a LogUp style memory check, so the verifier of the BN254 side does O(log N) field work, a 15-point MSM and one HyperKZG verification (about 0.6 ms). It needs `PublicParams::setupKZG(step, srs, true)` whose BN254 key has `sparkSize()` = pow2(max(nnz, 2 numVars, numCons)) generators (2^18 for a small step circuit). The Grumpkin side (the EC circuit, 4096 after padding) stays Spartan + IPA (about 10 ms, mostly the MSM of the IPA), which still dominates the verification.
+- `CompressedSNARKPP` : the preprocessing SNARK (MicroSpartan, `mnova/spartan/ppsnark.hpp`, as the ppsnark of microsoft/Nova) with HyperKZG on the BN254 side. The sparse matrices are committed in the setup and their evaluations are proved by a LogUp style memory check, so the verifier of the BN254 side does O(log N) field work, a 15-point MSM and one HyperKZG verification (about 0.6 ms). It needs `PublicParams::setupKZG(step, srs, true)` whose BN254 key has `sparkSize()` = pow2(max(nnz, 2 numVars, numCons)) generators (2^18 for a small step circuit). The Grumpkin side (the EC circuit, 4096 after padding) stays Spartan + IPA (about 6 ms, mostly the 4096-point MSM of the IPA with the AVX-512 IFMA kernel of mcl for `GG`), which still dominates the verification (about 8 ms in total).
 
 ## C API
 
