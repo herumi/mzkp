@@ -58,6 +58,18 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 
 `include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, and `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`. See `test/mnova_c_test.cpp`.
 
+## Demo
+
+`sample/hashchain.cpp` proves a hash chain z_{i+1} = Poseidon^k(z_i) by the IVC and verifies it in a time independent of the number of steps.
+
+```
+make sample
+bin/hashchain.exe prove  1000 100 123 proof.bin   # 1000 steps, 100 hashes per step
+bin/hashchain.exe verify 1000 100 123 proof.bin
+```
+
+With k = 100 the primary circuit has about 52k constraints, a step takes about 0.45 s, the proof is 4.4 MB and the verification takes about 0.18 s regardless of the number of steps (the native recomputation of 1000 hashes takes about 0.05 s, so the verification is faster than the recomputation from about 40 steps). The IVC proof contains the witnesses, so this is a demo of verifiable computation, not of zero-knowledge.
+
 ## Files
 
 - `include/mnova/r1cs.hpp` : (relaxed) R1CS, Pedersen commitment, the engines of the cycle

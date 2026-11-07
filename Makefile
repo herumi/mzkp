@@ -26,6 +26,8 @@ MNOVA_OBJ=$(OBJ_DIR)/mnova.o
 
 TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mnova_c_test.cpp
 TEST_EXE=$(addprefix $(EXE_DIR)/,$(TEST_SRC:.cpp=.exe))
+SAMPLE_SRC=hashchain.cpp
+SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 
 all: $(MNOVA_LIB)
 
@@ -44,6 +46,10 @@ $(OBJ_DIR)/%.o: test/%.cpp
 	@$(MKDIR) $(OBJ_DIR)
 	$(CXX) -c $< -o $@ $(CFLAGS) -MMD -MP -MF $(@:.o=.d)
 
+$(OBJ_DIR)/%.o: sample/%.cpp
+	@$(MKDIR) $(OBJ_DIR)
+	$(CXX) -c $< -o $@ $(CFLAGS) -MMD -MP -MF $(@:.o=.d)
+
 $(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIB)
 	@$(MKDIR) $(EXE_DIR)
 	$(CXX) $< -o $@ $(MCL_LIB) $(LDFLAGS)
@@ -51,6 +57,8 @@ $(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIB)
 $(EXE_DIR)/mnova_c_test.exe: $(OBJ_DIR)/mnova_c_test.o $(MNOVA_LIB) $(MCL_LIB)
 	@$(MKDIR) $(EXE_DIR)
 	$(CXX) $< -o $@ $(MNOVA_LIB) $(MCL_LIB) $(LDFLAGS)
+
+sample: $(SAMPLE_EXE)
 
 test: $(TEST_EXE)
 	@sh -ec 'for i in $(TEST_EXE); do echo $$i; $$i | grep "ctest:name"; done'
@@ -63,4 +71,4 @@ mcl_clean:
 
 -include $(wildcard $(OBJ_DIR)/*.d)
 
-.PHONY: all test clean mcl_clean
+.PHONY: all test sample clean mcl_clean
