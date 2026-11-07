@@ -29,6 +29,12 @@ struct BnEngine {
 	// (1, 2) : the generator of alt_bn128 (mcl::getG1basePoint() is set by initG1only only, not by initPairing)
 	static Point& basePoint() { static Point P; return P; }
 	static const Point& getBasePoint() { return basePoint(); }
+	/*
+		the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of Point
+		beta, lambda : primitive cube roots of unity of Base, Scalar (the pair is checked by init). Used by the folding scalar (local::challengeToGLVScalar).
+	*/
+	static const Scalar& glvLambda() { static const Scalar v("0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"); return v; }
+	static const Base& glvBeta() { static const Base v("0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"); return v; }
 };
 
 struct GrumpkinEngine {
@@ -36,7 +42,28 @@ struct GrumpkinEngine {
 	typedef mcl::Fr Base;
 	typedef mcl::GG Point;
 	static const Point& getBasePoint() { return mcl::getGGbasePoint(); }
+	// the GLV endomorphism of GG (the cube roots of unity swap the fields of BnEngine)
+	static const Scalar& glvLambda() { static const Scalar v("0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"); return v; }
+	static const Base& glvBeta() { static const Base v("0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"); return v; }
 };
+
+namespace local {
+
+// [lambda] P == (beta x, y) for the base point of E
+template<class E>
+inline bool checkGLV()
+{
+	typedef typename E::Point G;
+	G P = E::getBasePoint();
+	P.normalize();
+	G Q;
+	G::mul(Q, P, E::glvLambda());
+	G R = P;
+	R.x *= E::glvBeta();
+	return !P.isZero() && Q == R;
+}
+
+} // mnova::local
 
 /*
 	initialize BN_SNARK1 (Fp, Fr, G1, G2, GT) and Grumpkin (GG)
@@ -48,6 +75,8 @@ inline void init(bool *pb)
 	mcl::initGrumpkin(pb);
 	if (!*pb) return;
 	BnEngine::basePoint().set(pb, mcl::Fp(1), mcl::Fp(2));
+	if (!*pb) return;
+	*pb = local::checkGLV<BnEngine>() && local::checkGLV<GrumpkinEngine>();
 }
 
 namespace local {

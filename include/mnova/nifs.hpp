@@ -101,6 +101,36 @@ inline void toChallenge(G& r, const F& h)
 	assert(b); (void)b;
 }
 
+/*
+	the folding scalar r of the challenge c (< 2^CHALLENGE_BITS) with the GLV endomorphism phi = [lambda] of E::Point :
+	r = (2 k1 + 1) + lambda (2 k2 + 1) where c = k1 + 2^64 k2 (k1, k2 : 64 bits)
+	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^127 for BN254 / Grumpkin, and |2 k + 1| < 2^65),
+	so r ranges over 2^CHALLENGE_BITS values as the plain challenge does.
+	The EC circuit computes [r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings (PointGadget::scalarMulGLV),
+	about half of the plain double-and-add of 128 bits. The circuit of E::Scalar computes r from the bits of c linearly (free).
+*/
+template<class E>
+inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar& c)
+{
+	typedef typename E::Scalar F;
+	assert(CHALLENGE_BITS == 128);
+	uint8_t buf[32];
+	toLE32(buf, c);
+	for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) assert(buf[i] == 0);
+	F k1, k2;
+	bool b;
+	k1.setArray(&b, buf, 8);
+	assert(b);
+	k2.setArray(&b, buf + 8, 8);
+	assert(b); (void)b;
+	k1 += k1;
+	k1 += 1;
+	k2 += k2;
+	k2 += 1;
+	F::mul(r, k2, E::glvLambda());
+	r += k1;
+}
+
 } // mnova::local
 
 /*
@@ -175,6 +205,8 @@ struct RO {
 		squeeze(h);
 		local::toChallenge(r, h);
 	}
+	// the folding scalar of the challenge : the challenge itself (the verifier circuit of E::Base computes [r] Q by the plain double-and-add)
+	static void toScalar(F& r, const F& c) { r = c; }
 };
 
 /*
@@ -219,27 +251,39 @@ struct ROScalar {
 		squeeze(h);
 		local::toChallenge(r, h);
 	}
+	// the folding scalar of the challenge : the GLV form (the point operations are delegated to the EC circuit, which uses the endomorphism)
+	static void toScalar(F& r, const F& c) { local::challengeToGLVScalar<E>(r, c); }
 };
 
 /*
 	NIFS : fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
-	The challenge r = RO_(ppDigest, U1, U2, commT). RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve)
-	or ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold).
+	The challenge c = RO_(ppDigest, U1, U2, commT) (CHALLENGE_BITS bits) and the folding scalar r = RO_::toScalar(c).
+	RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve, r = c)
+	or ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold,
+	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2 : local::challengeToGLVScalar).
 */
 template<class E, class RO_ = RO<E> >
 struct NIFS {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef R1CS<E> R;
+	typedef RO_ RO;
 
-	static void computeChallenge(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
+	// the challenge c (< 2^CHALLENGE_BITS) ; the folding scalar is RO_::toScalar(c)
+	static void computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		RO_ ro;
 		ro.absorbDigest(ppDigest);
 		ro.absorb(U1);
 		ro.absorb(U2);
 		ro.absorbPoint(commT);
-		ro.squeezeChallenge(r);
+		ro.squeezeChallenge(c);
+	}
+	static void computeScalar(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
+	{
+		F c;
+		computeChallenge(c, ppDigest, U1, U2, commT);
+		RO_::toScalar(r, c);
 	}
 	/*
 		prover : (U1, w1) relaxed, (U2, w2) strict -> (U, w) relaxed and the proof commT
@@ -255,7 +299,7 @@ struct NIFS {
 		std::vector<F> T;
 		if (!R::commitT(T, commT, S, ck, U1, w1, U2, w2, rT)) return false;
 		F r;
-		computeChallenge(r, ppDigest, U1, U2, commT);
+		computeScalar(r, ppDigest, U1, U2, commT);
 		U = U1;
 		U.fold(U2, commT, r);
 		w = w1;
@@ -266,7 +310,7 @@ struct NIFS {
 	static void verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		F r;
-		computeChallenge(r, ppDigest, U1, U2, commT);
+		computeScalar(r, ppDigest, U1, U2, commT);
 		U = U1;
 		U.fold(U2, commT, r);
 	}
@@ -274,22 +318,29 @@ struct NIFS {
 
 /*
 	NIFS for two relaxed pairs (used by the compressed SNARK to fold a random relaxed pair into the running pair)
-	The challenge r = RO(ppDigest, U1, U2, commT) absorbs both relaxed instances.
+	The challenge c = RO_(ppDigest, U1, U2, commT) absorbs both relaxed instances, the folding scalar is RO_::toScalar(c) as NIFS.
 */
 template<class E, class RO_ = RO<E> >
 struct NIFSRelaxed {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef R1CS<E> R;
+	typedef RO_ RO;
 
-	static void computeChallenge(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	static void computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
 		RO_ ro;
 		ro.absorbDigest(ppDigest);
 		ro.absorb(U1);
 		ro.absorb(U2);
 		ro.absorbPoint(commT);
-		ro.squeezeChallenge(r);
+		ro.squeezeChallenge(c);
+	}
+	static void computeScalar(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	{
+		F c;
+		computeChallenge(c, ppDigest, U1, U2, commT);
+		RO_::toScalar(r, c);
 	}
 	static bool prove(G& commT, RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w,
 		const CommitmentKey<G>& ck, const F& ppDigest, const R1CSShape<F>& S,
@@ -300,7 +351,7 @@ struct NIFSRelaxed {
 		std::vector<F> T;
 		if (!R::commitTrelaxed(T, commT, S, ck, U1, w1, U2, w2, rT)) return false;
 		F r;
-		computeChallenge(r, ppDigest, U1, U2, commT);
+		computeScalar(r, ppDigest, U1, U2, commT);
 		U = U1;
 		U.foldRelaxed(U2, commT, r);
 		w = w1;
@@ -310,7 +361,7 @@ struct NIFSRelaxed {
 	static void verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
 		F r;
-		computeChallenge(r, ppDigest, U1, U2, commT);
+		computeScalar(r, ppDigest, U1, U2, commT);
 		U = U1;
 		U.foldRelaxed(U2, commT, r);
 	}

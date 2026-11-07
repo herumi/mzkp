@@ -179,6 +179,51 @@ void testPoint()
 	PG::scalarMul(cs, pR, pInf, bits);
 	PG::toNative(t, pR);
 	CYBOZU_TEST_ASSERT(t.isZero());
+	// scalar mul with the GLV endomorphism : R = [(2 k1 + 1) + lambda (2 k2 + 1)] P for the challenge c = k1 + 2^64 k2
+	{
+		const size_t n = CHALLENGE_BITS / 2;
+		std::vector<Lin<F> > cBits;
+		S c, rg;
+		randChallenge(cs, cBits, c, buf);
+		c0 = cs.numCons();
+		PG::scalarMulGLV(cs, pR, pP, cBits.data(), n, E::glvBeta());
+		printf("scalarMulGLV numCons=%u\n", cs.numCons() - c0);
+		PG::toNative(t, pR);
+		mnova::local::challengeToGLVScalar<E>(rg, c);
+		G::mul(R, P, rg);
+		CYBOZU_TEST_EQUAL(t, R);
+		// with the shared products
+		std::vector<Lin<F> > andBits(n);
+		for (size_t i = 0; i < n; i++) cs.mul(andBits[i], cBits[i], cBits[n + i]);
+		c0 = cs.numCons();
+		PG::scalarMulGLV(cs, pR, pP, cBits.data(), n, E::glvBeta(), andBits.data());
+		printf("scalarMulGLV (shared andBits) numCons=%u\n", cs.numCons() - c0);
+		PG::toNative(t, pR);
+		CYBOZU_TEST_EQUAL(t, R);
+		// c = 0 (r = 1 + lambda), c = 1 (r = 3 + lambda), c = 2^128 - 1 (r = (2^65 - 1)(1 + lambda))
+		PG::scalarMulGLV(cs, pR, pP, zeroBits.data(), n, E::glvBeta());
+		PG::toNative(t, pR);
+		S e = E::glvLambda() + 1;
+		G::mul(R, P, e);
+		CYBOZU_TEST_EQUAL(t, R);
+		PG::scalarMulGLV(cs, pR, pP, oneBits.data(), n, E::glvBeta());
+		PG::toNative(t, pR);
+		G::mul(R, P, e + 2);
+		CYBOZU_TEST_EQUAL(t, R);
+		PG::scalarMulGLV(cs, pR, pP, maxBits.data(), n, E::glvBeta());
+		PG::toNative(t, pR);
+		mnova::local::challengeToGLVScalar<E>(rg, maxS);
+		S e2 = 1;
+		for (size_t i = 0; i < 65; i++) e2 += e2;
+		e2 -= 1;
+		CYBOZU_TEST_EQUAL(rg, e2 * e);
+		G::mul(R, P, rg);
+		CYBOZU_TEST_EQUAL(t, R);
+		// P = infinity
+		PG::scalarMulGLV(cs, pR, pInf, cBits.data(), n, E::glvBeta());
+		PG::toNative(t, pR);
+		CYBOZU_TEST_ASSERT(t.isZero());
+	}
 	checkShape(cs);
 	// a point not on the curve is rejected
 	{
@@ -445,11 +490,18 @@ void testScalarInstance()
 	uint32_t c0 = cs.numCons();
 	SG::computeChallenge(cs, rBits, cd, cU, cu, cT);
 	printf("scalar computeChallenge numCons=%u\n", cs.numCons() - c0);
+	F c;
+	N::computeChallenge(c, ppDigest, U, u, T);
+	Lin<F> cLin;
+	ConstraintSystem<F>::fromBits(cLin, rBits.data(), CHALLENGE_BITS);
+	CYBOZU_TEST_EQUAL(c, cLin.value);
+	// the folding scalar (GLV form) agrees with the native one
 	F r;
-	N::computeChallenge(r, ppDigest, U, u, T);
+	N::RO::toScalar(r, c);
 	Lin<F> rLin;
-	ConstraintSystem<F>::fromBits(rLin, rBits.data(), CHALLENGE_BITS);
+	SG::challengeToScalar(rLin, rBits.data());
 	CYBOZU_TEST_EQUAL(r, rLin.value);
+	CYBOZU_TEST_ASSERT(r != c);
 	// fold agrees with the native one (the commitments are given)
 	RelaxedR1CSInstance<E> expect = U;
 	expect.fold(u, T, r);
@@ -512,12 +564,12 @@ void testECCircuit()
 			memset(buf, 0, 32);
 			for (int i = 0; i < 16; i++) buf[i] = uint8_t(g_rg.get32());
 			bool b;
-			in.r.setArray(&b, buf, 32);
+			in.c.setArray(&b, buf, 32);
 			CYBOZU_TEST_ASSERT(b);
 		}
 		if (cases == 1) in.setDummy();
 		if (cases == 2) { in.P1.clear(); in.Q2.clear(); }
-		if (cases == 3) { in.r.clear(); in.P2 = -in.Q2; } // r = 0 and R2 = P2 + 0 Q2 ; also P1 + Q1 with r = 1 below
+		if (cases == 3) { in.c.clear(); in.P2 = -in.Q2; } // c = 0 (r = 1 + lambda)
 		ConstraintSystem<F> cs(true);
 		G R1, R2;
 		CYBOZU_TEST_ASSERT(EC::synthesize(cs, in, R1, R2));
@@ -533,20 +585,24 @@ void testECCircuit()
 		if (cases == 0) printf("ECCircuit numCons=%u numVars=%u\n", cs.numCons(), cs.numVars());
 		checkShape(cs);
 	}
-	// P + Q with r = 1 (the complete addition), 2P with P = Q
+	// the special cases of the complete addition : R1 = P1 + r Q1 = infinity (P1 = -r Q1), R2 = 2 r Q2 (P2 = r Q2)
 	{
 		typename EC::Inputs in;
-		randPoint<E>(in.P1);
 		randPoint<E>(in.Q1);
-		in.P2 = in.P1;
-		in.Q2 = in.P1;
-		in.r = 1;
+		randPoint<E>(in.Q2);
+		in.c = 12345;
+		typename E::Scalar c, r;
+		CYBOZU_TEST_ASSERT(mnova::local::convertField(c, in.c));
+		mnova::local::challengeToGLVScalar<E>(r, c);
+		G::mul(in.P1, in.Q1, r);
+		G::neg(in.P1, in.P1);
+		G::mul(in.P2, in.Q2, r);
 		ConstraintSystem<F> cs(true);
 		G R1, R2;
 		CYBOZU_TEST_ASSERT(EC::synthesize(cs, in, R1, R2));
-		CYBOZU_TEST_EQUAL(R1, in.P1 + in.Q1);
+		CYBOZU_TEST_ASSERT(R1.isZero());
 		G D;
-		G::dbl(D, in.P1);
+		G::dbl(D, in.P2);
 		CYBOZU_TEST_EQUAL(R2, D);
 		checkShape(cs);
 	}
@@ -555,4 +611,49 @@ void testECCircuit()
 CYBOZU_TEST_AUTO(ecCircuit)
 {
 	testECCircuit<BnEngine>(); // G1 in the circuit over Fp
+}
+
+// the GLV endomorphism [lambda] (x, y) = (beta x, y) and the folding scalar of the challenge
+template<class E>
+void testGLV()
+{
+	typedef typename E::Scalar S;
+	typedef typename E::Point G;
+	CYBOZU_TEST_ASSERT(mnova::local::checkGLV<E>());
+	const S& lambda = E::glvLambda();
+	CYBOZU_TEST_ASSERT(lambda * lambda * lambda == 1 && lambda != 1);
+	CYBOZU_TEST_ASSERT(E::glvBeta() * E::glvBeta() * E::glvBeta() == 1 && E::glvBeta() != 1);
+	for (int i = 0; i < 4; i++) {
+		G P, Q, R;
+		randPoint<E>(P);
+		G::mul(Q, P, lambda);
+		P.normalize();
+		R = P;
+		R.x *= E::glvBeta();
+		CYBOZU_TEST_EQUAL(Q, R);
+	}
+	// r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2
+	S c, r;
+	c = 0;
+	mnova::local::challengeToGLVScalar<E>(r, c);
+	CYBOZU_TEST_EQUAL(r, lambda + 1);
+	c = 5;
+	mnova::local::challengeToGLVScalar<E>(r, c);
+	CYBOZU_TEST_EQUAL(r, lambda + 11);
+	S two64 = 1;
+	for (size_t i = 0; i < 64; i++) two64 += two64;
+	c = two64 * 3 + 1; // k1 = 1, k2 = 3
+	mnova::local::challengeToGLVScalar<E>(r, c);
+	CYBOZU_TEST_EQUAL(r, lambda * 7 + 3);
+	// the scalars of distinct challenges are distinct (a sample)
+	S r2;
+	c = two64 * 3 + 2;
+	mnova::local::challengeToGLVScalar<E>(r2, c);
+	CYBOZU_TEST_ASSERT(r != r2);
+}
+
+CYBOZU_TEST_AUTO(glv)
+{
+	testGLV<BnEngine>();
+	testGLV<GrumpkinEngine>();
 }

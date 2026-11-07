@@ -257,6 +257,59 @@ struct PointGadget {
 	{
 		scalarMul(cs, R, P, bits.data(), bits.size());
 	}
+	/*
+		R = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) for k1 = sum_{i<n} 2^i bits[i], k2 = sum_{i<n} 2^i bits[n + i] (2 n boolean bits) and phi(x, y) = (beta x, y)
+		= [r] Q for the folding scalar r = (2 k1 + 1) + lambda (2 k2 + 1) of local::challengeToGLVScalar (phi = [lambda], n = CHALLENGE_BITS / 2)
+		Straus with the digits d1_i = 2 bits[i] - 1, d2_i = 2 bits[n + i] - 1 in {-1, 1} :
+		acc = S = Q + phi(Q), then acc = 2 acc + T_i for i = n-1 ... 0 where T_i = d1_i Q + d2_i phi(Q) in {+-S, +-M} (M = Q - phi(Q)) :
+		T_i.x = (d1_i == d2_i) ? S.x : M.x, T_i.y = d1_i ((d1_i == d2_i) ? S.y : M.y)
+		After the step i, acc = [a] Q + [b] phi(Q) with a = 2^(n-i) + sum_{j>=i} 2^(j-i) d1_j (odd, 0 < a < 2^(n-i+1)) and the same b,
+		so the doubled acc has even coefficients and is never +-T_i, and no intermediate value is infinity because [a] Q + [b] phi(Q) = 0 needs
+		a + b lambda = 0 mod the order, impossible for 0 < a, b < 2^(n+1) (the nonzero lattice vectors have |a| or |b| >= 2^127 for BN254 / Grumpkin).
+		So the incomplete formulas are safe for Q not infinity (Q = +-phi(Q) also needs Q = 0). The quiet (0, 0) of Q infinity goes through
+		the formulas and the result is selected to infinity.
+		andBits[i] = bits[i] bits[n + i] if given (shared by the two scalar multiplications of the EC circuit), otherwise computed here.
+		10 n + 9 constraints (+ n for andBits)
+	*/
+	static void scalarMulGLV(CS& cs, Point& R, const Point& Q, const L *bits, size_t n, const F& beta, const L *andBits = 0)
+	{
+		Point phiQ;
+		phiQ.x = Q.x * beta;
+		phiQ.y = Q.y;
+		phiQ.inf = Q.inf;
+		Point S, M, negPhiQ;
+		addIncomplete(cs, S, Q, phiQ);
+		neg(negPhiQ, phiQ);
+		addIncomplete(cs, M, Q, negPhiQ);
+		Point acc = S;
+		for (size_t i = n; i > 0; ) {
+			i--;
+			const L& b1 = bits[i];
+			const L& b2 = bits[n + i];
+			L t;
+			if (andBits) {
+				t = andBits[i];
+			} else {
+				cs.mul(t, b1, b2);
+			}
+			// eq = (b1 == b2) = 1 - b1 - b2 + 2 b1 b2, d1 = 2 b1 - 1
+			L eq = CS::one() - b1 - b2 + t * F(2);
+			L d1 = b1 * F(2) - CS::one();
+			Point T;
+			cs.select(T.x, eq, S.x, M.x);
+			L y;
+			cs.select(y, eq, S.y, M.y);
+			cs.mul(T.y, d1, y);
+			T.inf.clear();
+			Point D;
+			dbl(cs, D, acc);
+			addIncomplete(cs, acc, D, T);
+		}
+		acc.inf.clear();
+		Point INF;
+		setInfinity(INF);
+		select(cs, R, Q.inf, INF, acc);
+	}
 	// (x, y, inf) for the random oracle
 	static void absorb(std::vector<L>& v, const Point& P)
 	{
@@ -994,8 +1047,20 @@ struct ScalarInstanceGadget {
 		ro.squeezeChallenge(cs, rBits);
 	}
 	/*
-		out = fold(U, u) with the challenge r (bits) and the folded commitments Wnew = W + r W2, Enew = E + r T computed elsewhere
-		u += r, X += r X2 (|X| multiplications)
+		the folding scalar r = (2 k1 + 1) + lambda (2 k2 + 1) of the challenge bits (k1 = bits[0, 64), k2 = bits[64, 128), little endian)
+		the same as local::challengeToGLVScalar<E> (ROScalar<E>::toScalar), free (linear)
+	*/
+	static void challengeToScalar(L& r, const L *rBits)
+	{
+		assert(CHALLENGE_BITS == 128);
+		L k1, k2;
+		CS::fromBits(k1, rBits, CHALLENGE_BITS / 2);
+		CS::fromBits(k2, rBits + CHALLENGE_BITS / 2, CHALLENGE_BITS / 2);
+		r = (k1 * F(2) + CS::one()) + (k2 * F(2) + CS::one()) * E::glvLambda();
+	}
+	/*
+		out = fold(U, u) with the challenge (bits) and the folded commitments Wnew = W + r W2, Enew = E + r T computed elsewhere (the EC circuit)
+		r = challengeToScalar(bits), u += r, X += r X2 (|X| multiplications)
 	*/
 	static void fold(CS& cs, Relaxed& out, const Relaxed& U, const Strict& u, const std::vector<L>& rBits, const PointC& Wnew, const PointC& Enew)
 	{
@@ -1005,7 +1070,7 @@ struct ScalarInstanceGadget {
 		t.W = Wnew;
 		t.E_ = Enew;
 		L r;
-		CS::fromBits(r, rBits.data(), CHALLENGE_BITS);
+		challengeToScalar(r, rBits.data());
 		t.u = U.u + r;
 		t.X.resize(U.X.size());
 		for (size_t i = 0; i < U.X.size(); i++) {

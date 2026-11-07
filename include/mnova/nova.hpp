@@ -9,7 +9,9 @@
 	The construction follows CycleFold (Kothapalli and Setty, ePrint 2023/1192) applied to Nova :
 	- the primary circuit over E1::Scalar runs the step circuit F and folds the primary instances (the ones of E1) itself : u and X are native,
 	  the two point operations of E1 (W + r W2 and E + r T, coordinates in E1::Base) are delegated to the EC circuit,
-	- the EC circuit C_EC over E2::Scalar (= E1::Base) computes R1 = P1 + r Q1 and R2 = P2 + r Q2 natively with the public IO (r, P1, Q1, R1, P2, Q2, R2),
+	- the EC circuit C_EC over E2::Scalar (= E1::Base) computes R1 = P1 + r Q1 and R2 = P2 + r Q2 natively with the public IO (c, P1, Q1, R1, P2, Q2, R2),
+	  where c is the CHALLENGE_BITS-bit challenge and r = (2 k1 + 1) + lambda (2 k2 + 1) (c = k1 + 2^64 k2) is the folding scalar : the GLV
+	  endomorphism phi = [lambda] of E1 halves the scalar multiplications of C_EC ([r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings),
 	- the primary circuit reads the results from the public IO of the EC instance u_EC and folds u_EC into the running EC instance U_EC (the Nova verifier for E2 whose points are native in E1::Scalar),
 	- the public IO of the primary circuit is the hash H(params, i + 1, z0, z_{i+1}, U_{i+1}, U_EC_{i+1}) (one element),
 	- the IVC proof is (U_primary, W_primary), (u_primary, w_primary), (U_EC, W_EC).
@@ -65,9 +67,11 @@ inline void truncateHash(F& out, const F& h)
 
 /*
 	the EC circuit C_EC of CycleFold over F = E::Base (the base field of the points of E) :
-	R1 = P1 + r Q1, R2 = P2 + r Q2 for the points of E and the challenge r (< 2^CHALLENGE_BITS)
-	public IO : (r, P1, Q1, R1, P2, Q2, R2), a point as (x, y) in affine coordinates and (0, 0) for the point at infinity
+	R1 = P1 + r Q1, R2 = P2 + r Q2 for the points of E and the challenge c (< 2^CHALLENGE_BITS), r = ROScalar<E>::toScalar(c) = (2 k1 + 1) + lambda (2 k2 + 1)
+	(c = k1 + 2^64 k2, lambda : the GLV endomorphism of E, local::challengeToGLVScalar) computed as [2 k1 + 1] Q + [2 k2 + 1] phi(Q) by PointGadget::scalarMulGLV
+	public IO : (c, P1, Q1, R1, P2, Q2, R2), a point as (x, y) in affine coordinates and (0, 0) for the point at infinity
 	((0, 0) is not on the curve y^2 = x^3 + b, so the flag of infinity is determined by (x, y) : PointGadget::assertOnCurve)
+	about 1.6k constraints (2 scalarMulGLV of 64 steps, the 128 bits of c and their 64 products, 2 complete additions, the on-curve checks)
 */
 template<class E>
 struct ECCircuit {
@@ -82,11 +86,11 @@ struct ECCircuit {
 	static const size_t NUM_IO = 1 + 2 * NUM_POINTS;
 
 	struct Inputs {
-		F r;
+		F c; // the challenge (< 2^CHALLENGE_BITS)
 		G P1, Q1, P2, Q2;
 		void setDummy()
 		{
-			r.clear();
+			c.clear();
 			P1.clear();
 			Q1.clear();
 			P2.clear();
@@ -110,15 +114,16 @@ struct ECCircuit {
 	static void makeIO(std::vector<F>& X, const Inputs& in, const G& R1, const G& R2)
 	{
 		X.resize(NUM_IO);
-		X[0] = in.r;
+		X[0] = in.c;
 		const G *P[NUM_POINTS] = { &in.P1, &in.Q1, &R1, &in.P2, &in.Q2, &R2 };
 		for (size_t k = 0; k < NUM_POINTS; k++) pointToXY(X[1 + 2 * k], X[2 + 2 * k], *P[k]);
 	}
 	// the native computation of (R1, R2)
 	static bool compute(G& R1, G& R2, const Inputs& in)
 	{
-		S r;
-		if (!local::convertField(r, in.r)) return false;
+		S c, r;
+		if (!local::convertField(c, in.c)) return false;
+		local::challengeToGLVScalar<E>(r, c);
 		G t;
 		G::mul(t, in.Q1, r);
 		G::add(R1, in.P1, t);
@@ -131,9 +136,12 @@ struct ECCircuit {
 	*/
 	static bool synthesize(CS& cs, const Inputs& in, G& R1, G& R2)
 	{
-		L r = cs.allocInputLin(in.r);
-		std::vector<L> rBits;
-		cs.toBits(rBits, r, CHALLENGE_BITS); // r < 2^CHALLENGE_BITS
+		L c = cs.allocInputLin(in.c);
+		std::vector<L> cBits;
+		cs.toBits(cBits, c, CHALLENGE_BITS); // c < 2^CHALLENGE_BITS
+		// the products bits[i] bits[64 + i] shared by the two scalar multiplications
+		std::vector<L> andBits(CHALLENGE_BITS / 2);
+		for (size_t i = 0; i < CHALLENGE_BITS / 2; i++) cs.mul(andBits[i], cBits[i], cBits[CHALLENGE_BITS / 2 + i]);
 		const G *P[2] = { &in.P1, &in.P2 };
 		const G *Q[2] = { &in.Q1, &in.Q2 };
 		G *R[2] = { &R1, &R2 };
@@ -143,7 +151,7 @@ struct ECCircuit {
 			PG::alloc(cs, cQ, *Q[k]);
 			inputize(cs, cP);
 			inputize(cs, cQ);
-			PG::scalarMul(cs, rQ, cQ, rBits);
+			PG::scalarMulGLV(cs, rQ, cQ, cBits.data(), CHALLENGE_BITS / 2, E::glvBeta(), andBits.data());
 			PG::addComplete(cs, cR, cP, rQ);
 			inputize(cs, cR);
 			PG::toNative(*R[k], cR);
@@ -656,19 +664,19 @@ public:
 		G1 T1;
 		RelaxedR1CSInstance<E1> rU1new;
 		RelaxedR1CSWitness<E1> rW1new;
-		F1 r;
+		F1 c; // the challenge (the folding scalar is NIFS1::RO::toScalar(c))
 		{
 			F1 rT;
 			rT.clear();
 			if (!NIFS1::prove(T1, rU1new, rW1new, pp.ck1, pp.digest1, pp.shape1, rU1, rW1, lu1, lw1, rT)) return false;
-			NIFS1::computeChallenge(r, pp.digest1, rU1, lu1, T1);
+			NIFS1::computeChallenge(c, pp.digest1, rU1, lu1, T1);
 		}
 		// the EC circuit computes the folded commitments
 		R1CSInstance<E2> lu2;
 		R1CSWitness<E2> lw2;
 		{
 			typename Circuit2::Inputs in2;
-			if (!local::convertField(in2.r, r)) return false;
+			if (!local::convertField(in2.c, c)) return false;
 			in2.P1 = rU1.commW;
 			in2.Q1 = lu1.commW;
 			in2.P2 = rU1.commE;
