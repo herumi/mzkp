@@ -285,8 +285,9 @@ struct PublicParamsT {
 			if (!cs.getShape(shape2)) return false;
 		}
 		if (shape1.numIO != NUM_IO || shape2.numIO != NUM_IO) return false;
-		ck1.setup("mnova.ck1", std::max(shape1.numVars, shape1.numCons));
-		ck2.setup("mnova.ck2", std::max(shape2.numVars, shape2.numCons));
+		// the sizes are powers of two for the padded shapes of the compressed SNARK
+		ck1.setup("mnova.ck1", local::nextPow2(std::max(shape1.numVars, shape1.numCons)));
+		ck2.setup("mnova.ck2", local::nextPow2(std::max(shape2.numVars, shape2.numCons)));
 		computeDigest();
 		return true;
 	}
@@ -356,7 +357,7 @@ struct PublicParamsT {
 		r.read(d, 32);
 		if (!r.ok) return 0;
 		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != NUM_IO) return 0;
-		if (t.ck1.size() < std::max(t.shape1.numVars, t.shape1.numCons) || t.ck2.size() < std::max(t.shape2.numVars, t.shape2.numCons)) return 0;
+		if (t.ck1.size() < local::nextPow2(std::max(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2(std::max(t.shape2.numVars, t.shape2.numCons))) return 0;
 		t.arity = size_t(a);
 		t.computeDigest();
 		if (memcmp(d, t.digest, 32) != 0) return 0;

@@ -1,0 +1,103 @@
+#pragma once
+/**
+	@file
+	@brief Fiat-Shamir transcript based on SHA-256 (for the compressed SNARK ; not used in the circuits)
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+*/
+#include <mnova/r1cs.hpp>
+#include <cybozu/sha2.hpp>
+#include <string.h>
+
+namespace mnova {
+
+/*
+	state <- SHA-256(state || "ab" || label || len(data) || data) on absorb
+	h <- SHA-256(state || "sq" || label || round), state <- h, output h mod p on squeeze
+*/
+template<class F>
+class Transcript {
+	uint8_t state_[32];
+	uint64_t round_;
+	void update(cybozu::Sha256& h, const char *label) const
+	{
+		uint64_t n = strlen(label);
+		h.update(&n, sizeof(n));
+		h.update(label, size_t(n));
+	}
+public:
+	explicit Transcript(const char *label) : round_(0)
+	{
+		cybozu::Sha256 h;
+		h.update("mnova.transcript", 16);
+		update(h, label);
+		h.digest(state_, sizeof(state_), 0, 0);
+	}
+	void absorbBytes(const char *label, const void *data, size_t n)
+	{
+		cybozu::Sha256 h;
+		h.update(state_, sizeof(state_));
+		h.update("ab", 2);
+		update(h, label);
+		uint64_t n64 = n;
+		h.update(&n64, sizeof(n64));
+		h.digest(state_, sizeof(state_), data, n);
+	}
+	// domain separator
+	void domSep(const char *s) { absorbBytes("ds", s, strlen(s)); }
+	template<class T>
+	void absorbElem(const char *label, const T& x)
+	{
+		uint8_t buf[128];
+		size_t n = x.serialize(buf, sizeof(buf));
+		assert(n > 0);
+		absorbBytes(label, buf, n);
+	}
+	void absorb(const char *label, const F& x) { absorbElem(label, x); }
+	void absorb(const char *label, const F *v, size_t n)
+	{
+		std::vector<uint8_t> buf(n * F::getByteSize());
+		for (size_t i = 0; i < n; i++) {
+			size_t m = v[i].serialize(&buf[i * F::getByteSize()], F::getByteSize());
+			assert(m == F::getByteSize()); (void)m;
+		}
+		absorbBytes(label, buf.data(), buf.size());
+	}
+	void absorb(const char *label, const std::vector<F>& v) { absorb(label, v.data(), v.size()); }
+	template<class G>
+	void absorbPoint(const char *label, const G& P) { absorbElem(label, P); }
+	template<class E>
+	void absorb(const char *label, const RelaxedR1CSInstance<E>& U)
+	{
+		absorbPoint(label, U.commW);
+		absorbPoint(label, U.commE);
+		absorb(label, U.u);
+		absorb(label, U.X);
+	}
+	void squeeze(const char *label, F& out)
+	{
+		cybozu::Sha256 h;
+		h.update(state_, sizeof(state_));
+		h.update("sq", 2);
+		update(h, label);
+		h.update(&round_, sizeof(round_));
+		h.digest(state_, sizeof(state_), 0, 0);
+		round_++;
+		bool b;
+		out.setLittleEndianMod(&b, state_, sizeof(state_));
+		assert(b); (void)b;
+	}
+	F squeeze(const char *label)
+	{
+		F x;
+		squeeze(label, x);
+		return x;
+	}
+	void squeeze(const char *label, F *v, size_t n)
+	{
+		for (size_t i = 0; i < n; i++) squeeze(label, v[i]);
+	}
+};
+
+} // mnova

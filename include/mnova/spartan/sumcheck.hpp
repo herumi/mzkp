@@ -1,0 +1,243 @@
+#pragma once
+/**
+	@file
+	@brief sum-check protocol (the prover for the outer / inner / batch-evaluation sum-checks of Spartan, and the verifier)
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	Each round the prover sends the univariate polynomial s(X) of the current variable in the compressed form (without the linear coefficient,
+	which the verifier recovers from s(0) + s(1) = claim), absorbs it with the label "p" and squeezes the challenge with the label "c".
+*/
+#include <mnova/transcript.hpp>
+#include <mnova/spartan/poly.hpp>
+
+namespace mnova {
+
+template<class F>
+struct SumcheckProof {
+	typedef MultilinearPoly<F> MP;
+	std::vector<std::vector<F> > polys; // the compressed round polynomials
+
+	size_t numRounds() const { return polys.size(); }
+
+	/*
+		verifier : check the rounds and return the final claim e and the challenges r
+		return false if the number of rounds or a degree is wrong
+	*/
+	bool verify(F& e, std::vector<F>& r, const F& claim, size_t numRounds_, size_t degreeBound, Transcript<F>& T) const
+	{
+		if (polys.size() != numRounds_) return false;
+		e = claim;
+		r.resize(numRounds_);
+		for (size_t j = 0; j < numRounds_; j++) {
+			UniPoly<F> p = UniPoly<F>::decompress(polys[j], e);
+			if (p.degree() > degreeBound) return false;
+			T.absorb("p", polys[j]);
+			T.squeeze("c", r[j]);
+			e = p.evaluate(r[j]);
+		}
+		return true;
+	}
+	/*
+		verifier of the batched sum-check : claim = sum_i coeffs[i] 2^(n - numRounds[i]) claims[i], n = max numRounds[i]
+	*/
+	bool verifyBatch(F& e, std::vector<F>& r, const std::vector<F>& claims, const std::vector<size_t>& numRounds_, const std::vector<F>& coeffs, size_t degreeBound, Transcript<F>& T) const
+	{
+		size_t n = 0;
+		for (size_t i = 0; i < numRounds_.size(); i++) n = std::max(n, numRounds_[i]);
+		F claim;
+		claim.clear();
+		for (size_t i = 0; i < claims.size(); i++) {
+			F t = claims[i] * coeffs[i];
+			for (size_t k = numRounds_[i]; k < n; k++) t += t;
+			claim += t;
+		}
+		return verify(e, r, claim, n, degreeBound, T);
+	}
+private:
+	// one round : absorb the polynomial, squeeze the challenge, update the claim
+	void round(F& claim, F& rj, const UniPoly<F>& p, Transcript<F>& T)
+	{
+		std::vector<F> comp;
+		p.compress(comp);
+		T.absorb("p", comp);
+		T.squeeze("c", rj);
+		claim = p.evaluate(rj);
+		polys.push_back(comp);
+	}
+public:
+	/*
+		outer sum-check of Spartan : sum_x eq~(tau, x) (A(x) B(x) - C(x)) = claim (degree 3)
+		A, B, C are consumed (bound to r). evals = (A(r), B(r), C(r)).
+	*/
+	bool proveCubicWithEq(std::vector<F>& r, F evals[3], const F& claim, const std::vector<F>& tau, MP& A, MP& B, MP& C, Transcript<F>& T)
+	{
+		const size_t n = tau.size();
+		if (A.size() != (size_t(1) << n) || B.size() != A.size() || C.size() != A.size()) return false;
+		polys.clear();
+		std::vector<F> eqZ;
+		EqPoly<F>::evals(eqZ, tau);
+		MP Eq(eqZ);
+		F cur = claim;
+		r.resize(n);
+		for (size_t j = 0; j < n; j++) {
+			const size_t half = A.size() / 2;
+			// s(0), s(-1) and the leading coefficient ; s(1) = cur - s(0)
+			F e0, em1, a3;
+			e0.clear();
+			em1.clear();
+			a3.clear();
+			F t, dA, dB, dC, dE, am, bm, cm, em;
+			for (size_t i = 0; i < half; i++) {
+				// at X = 0
+				F::mul(t, A.Z[i], B.Z[i]);
+				t -= C.Z[i];
+				t *= Eq.Z[i];
+				e0 += t;
+				// differences
+				F::sub(dA, A.Z[half + i], A.Z[i]);
+				F::sub(dB, B.Z[half + i], B.Z[i]);
+				F::sub(dC, C.Z[half + i], C.Z[i]);
+				F::sub(dE, Eq.Z[half + i], Eq.Z[i]);
+				// at X = -1 : v(-1) = v(0) - d
+				F::sub(am, A.Z[i], dA);
+				F::sub(bm, B.Z[i], dB);
+				F::sub(cm, C.Z[i], dC);
+				F::sub(em, Eq.Z[i], dE);
+				F::mul(t, am, bm);
+				t -= cm;
+				t *= em;
+				em1 += t;
+				// leading coefficient : dE dA dB
+				F::mul(t, dE, dA);
+				t *= dB;
+				a3 += t;
+			}
+			F e1;
+			F::sub(e1, cur, e0);
+			UniPoly<F> p = UniPoly<F>::fromEvalsDeg3(e0, e1, a3, em1);
+			round(cur, r[j], p, T);
+			A.bindTop(r[j]);
+			B.bindTop(r[j]);
+			C.bindTop(r[j]);
+			Eq.bindTop(r[j]);
+		}
+		evals[0] = A.Z[0];
+		evals[1] = B.Z[0];
+		evals[2] = C.Z[0];
+		return true;
+	}
+	/*
+		inner sum-check : sum_y A(y) B(y) = claim (degree 2). evals = (A(r), B(r))
+	*/
+	bool proveQuadProd(std::vector<F>& r, F evals[2], const F& claim, MP& A, MP& B, Transcript<F>& T)
+	{
+		if (A.size() != B.size() || A.size() == 0) return false;
+		const size_t n = A.numVars();
+		polys.clear();
+		F cur = claim;
+		r.resize(n);
+		for (size_t j = 0; j < n; j++) {
+			const size_t half = A.size() / 2;
+			F e0, a2, t, dA, dB;
+			e0.clear();
+			a2.clear();
+			for (size_t i = 0; i < half; i++) {
+				F::mul(t, A.Z[i], B.Z[i]);
+				e0 += t;
+				F::sub(dA, A.Z[half + i], A.Z[i]);
+				F::sub(dB, B.Z[half + i], B.Z[i]);
+				F::mul(t, dA, dB);
+				a2 += t;
+			}
+			F e1;
+			F::sub(e1, cur, e0);
+			UniPoly<F> p = UniPoly<F>::fromEvalsDeg2(e0, e1, a2);
+			round(cur, r[j], p, T);
+			A.bindTop(r[j]);
+			B.bindTop(r[j]);
+		}
+		evals[0] = A.Z[0];
+		evals[1] = B.Z[0];
+		return true;
+	}
+	/*
+		batched evaluation sum-check : for instances i with polynomials P_i (n_i variables), points x_i and claimed evaluations e_i,
+		prove sum_i coeffs[i] 2^(n - n_i) e_i = sum over the n-cube of sum_i coeffs[i] eq~(x_i, y_low) P_i(y_low) (degree 2), n = max n_i.
+		An instance with n_i < n is constant in the first n - n_i rounds and joins the last n_i rounds.
+		evals[i] = P_i(r[n - n_i ..]).
+	*/
+	bool proveBatchEval(std::vector<F>& r, std::vector<F>& evals, const std::vector<F>& claims, std::vector<MP>& P, const std::vector<std::vector<F> >& points, const std::vector<F>& coeffs, Transcript<F>& T)
+	{
+		const size_t m = P.size();
+		if (claims.size() != m || points.size() != m || coeffs.size() != m) return false;
+		size_t n = 0;
+		std::vector<MP> Eq(m);
+		std::vector<size_t> nv(m);
+		for (size_t i = 0; i < m; i++) {
+			nv[i] = P[i].numVars();
+			if (points[i].size() != nv[i]) return false;
+			n = std::max(n, nv[i]);
+			std::vector<F> ez;
+			EqPoly<F>::evals(ez, points[i]);
+			Eq[i].Z = ez;
+		}
+		polys.clear();
+		F cur;
+		cur.clear();
+		for (size_t i = 0; i < m; i++) {
+			F t = claims[i] * coeffs[i];
+			for (size_t k = nv[i]; k < n; k++) t += t;
+			cur += t;
+		}
+		r.resize(n);
+		for (size_t j = 0; j < n; j++) {
+			F e0, a2, t, dA, dB;
+			e0.clear();
+			a2.clear();
+			for (size_t i = 0; i < m; i++) {
+				const size_t remain = n - j; // variables not yet bound
+				if (remain > nv[i]) {
+					// inactive : constant 2^(remain - 1 - nv[i]) e_i
+					t = claims[i] * coeffs[i];
+					for (size_t k = nv[i] + 1; k < remain; k++) t += t;
+					e0 += t;
+					// s(1) gets the same constant : handled by e1 = cur - e0, and a2 += 0
+				} else {
+					const size_t half = P[i].size() / 2;
+					F s0, sa;
+					s0.clear();
+					sa.clear();
+					for (size_t k = 0; k < half; k++) {
+						F::mul(t, P[i].Z[k], Eq[i].Z[k]);
+						s0 += t;
+						F::sub(dA, P[i].Z[half + k], P[i].Z[k]);
+						F::sub(dB, Eq[i].Z[half + k], Eq[i].Z[k]);
+						F::mul(t, dA, dB);
+						sa += t;
+					}
+					s0 *= coeffs[i];
+					sa *= coeffs[i];
+					e0 += s0;
+					a2 += sa;
+				}
+			}
+			F e1;
+			F::sub(e1, cur, e0);
+			UniPoly<F> p = UniPoly<F>::fromEvalsDeg2(e0, e1, a2);
+			round(cur, r[j], p, T);
+			for (size_t i = 0; i < m; i++) {
+				if (n - j <= nv[i]) {
+					P[i].bindTop(r[j]);
+					Eq[i].bindTop(r[j]);
+				}
+			}
+		}
+		evals.resize(m);
+		for (size_t i = 0; i < m; i++) evals[i] = P[i].Z[0];
+		return true;
+	}
+};
+
+} // mnova

@@ -1,0 +1,486 @@
+#include <mnova/transcript.hpp>
+#include <mnova/spartan/poly.hpp>
+#include <cybozu/test.hpp>
+#include <cybozu/xorshift.hpp>
+
+using namespace mnova;
+typedef mcl::Fr F;
+
+cybozu::XorShift g_rg;
+template<class T> void setRand(T& x) { x.setByCSPRNG(g_rg); }
+
+CYBOZU_TEST_AUTO(init)
+{
+	bool b;
+	init(&b);
+	CYBOZU_TEST_ASSERT(b);
+}
+
+CYBOZU_TEST_AUTO(transcript)
+{
+	Transcript<F> t1("test"), t2("test"), t3("other");
+	F a;
+	setRand(a);
+	t1.absorb("a", a);
+	t2.absorb("a", a);
+	t3.absorb("a", a);
+	F x1 = t1.squeeze("c"), x2 = t2.squeeze("c"), x3 = t3.squeeze("c");
+	CYBOZU_TEST_EQUAL(x1, x2);
+	CYBOZU_TEST_ASSERT(x1 != x3);
+	// consecutive squeezes differ
+	F y1 = t1.squeeze("c");
+	CYBOZU_TEST_ASSERT(x1 != y1);
+	CYBOZU_TEST_EQUAL(y1, t2.squeeze("c"));
+	// a different absorb changes the output
+	Transcript<F> t4("test");
+	t4.absorb("b", a);
+	CYBOZU_TEST_ASSERT(t4.squeeze("c") != x1);
+	// points and instances
+	mcl::G1 P = BnEngine::getBasePoint();
+	Transcript<F> t5("p"), t6("p");
+	t5.absorbPoint("P", P);
+	t6.absorbPoint("P", P + P);
+	CYBOZU_TEST_ASSERT(t5.squeeze("c") != t6.squeeze("c"));
+}
+
+// bits of i (MSB first) as field elements
+std::vector<F> bitsOf(size_t i, size_t n)
+{
+	std::vector<F> x(n);
+	for (size_t j = 0; j < n; j++) x[j] = (i >> (n - 1 - j)) & 1;
+	return x;
+}
+
+CYBOZU_TEST_AUTO(eq)
+{
+	const size_t n = 4;
+	std::vector<F> r(n);
+	for (size_t i = 0; i < n; i++) setRand(r[i]);
+	std::vector<F> e;
+	EqPoly<F>::evals(e, r);
+	CYBOZU_TEST_EQUAL(e.size(), size_t(1) << n);
+	F sum;
+	sum.clear();
+	for (size_t i = 0; i < e.size(); i++) {
+		CYBOZU_TEST_EQUAL(e[i], EqPoly<F>::evaluate(r, bitsOf(i, n)));
+		sum += e[i];
+	}
+	CYBOZU_TEST_EQUAL(sum, 1); // sum of eq over the cube is 1
+	// MSB first : index 8 = 1000
+	CYBOZU_TEST_EQUAL(e[8], r[0] * (F(1) - r[1]) * (F(1) - r[2]) * (F(1) - r[3]));
+	// eq(x, x) = 1 on the cube
+	CYBOZU_TEST_EQUAL(EqPoly<F>::evaluate(bitsOf(5, n), bitsOf(5, n)), 1);
+	CYBOZU_TEST_EQUAL(EqPoly<F>::evaluate(bitsOf(5, n), bitsOf(6, n)), 0);
+}
+
+CYBOZU_TEST_AUTO(multilinear)
+{
+	const size_t n = 4;
+	std::vector<F> Z(1 << n);
+	for (size_t i = 0; i < Z.size(); i++) setRand(Z[i]);
+	MultilinearPoly<F> P(Z);
+	CYBOZU_TEST_EQUAL(P.numVars(), n);
+	// evaluate on the cube gives Z
+	for (size_t i = 0; i < Z.size(); i++) CYBOZU_TEST_EQUAL(P.evaluate(bitsOf(i, n)), Z[i]);
+	std::vector<F> r(n);
+	for (size_t i = 0; i < n; i++) setRand(r[i]);
+	F v = P.evaluate(r);
+	// binding the variables from the top gives the same value
+	MultilinearPoly<F> Q = P;
+	for (size_t j = 0; j < n; j++) Q.bindTop(r[j]);
+	CYBOZU_TEST_EQUAL(Q.size(), 1u);
+	CYBOZU_TEST_EQUAL(Q.Z[0], v);
+	// linear in each variable : P(r) = (1 - r0) P(0, r') + r0 P(1, r')
+	std::vector<F> r0 = r, r1 = r;
+	r0[0] = 0;
+	r1[0] = 1;
+	CYBOZU_TEST_EQUAL(v, (F(1) - r[0]) * P.evaluate(r0) + r[0] * P.evaluate(r1));
+	// sparse : the dense polynomial with zeros at the end
+	std::vector<F> Zs(Z.begin(), Z.begin() + 5);
+	std::vector<F> Zd = Zs;
+	Zd.resize(Z.size());
+	for (size_t i = 5; i < Zd.size(); i++) Zd[i].clear();
+	CYBOZU_TEST_EQUAL(SparsePoly<F>::evaluate(n, Zs.data(), Zs.size(), r.data()), MultilinearPoly<F>(Zd).evaluate(r));
+}
+
+CYBOZU_TEST_AUTO(unipoly)
+{
+	UniPoly<F> p;
+	p.c.resize(4);
+	for (size_t i = 0; i < 4; i++) setRand(p.c[i]);
+	F e0 = p.evaluate(F(0)), e1 = p.evaluate(F(1)), em1 = p.evaluate(F(-1));
+	CYBOZU_TEST_EQUAL(e0, p.evalAtZero());
+	CYBOZU_TEST_EQUAL(e1, p.evalAtOne());
+	UniPoly<F> q = UniPoly<F>::fromEvalsDeg3(e0, e1, p.c[3], em1);
+	CYBOZU_TEST_EQUAL(q.c.size(), 4u);
+	for (size_t i = 0; i < 4; i++) CYBOZU_TEST_EQUAL(q.c[i], p.c[i]);
+	UniPoly<F> p2;
+	p2.c.assign(p.c.begin(), p.c.begin() + 3);
+	UniPoly<F> q2 = UniPoly<F>::fromEvalsDeg2(p2.evaluate(F(0)), p2.evaluate(F(1)), p2.c[2]);
+	for (size_t i = 0; i < 3; i++) CYBOZU_TEST_EQUAL(q2.c[i], p2.c[i]);
+	// compress / decompress
+	std::vector<F> comp;
+	p.compress(comp);
+	CYBOZU_TEST_EQUAL(comp.size(), 3u);
+	UniPoly<F> d = UniPoly<F>::decompress(comp, e0 + e1);
+	for (size_t i = 0; i < 4; i++) CYBOZU_TEST_EQUAL(d.c[i], p.c[i]);
+	F r;
+	setRand(r);
+	CYBOZU_TEST_EQUAL(d.evaluate(r), p.evaluate(r));
+}
+
+#include <mnova/spartan/sumcheck.hpp>
+#include <mnova/spartan/ipa.hpp>
+
+void randPoly(MultilinearPoly<F>& P, size_t n)
+{
+	P.Z.resize(size_t(1) << n);
+	for (size_t i = 0; i < P.Z.size(); i++) setRand(P.Z[i]);
+}
+
+CYBOZU_TEST_AUTO(sumcheckCubic)
+{
+	const size_t n = 5;
+	MultilinearPoly<F> A, B, C;
+	randPoly(A, n);
+	randPoly(B, n);
+	randPoly(C, n);
+	std::vector<F> tau(n);
+	for (size_t i = 0; i < n; i++) setRand(tau[i]);
+	// the true sum
+	std::vector<F> eq;
+	EqPoly<F>::evals(eq, tau);
+	F claim;
+	claim.clear();
+	for (size_t i = 0; i < A.size(); i++) claim += eq[i] * (A.Z[i] * B.Z[i] - C.Z[i]);
+	MultilinearPoly<F> A2 = A, B2 = B, C2 = C;
+	SumcheckProof<F> proof;
+	std::vector<F> r;
+	F evals[3];
+	Transcript<F> tp("sc");
+	CYBOZU_TEST_ASSERT(proof.proveCubicWithEq(r, evals, claim, tau, A2, B2, C2, tp));
+	CYBOZU_TEST_EQUAL(proof.numRounds(), n);
+	CYBOZU_TEST_EQUAL(evals[0], A.evaluate(r));
+	CYBOZU_TEST_EQUAL(evals[1], B.evaluate(r));
+	CYBOZU_TEST_EQUAL(evals[2], C.evaluate(r));
+	Transcript<F> tv("sc");
+	F e;
+	std::vector<F> r2;
+	CYBOZU_TEST_ASSERT(proof.verify(e, r2, claim, n, 3, tv));
+	CYBOZU_TEST_ASSERT(r == r2);
+	CYBOZU_TEST_EQUAL(e, EqPoly<F>::evaluate(tau, r) * (evals[0] * evals[1] - evals[2]));
+	// a wrong claim fails (the final value does not match)
+	Transcript<F> tv2("sc");
+	CYBOZU_TEST_ASSERT(proof.verify(e, r2, claim + 1, n, 3, tv2));
+	CYBOZU_TEST_ASSERT(e != EqPoly<F>::evaluate(tau, r2) * (A.evaluate(r2) * B.evaluate(r2) - C.evaluate(r2)));
+	// degree bound / rounds
+	Transcript<F> tv3("sc");
+	CYBOZU_TEST_ASSERT(!proof.verify(e, r2, claim, n, 2, tv3));
+	CYBOZU_TEST_ASSERT(!proof.verify(e, r2, claim, n + 1, 3, tv3));
+}
+
+CYBOZU_TEST_AUTO(sumcheckQuad)
+{
+	const size_t n = 4;
+	MultilinearPoly<F> A, B;
+	randPoly(A, n);
+	randPoly(B, n);
+	F claim;
+	claim.clear();
+	for (size_t i = 0; i < A.size(); i++) claim += A.Z[i] * B.Z[i];
+	MultilinearPoly<F> A2 = A, B2 = B;
+	SumcheckProof<F> proof;
+	std::vector<F> r;
+	F evals[2];
+	Transcript<F> tp("sc");
+	CYBOZU_TEST_ASSERT(proof.proveQuadProd(r, evals, claim, A2, B2, tp));
+	Transcript<F> tv("sc");
+	F e;
+	std::vector<F> r2;
+	CYBOZU_TEST_ASSERT(proof.verify(e, r2, claim, n, 2, tv));
+	CYBOZU_TEST_ASSERT(r == r2);
+	CYBOZU_TEST_EQUAL(e, A.evaluate(r) * B.evaluate(r));
+	CYBOZU_TEST_EQUAL(evals[0] * evals[1], e);
+}
+
+CYBOZU_TEST_AUTO(sumcheckBatch)
+{
+	// two polynomials of different sizes
+	const size_t n0 = 3, n1 = 5;
+	MultilinearPoly<F> P0, P1;
+	randPoly(P0, n0);
+	randPoly(P1, n1);
+	std::vector<std::vector<F> > points(2);
+	points[0].resize(n0);
+	points[1].resize(n1);
+	for (size_t i = 0; i < n0; i++) setRand(points[0][i]);
+	for (size_t i = 0; i < n1; i++) setRand(points[1][i]);
+	std::vector<F> claims(2);
+	claims[0] = P0.evaluate(points[0]);
+	claims[1] = P1.evaluate(points[1]);
+	std::vector<F> coeffs(2);
+	coeffs[0] = 1;
+	setRand(coeffs[1]);
+	std::vector<MultilinearPoly<F> > P(2);
+	P[0] = P0;
+	P[1] = P1;
+	SumcheckProof<F> proof;
+	std::vector<F> r, evals;
+	Transcript<F> tp("b");
+	CYBOZU_TEST_ASSERT(proof.proveBatchEval(r, evals, claims, P, points, coeffs, tp));
+	CYBOZU_TEST_EQUAL(r.size(), n1);
+	// evals[i] = P_i(r[n - n_i ..])
+	std::vector<F> r0(r.begin() + (n1 - n0), r.end());
+	CYBOZU_TEST_EQUAL(evals[0], P0.evaluate(r0));
+	CYBOZU_TEST_EQUAL(evals[1], P1.evaluate(r));
+	Transcript<F> tv("b");
+	F e;
+	std::vector<F> r2;
+	std::vector<size_t> nr(2);
+	nr[0] = n0;
+	nr[1] = n1;
+	CYBOZU_TEST_ASSERT(proof.verifyBatch(e, r2, claims, nr, coeffs, 2, tv));
+	CYBOZU_TEST_ASSERT(r == r2);
+	F expect = coeffs[0] * EqPoly<F>::evaluate(points[0], r0) * evals[0] + coeffs[1] * EqPoly<F>::evaluate(points[1], r) * evals[1];
+	CYBOZU_TEST_EQUAL(e, expect);
+	// a wrong claim
+	std::vector<F> bad = claims;
+	bad[0] += 1;
+	Transcript<F> tp2("b");
+	std::vector<MultilinearPoly<F> > P2(2);
+	P2[0] = P0;
+	P2[1] = P1;
+	SumcheckProof<F> proof2;
+	CYBOZU_TEST_ASSERT(proof2.proveBatchEval(r, evals, bad, P2, points, coeffs, tp2));
+	Transcript<F> tv2("b");
+	CYBOZU_TEST_ASSERT(proof2.verifyBatch(e, r2, bad, nr, coeffs, 2, tv2));
+	expect = coeffs[0] * EqPoly<F>::evaluate(points[0], std::vector<F>(r2.begin() + (n1 - n0), r2.end())) * evals[0] + coeffs[1] * EqPoly<F>::evaluate(points[1], r2) * evals[1];
+	CYBOZU_TEST_ASSERT(e != expect);
+}
+
+template<class E>
+void testIPA(size_t n)
+{
+	typedef typename E::Scalar S;
+	typedef typename E::Point G;
+	CommitmentKey<G> ck;
+	ck.setup("ipa", size_t(1) << n);
+	std::vector<S> poly(size_t(1) << n), point(n);
+	for (size_t i = 0; i < poly.size(); i++) poly[i].setByCSPRNG(g_rg);
+	for (size_t i = 0; i < n; i++) point[i].setByCSPRNG(g_rg);
+	S zero;
+	zero.clear();
+	G comm;
+	CYBOZU_TEST_ASSERT(ck.commit(comm, poly, zero));
+	S eval = MultilinearPoly<S>(poly).evaluate(point);
+	typename IPA<G>::Proof proof;
+	Transcript<S> tp("ipa");
+	CYBOZU_TEST_ASSERT(IPA<G>::prove(proof, ck, tp, comm, poly, point, eval));
+	CYBOZU_TEST_EQUAL(proof.L.size(), n);
+	Transcript<S> tv("ipa");
+	CYBOZU_TEST_ASSERT(IPA<G>::verify(ck, tv, comm, point, eval, proof));
+	// wrong eval / point / comm / proof
+	Transcript<S> t1("ipa");
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t1, comm, point, eval + 1, proof));
+	std::vector<S> badPoint = point;
+	badPoint[0] += 1;
+	Transcript<S> t2("ipa");
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t2, comm, badPoint, eval, proof));
+	Transcript<S> t3("ipa");
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t3, comm + ck.h, point, eval, proof));
+	typename IPA<G>::Proof bad = proof;
+	bad.aHat += 1;
+	Transcript<S> t4("ipa");
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t4, comm, point, eval, bad));
+	// different transcript label
+	Transcript<S> t5("ipa2");
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(ck, t5, comm, point, eval, proof));
+}
+
+CYBOZU_TEST_AUTO(ipa)
+{
+	testIPA<BnEngine>(4);
+	testIPA<GrumpkinEngine>(4);
+	testIPA<BnEngine>(12);
+}
+
+#include <mnova/spartan/snark.hpp>
+#include <mnova/mnova.hpp>
+#include <cybozu/benchmark.hpp>
+#include <stdio.h>
+
+// x^3 + x + 5 = y (the same as r1cs_test.cpp)
+template<class FF>
+void makeCubicShape(R1CSShape<FF>& S)
+{
+	const uint32_t Arow[] = { 0, 1, 2, 2, 2 };
+	const uint32_t Acol[] = { 0, 1, 2, 0, 3 };
+	const FF Aval[] = { 1, 1, 1, 1, 5 };
+	const uint32_t Brow[] = { 0, 1, 2 };
+	const uint32_t Bcol[] = { 0, 0, 3 };
+	const FF Bval[] = { 1, 1, 1 };
+	const uint32_t Crow[] = { 0, 1, 2 };
+	const uint32_t Ccol[] = { 1, 2, 4 };
+	const FF Cval[] = { 1, 1, 1 };
+	bool b = S.set(3, 3, 1, Arow, Acol, Aval, 5, Brow, Bcol, Bval, 3, Crow, Ccol, Cval, 3);
+	CYBOZU_TEST_ASSERT(b);
+}
+
+template<class E>
+void testSnarkCubic()
+{
+	typedef typename E::Scalar S;
+	typedef typename E::Point G;
+	typedef RelaxedR1CSSNARK<E> SNARK;
+	R1CSShape<S> shape;
+	makeCubicShape(shape);
+	CommitmentKey<G> ck;
+	ck.setup("snark", 4);
+	typename SNARK::ProverKey pk;
+	typename SNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(SNARK::setup(pk, vk, ck, shape));
+	CYBOZU_TEST_EQUAL(vk.S.numCons, 4u);
+	// a strict pair
+	R1CSInstance<E> u;
+	R1CSWitness<E> w;
+	w.W.resize(3);
+	w.W[0] = 3;
+	w.W[1] = 9;
+	w.W[2] = 27;
+	w.rW.clear();
+	u.X.resize(1);
+	u.X[0] = 35;
+	CYBOZU_TEST_ASSERT(w.commit(u.commW, ck));
+	RelaxedR1CSInstance<E> U;
+	RelaxedR1CSWitness<E> W;
+	U.setFromR1CS(u);
+	W.setFromR1CS(shape, w);
+	typename SNARK::Proof proof;
+	CYBOZU_TEST_ASSERT(SNARK::prove(proof, ck, pk, shape, U, W));
+	CYBOZU_TEST_ASSERT(SNARK::verify(proof, vk, ck, U));
+	// wrong instance
+	{
+		RelaxedR1CSInstance<E> bad = U;
+		bad.u += 1;
+		CYBOZU_TEST_ASSERT(!SNARK::verify(proof, vk, ck, bad));
+		bad = U;
+		bad.X[0] += 1;
+		CYBOZU_TEST_ASSERT(!SNARK::verify(proof, vk, ck, bad));
+		bad = U;
+		bad.commW += ck.h;
+		CYBOZU_TEST_ASSERT(!SNARK::verify(proof, vk, ck, bad));
+	}
+	// wrong proof
+	{
+		typename SNARK::Proof bad = proof;
+		bad.evalW += 1;
+		CYBOZU_TEST_ASSERT(!SNARK::verify(bad, vk, ck, U));
+		bad = proof;
+		bad.claimAz += 1;
+		CYBOZU_TEST_ASSERT(!SNARK::verify(bad, vk, ck, U));
+	}
+	// a really relaxed pair (random) and a folded one
+	RelaxedR1CSInstance<E> U2;
+	RelaxedR1CSWitness<E> W2;
+	CYBOZU_TEST_ASSERT(R1CS<E>::sampleRandomInstanceWitness(U2, W2, vk.S, ck));
+	S rW, rE;
+	W2.derandomize(rW, rE);
+	U2.derandomize(ck.h, rW, rE);
+	CYBOZU_TEST_ASSERT(SNARK::prove(proof, ck, pk, vk.S, U2, W2));
+	CYBOZU_TEST_ASSERT(SNARK::verify(proof, vk, ck, U2));
+	// an unsatisfying pair : the prover's proof must fail
+	{
+		RelaxedR1CSWitness<E> badW = W2;
+		badW.W[0] += 1;
+		typename SNARK::Proof p2;
+		CYBOZU_TEST_ASSERT(SNARK::prove(p2, ck, pk, vk.S, U2, badW)); // the prover does not check
+		CYBOZU_TEST_ASSERT(!SNARK::verify(p2, vk, ck, U2));
+	}
+	// a blinded witness is rejected
+	{
+		RelaxedR1CSWitness<E> badW = W2;
+		badW.rW = 1;
+		CYBOZU_TEST_ASSERT(!SNARK::prove(proof, ck, pk, vk.S, U2, badW));
+	}
+	// serialize
+	{
+		local::Writer wr(0, 0);
+		proof.save(wr);
+		std::vector<uint8_t> buf(wr.pos);
+		local::Writer wr2(buf.data(), buf.size());
+		proof.save(wr2);
+		CYBOZU_TEST_ASSERT(wr2.ok);
+		local::Reader rd(buf.data(), buf.size());
+		typename SNARK::Proof p3;
+		p3.load(rd);
+		CYBOZU_TEST_ASSERT(rd.ok);
+		CYBOZU_TEST_ASSERT(p3 == proof);
+		printf("cubic proof size=%zu\n", buf.size());
+	}
+}
+
+CYBOZU_TEST_AUTO(snarkCubic)
+{
+	testSnarkCubic<BnEngine>();
+	testSnarkCubic<GrumpkinEngine>();
+}
+
+struct CubicStep : StepCircuit<F> {
+	size_t arity() const override { return 1; }
+	bool synthesize(ConstraintSystem<F>& cs, const Lin<F> *zIn, Lin<F> *zOut) const override
+	{
+		Lin<F> x2, x3;
+		cs.sqr(x2, zIn[0]);
+		cs.mul(x3, x2, zIn[0]);
+		zOut[0] = x3 + zIn[0] + F(5);
+		return true;
+	}
+};
+
+// the augmented circuits of the IVC
+CYBOZU_TEST_AUTO(snarkAugmented)
+{
+	CYBOZU_TEST_ASSERT(initPoseidon());
+	CubicStep step;
+	PublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(step));
+	std::vector<F> z0(1, 3);
+	RecursiveSNARK snark;
+	CYBOZU_TEST_ASSERT(snark.init(pp, step, z0));
+	for (int i = 0; i < 3; i++) CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
+	// primary (the witness blinds are zero in the IVC)
+	{
+		typedef RelaxedR1CSSNARK<BnEngine> SNARK;
+		SNARK::ProverKey pk;
+		SNARK::VerifierKey vk;
+		CYBOZU_TEST_ASSERT(SNARK::setup(pk, vk, pp.ck1, pp.shape1));
+		printf("primary padded numCons=%u numVars=%u\n", vk.S.numCons, vk.S.numVars);
+		SNARK::Proof proof;
+		cybozu::CpuClock clk;
+		clk.begin();
+		CYBOZU_TEST_ASSERT(SNARK::prove(proof, pp.ck1, pk, pp.shape1, snark.rU1, snark.rW1));
+		clk.end();
+		printf("primary prove %.1f msec\n", clk.getClock() / 3e6);
+		clk.clear();
+		clk.begin();
+		CYBOZU_TEST_ASSERT(SNARK::verify(proof, vk, pp.ck1, snark.rU1));
+		clk.end();
+		printf("primary verify %.1f msec\n", clk.getClock() / 3e6);
+		local::Writer wr(0, 0);
+		proof.save(wr);
+		printf("primary proof size=%zu\n", wr.pos);
+		RelaxedR1CSInstance<BnEngine> bad = snark.rU1;
+		bad.u += 1;
+		CYBOZU_TEST_ASSERT(!SNARK::verify(proof, vk, pp.ck1, bad));
+	}
+	// secondary
+	{
+		typedef RelaxedR1CSSNARK<GrumpkinEngine> SNARK;
+		SNARK::ProverKey pk;
+		SNARK::VerifierKey vk;
+		CYBOZU_TEST_ASSERT(SNARK::setup(pk, vk, pp.ck2, pp.shape2));
+		SNARK::Proof proof;
+		CYBOZU_TEST_ASSERT(SNARK::prove(proof, pp.ck2, pk, pp.shape2, snark.rU2, snark.rW2));
+		CYBOZU_TEST_ASSERT(SNARK::verify(proof, vk, pp.ck2, snark.rU2));
+	}
+}

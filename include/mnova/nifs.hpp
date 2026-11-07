@@ -193,4 +193,48 @@ struct NIFS {
 	}
 };
 
+/*
+	NIFS for two relaxed pairs (used by the compressed SNARK to fold a random relaxed pair into the running pair)
+	The challenge r = RO(ppDigest, U1, U2, commT) absorbs both relaxed instances.
+*/
+template<class E>
+struct NIFSRelaxed {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef R1CS<E> R;
+
+	static void computeChallenge(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	{
+		RO<E> ro;
+		ro.absorbSmall(ppDigest);
+		ro.absorb(U1);
+		ro.absorb(U2);
+		ro.absorbPoint(commT);
+		ro.squeezeChallenge(r);
+	}
+	static bool prove(G& commT, RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w,
+		const CommitmentKey<G>& ck, const F& ppDigest, const R1CSShape<F>& S,
+		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
+		const RelaxedR1CSInstance<E>& U2, const RelaxedR1CSWitness<E>& w2, const F& rT)
+	{
+		if (w1.W.size() != S.numVars || w2.W.size() != S.numVars || U1.X.size() != S.numIO || U2.X.size() != S.numIO || w1.E_.size() != S.numCons || w2.E_.size() != S.numCons) return false;
+		std::vector<F> T;
+		if (!R::commitTrelaxed(T, commT, S, ck, U1, w1, U2, w2, rT)) return false;
+		F r;
+		computeChallenge(r, ppDigest, U1, U2, commT);
+		U = U1;
+		U.foldRelaxed(U2, commT, r);
+		w = w1;
+		w.foldRelaxed(w2, T, rT, r);
+		return true;
+	}
+	static void verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	{
+		F r;
+		computeChallenge(r, ppDigest, U1, U2, commT);
+		U = U1;
+		U.foldRelaxed(U2, commT, r);
+	}
+};
+
 } // mnova

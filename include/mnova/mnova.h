@@ -19,6 +19,7 @@ extern "C" {
 struct mnovaStepCircuit;
 struct mnovaPublicParams;
 struct mnovaRecursiveSNARK;
+struct mnovaCompressedSNARK;
 
 /*
 	a step circuit z_{i+1} = F(z_i) as R1CS matrices and a witness generator
@@ -105,6 +106,19 @@ MCL_DLL_API void mnovaGetOutputs(mclBnFr *zi, const mnovaRecursiveSNARK *s);
 MCL_DLL_API mclSize mnovaRecursiveSNARKGetSerializedByteSize(const mnovaRecursiveSNARK *s);
 MCL_DLL_API mclSize mnovaRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaRecursiveSNARK *s);
 MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf, mclSize bufSize);
+
+/*
+	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves)
+	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).
+	Prove : return NULL if it fails (e.g. the IVC proof has no step)
+	Verify : return 1 if valid and write z_numSteps to zOut[0 .. arity)
+*/
+MCL_DLL_API mnovaCompressedSNARK *mnovaCompressedSNARKProve(const mnovaPublicParams *pp, const mnovaRecursiveSNARK *s);
+MCL_DLL_API void mnovaCompressedSNARKDestroy(mnovaCompressedSNARK *c);
+MCL_DLL_API int mnovaCompressedSNARKVerify(mclBnFr *zOut, const mnovaCompressedSNARK *c, const mnovaPublicParams *pp, uint64_t numSteps, const mclBnFr *z0);
+MCL_DLL_API mclSize mnovaCompressedSNARKGetSerializedByteSize(const mnovaCompressedSNARK *c);
+MCL_DLL_API mclSize mnovaCompressedSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaCompressedSNARK *c);
+MCL_DLL_API mnovaCompressedSNARK *mnovaCompressedSNARKDeserialize(const void *buf, mclSize bufSize);
 
 #ifdef __cplusplus
 } // extern "C"

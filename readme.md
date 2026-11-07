@@ -53,10 +53,11 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 - `PublicParams` : the shapes of the two augmented circuits, the Pedersen commitment keys and the digest.
 - `RecursiveSNARK` : the IVC proof. `init`, `proveStep` (the first call only sets the number of steps to 1 as in microsoft/Nova), `verify`.
 - `PublicParams` and `RecursiveSNARK` have `serialize(buf, maxBufSize)` / `getSerializedByteSize()` / `deserialize(buf, bufSize)` (the return value is the size if success else 0). A deserialized proof can be verified and continued.
+- `CompressedSNARK` (`mnova/compressed.hpp`) : a succinct zero-knowledge proof (about 10 KB) made from a `RecursiveSNARK` by Spartan (without preprocessing, for relaxed R1CS) and the inner product argument on both curves, as the CompressedSNARK of microsoft/Nova. `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)`, `cs.verify(zOut, vk, pp, numSteps, z0)`. The verifier is O(|F|) (no preprocessing, IPA) but the proof is O(log |F|).
 
 ## C API
 
-`include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, and `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`. See `test/mnova_c_test.cpp`.
+`include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`, and `mnovaCompressedSNARK{Prove,Verify,Serialize,Deserialize}`. See `test/mnova_c_test.cpp`.
 
 ## Demo
 
@@ -68,7 +69,7 @@ bin/hashchain.exe prove  1000 100 123 proof.bin   # 1000 steps, 100 hashes per s
 bin/hashchain.exe verify 1000 100 123 proof.bin
 ```
 
-With k = 100 the primary circuit has about 52k constraints, a step takes about 0.45 s, the proof is 4.4 MB and the verification takes about 0.18 s regardless of the number of steps (the native recomputation of 1000 hashes takes about 0.05 s, so the verification is faster than the recomputation from about 40 steps). The IVC proof contains the witnesses, so this is a demo of verifiable computation, not of zero-knowledge.
+`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 52k constraints, a step takes about 0.45 s and the IVC proof is 4.4 MB. The verification time is independent of the number of steps.
 
 ## Files
 
@@ -78,6 +79,7 @@ With k = 100 the primary circuit has about 52k constraints, a step takes about 0
 - `include/mnova/cs.hpp` : the constraint system builder and basic gadgets
 - `include/mnova/gadget.hpp` : the gadgets of the verifier circuit (Poseidon, points, limbs, instances)
 - `include/mnova/nova.hpp` : the augmented circuit, `PublicParams`, `RecursiveSNARK`
+- `include/mnova/transcript.hpp`, `include/mnova/spartan/{poly,sumcheck,ipa,snark}.hpp`, `include/mnova/compressed.hpp` : the compressed SNARK (Fiat-Shamir transcript, multilinear polynomials, sum-check, IPA, Spartan for relaxed R1CS)
 
 ## License
 

@@ -4,9 +4,9 @@
 	prove  : hashchain prove  <numSteps> <k> <x0> <proof.bin>
 	verify : hashchain verify <numSteps> <k> <x0> <proof.bin>
 
-	The prover computes n = numSteps steps (n k Poseidon hashes) and writes the IVC proof.
-	The verifier regenerates the (deterministic) public parameters, reads the proof and verifies it in a time independent of numSteps.
-	Note : the IVC proof contains the witnesses, so this is a demo of verifiable computation, not of zero-knowledge.
+	The prover computes n = numSteps steps (n k Poseidon hashes) and writes the IVC proof (proof.bin) and the compressed SNARK (proof.bin.z).
+	The verifier regenerates the (deterministic) public parameters, reads the proofs and verifies them in a time independent of numSteps.
+	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct (about 10 KB) and zero-knowledge.
 */
 #include <mnova/mnova.hpp>
 #include <cybozu/benchmark.hpp>
@@ -120,9 +120,45 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file)
 		fprintf(stderr, "can't write %s\n", file);
 		return 1;
 	}
-	printf("proof           : %s (%zu bytes)\n", file, buf.size());
-	printf("note : the IVC proof contains the witnesses, so it is not zero-knowledge (a demo of verifiable computation)\n");
+	printf("IVC proof       : %s (%zu bytes, contains the witnesses : not zero-knowledge)\n", file, buf.size());
+	// compressed SNARK
+	CompressedSNARK::ProverKey pk;
+	CompressedSNARK::VerifierKey vk;
+	if (!CompressedSNARK::setup(pk, vk, pp)) {
+		fprintf(stderr, "compressed setup failed\n");
+		return 1;
+	}
+	CompressedSNARK cs;
+	clk.clear();
+	clk.begin();
+	if (!cs.prove(pp, pk, snark)) {
+		fprintf(stderr, "compressed prove failed\n");
+		return 1;
+	}
+	clk.end();
+	printf("compress        : %.1f msec\n", msec(clk));
+	std::vector<uint8_t> cbuf(cs.getSerializedByteSize());
+	if (cs.serialize(cbuf.data(), cbuf.size()) != cbuf.size()) {
+		fprintf(stderr, "compressed serialize failed\n");
+		return 1;
+	}
+	std::string cfile = std::string(file) + ".z";
+	std::ofstream cofs(cfile.c_str(), std::ios::binary);
+	cofs.write(reinterpret_cast<const char*>(cbuf.data()), cbuf.size());
+	if (!cofs) {
+		fprintf(stderr, "can't write %s\n", cfile.c_str());
+		return 1;
+	}
+	printf("compressed proof: %s (%zu bytes, zero-knowledge)\n", cfile.c_str(), cbuf.size());
 	return 0;
+}
+
+static bool readFile(std::vector<uint8_t>& buf, const std::string& file)
+{
+	std::ifstream ifs(file.c_str(), std::ios::binary);
+	if (!ifs) return false;
+	buf.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+	return true;
 }
 
 int verify(uint64_t numSteps, size_t k, const F& x0, const char *file)
@@ -130,25 +166,48 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file)
 	HashChainCircuit step(k);
 	PublicParams pp;
 	if (!setup(pp, step)) return 1;
-	std::ifstream ifs(file, std::ios::binary);
-	if (!ifs) {
+	std::vector<uint8_t> buf;
+	if (!readFile(buf, file)) {
 		fprintf(stderr, "can't read %s\n", file);
 		return 1;
 	}
-	std::vector<uint8_t> buf((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
 	RecursiveSNARK snark;
 	if (snark.deserialize(buf.data(), buf.size()) != buf.size()) {
 		fprintf(stderr, "deserialize failed (broken proof)\n");
 		return 1;
 	}
-	printf("proof           : %s (%zu bytes, %llu steps)\n", file, buf.size(), (unsigned long long)snark.numSteps());
+	printf("IVC proof       : %s (%zu bytes, %llu steps)\n", file, buf.size(), (unsigned long long)snark.numSteps());
 	std::vector<F> z0(1, x0), zOut;
 	cybozu::CpuClock clk;
 	clk.begin();
 	bool ok = snark.verify(zOut, pp, numSteps, z0);
 	clk.end();
-	printf("verify          : %s (%.1f msec, independent of numSteps)\n", ok ? "ok" : "NG", msec(clk));
+	printf("verify IVC      : %s (%.1f msec, independent of numSteps)\n", ok ? "ok" : "NG", msec(clk));
 	if (!ok) return 1;
+	// the compressed proof
+	std::string cfile = std::string(file) + ".z";
+	std::vector<uint8_t> cbuf;
+	if (readFile(cbuf, cfile)) {
+		CompressedSNARK::ProverKey pk;
+		CompressedSNARK::VerifierKey vk;
+		if (!CompressedSNARK::setup(pk, vk, pp)) {
+			fprintf(stderr, "compressed setup failed\n");
+			return 1;
+		}
+		CompressedSNARK cs;
+		if (cs.deserialize(cbuf.data(), cbuf.size()) != cbuf.size()) {
+			fprintf(stderr, "deserialize failed (broken compressed proof)\n");
+			return 1;
+		}
+		printf("compressed proof: %s (%zu bytes)\n", cfile.c_str(), cbuf.size());
+		std::vector<F> zOut2;
+		clk.clear();
+		clk.begin();
+		bool ok2 = cs.verify(zOut2, vk, pp, numSteps, z0);
+		clk.end();
+		printf("verify compress.: %s (%.1f msec)\n", ok2 ? "ok" : "NG", msec(clk));
+		if (!ok2 || zOut2 != zOut) return 1;
+	}
 	printf("z_n (proved)    : %s\n", zOut[0].getStr(16).c_str());
 	// the native computation for comparison
 	clk.clear();

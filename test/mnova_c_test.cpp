@@ -142,6 +142,27 @@ CYBOZU_TEST_AUTO(cubic)
 		mnovaRecursiveSNARKDestroy(s2);
 		mnovaPublicParamsDestroy(pp2);
 	}
+	// compressed SNARK
+	{
+		mnovaCompressedSNARK *c = mnovaCompressedSNARKProve(pp, s);
+		CYBOZU_TEST_ASSERT(c != 0);
+		mclBnFr z, zIVC;
+		CYBOZU_TEST_EQUAL(mnovaVerify(&zIVC, s, pp, numSteps, &z0), 1); // expect was advanced by s2 above
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c, pp, numSteps, &z0), 1);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zIVC));
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c, pp, numSteps + 1, &z0), 0);
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c, pp, numSteps, &badZ0), 0);
+		mclSize n = mnovaCompressedSNARKGetSerializedByteSize(c);
+		CYBOZU_TEST_ASSERT(n > 0 && n < 20000);
+		std::vector<uint8_t> buf(n);
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf.data(), n, c), n);
+		mnovaCompressedSNARK *c2 = mnovaCompressedSNARKDeserialize(buf.data(), n);
+		CYBOZU_TEST_ASSERT(c2 != 0);
+		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, pp, numSteps, &z0), 1);
+		CYBOZU_TEST_ASSERT(mnovaCompressedSNARKDeserialize(buf.data(), n - 1) == 0);
+		mnovaCompressedSNARKDestroy(c2);
+		mnovaCompressedSNARKDestroy(c);
+	}
 	// the witness callback was called at the base step and at each step
 	CYBOZU_TEST_EQUAL(count, int(numSteps) + 2); // setup (shape) + init + (numSteps - 1) steps (the first proveStep synthesizes nothing) + the step of s2
 	mnovaRecursiveSNARKDestroy(s);

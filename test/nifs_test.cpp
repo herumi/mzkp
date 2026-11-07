@@ -163,6 +163,67 @@ CYBOZU_TEST_AUTO(nifs)
 	testNIFS<GrumpkinEngine>();
 }
 
+template<class E>
+void testNIFSRelaxed()
+{
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef R1CS<E> R;
+	typedef NIFSRelaxed<E> N;
+	R1CSShape<F> S;
+	makeCubicShape(S);
+	F ppDigest;
+	S.getDigest(ppDigest);
+	CommitmentKey<G> ck;
+	ck.setup("nifsr", 3);
+	// a running pair from a strict pair
+	R1CSInstance<E> u;
+	R1CSWitness<E> wi;
+	makeCubicPair(u, wi, ck, F(3));
+	RelaxedR1CSInstance<E> U1;
+	RelaxedR1CSWitness<E> w1;
+	U1.setFromR1CS(u);
+	w1.setFromR1CS(S, wi);
+	// a random relaxed pair
+	RelaxedR1CSInstance<E> U2;
+	RelaxedR1CSWitness<E> w2;
+	CYBOZU_TEST_ASSERT(R::sampleRandomInstanceWitness(U2, w2, S, ck));
+	F rT;
+	setRand(rT);
+	G commT;
+	RelaxedR1CSInstance<E> U;
+	RelaxedR1CSWitness<E> w;
+	CYBOZU_TEST_ASSERT(N::prove(commT, U, w, ck, ppDigest, S, U1, w1, U2, w2, rT));
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, U, w));
+	RelaxedR1CSInstance<E> U3;
+	N::verify(U3, ppDigest, U1, U2, commT);
+	CYBOZU_TEST_ASSERT(U == U3);
+	N::verify(U3, ppDigest + 1, U1, U2, commT);
+	CYBOZU_TEST_ASSERT(!(U == U3));
+	// the folded witness is hidden by the random pair : W = W1 + r W2 with W2 uniform
+	CYBOZU_TEST_ASSERT(w.W[0] != w1.W[0]);
+	// derandomize and check again
+	F rW, rE;
+	w.derandomize(rW, rE);
+	U.derandomize(ck.h, rW, rE);
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, U, w));
+	// an unsatisfiable U2 breaks it
+	{
+		RelaxedR1CSInstance<E> bad = U2;
+		bad.u += 1;
+		RelaxedR1CSInstance<E> U4;
+		RelaxedR1CSWitness<E> w4;
+		CYBOZU_TEST_ASSERT(N::prove(commT, U4, w4, ck, ppDigest, S, U1, w1, bad, w2, rT));
+		CYBOZU_TEST_ASSERT(!R::isSatRelaxed(S, ck, U4, w4));
+	}
+}
+
+CYBOZU_TEST_AUTO(nifsRelaxed)
+{
+	testNIFSRelaxed<BnEngine>();
+	testNIFSRelaxed<GrumpkinEngine>();
+}
+
 // the RO absorbs the same elements for a point regardless of the representation (Jacobian / affine)
 CYBOZU_TEST_AUTO(roPoint)
 {

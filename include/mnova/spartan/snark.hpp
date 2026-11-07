@@ -1,0 +1,341 @@
+#pragma once
+/**
+	@file
+	@brief Spartan (without preprocessing) for committed relaxed R1CS with the IPA evaluation argument
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	The protocol follows src/spartan/snark.rs of microsoft/Nova :
+	- outer sum-check : sum_x eq~(tau, x) (Az(x) Bz(x) - (u Cz(x) + E(x))) = 0 over the padded shape, z = (W, u, X)
+	- inner sum-check : sum_y (A~(r_x, y) + r B~(r_x, y) + r^2 C~(r_x, y)) z~(y) = claimAz + r claimBz + r^2 claimCz, z zero padded to 2 numVars
+	- the evaluations W~(r_y[1..]) and E~(r_x) are batched into one IPA
+	The verifier evaluates A~, B~, C~ at (r_x, r_y) directly in O(nnz) (no preprocessing).
+	The witness must be derandomized (rW = rE = 0) : the commitments are plain MSMs.
+*/
+#include <mnova/spartan/sumcheck.hpp>
+#include <mnova/spartan/ipa.hpp>
+
+namespace mnova {
+
+template<class E>
+struct RelaxedR1CSSNARK {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef MultilinearPoly<F> MP;
+	typedef Transcript<F> TR;
+
+	struct ProverKey {
+		F vkDigest;
+	};
+	struct VerifierKey {
+		R1CSShape<F> S; // padded
+		F digest;
+	};
+	struct Proof {
+		SumcheckProof<F> scOuter;
+		F claimAz, claimBz, claimCz, evalE;
+		SumcheckProof<F> scInner;
+		F evalW;
+		SumcheckProof<F> scBatch;
+		std::vector<F> evalsBatch;
+		typename IPA<G>::Proof ipa;
+
+		static void saveSC(local::Writer& w, const SumcheckProof<F>& sc)
+		{
+			w.writeU64(sc.polys.size());
+			for (size_t i = 0; i < sc.polys.size(); i++) w.writeVec(sc.polys[i]);
+		}
+		static void loadSC(local::Reader& r, SumcheckProof<F>& sc)
+		{
+			size_t n = r.readLen(1);
+			if (!r.ok || n > 64) {
+				r.fail();
+				return;
+			}
+			sc.polys.resize(n);
+			for (size_t i = 0; i < n; i++) r.readVec(sc.polys[i]);
+		}
+		void save(local::Writer& w) const
+		{
+			saveSC(w, scOuter);
+			w.writeElem(claimAz);
+			w.writeElem(claimBz);
+			w.writeElem(claimCz);
+			w.writeElem(evalE);
+			saveSC(w, scInner);
+			w.writeElem(evalW);
+			saveSC(w, scBatch);
+			w.writeVec(evalsBatch);
+			ipa.save(w);
+		}
+		void load(local::Reader& r)
+		{
+			loadSC(r, scOuter);
+			r.readElem(claimAz);
+			r.readElem(claimBz);
+			r.readElem(claimCz);
+			r.readElem(evalE);
+			loadSC(r, scInner);
+			r.readElem(evalW);
+			loadSC(r, scBatch);
+			r.readVec(evalsBatch);
+			ipa.load(r);
+		}
+		bool operator==(const Proof& rhs) const
+		{
+			return scOuter.polys == rhs.scOuter.polys && claimAz == rhs.claimAz && claimBz == rhs.claimBz && claimCz == rhs.claimCz && evalE == rhs.evalE
+				&& scInner.polys == rhs.scInner.polys && evalW == rhs.evalW && scBatch.polys == rhs.scBatch.polys && evalsBatch == rhs.evalsBatch && ipa == rhs.ipa;
+		}
+	};
+
+	// vk.S is the padded shape. ck must have at least vk.S.numCons generators.
+	static bool setup(ProverKey& pk, VerifierKey& vk, const CommitmentKey<G>& ck, const R1CSShape<F>& S)
+	{
+		S.getPadded(vk.S);
+		if (vk.S.numIO + 1 > vk.S.numVars) return false; // (u, X) must fit in the second half of z
+		if (ck.size() < vk.S.numCons) return false;
+		vk.S.getDigest(vk.digest);
+		pk.vkDigest = vk.digest;
+		return true;
+	}
+	// L0(a) = prod (1 - a_j)
+	static F L0(const F *a, size_t n)
+	{
+		F t = 1, s;
+		for (size_t j = 0; j < n; j++) {
+			F::sub(s, F(1), a[j]);
+			t *= s;
+		}
+		return t;
+	}
+	/*
+		prove : S is the (unpadded or padded) shape, (U, W) a satisfying relaxed pair with W.rW = W.rE = 0
+	*/
+	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0)
+	{
+		if (!W0.rW.isZero() || !W0.rE.isZero()) return false;
+		R1CSShape<F> S;
+		S0.getPadded(S);
+		RelaxedR1CSWitness<E> W = W0;
+		if (W.W.size() > S.numVars || W.E_.size() > S.numCons || U.X.size() != S.numIO) return false;
+		W.pad(S);
+		if (ck.size() < S.numCons) return false;
+		const size_t numVars = S.numVars;
+		const size_t numCons = S.numCons;
+		const size_t nx = log2ceil(numCons);
+		const size_t nvLog = log2ceil(numVars);
+		const size_t ny = nvLog + 1;
+
+		TR T("RelaxedR1CSSNARK");
+		T.absorb("vk", pk.vkDigest);
+		T.absorb("U", U);
+		// z = (W, u, X)
+		std::vector<F> z;
+		S.makeZ(z, W.W.data(), U.u, U.X.data());
+		std::vector<F> tau(nx);
+		T.squeeze("t", tau.data(), nx);
+		// Az, Bz, Cz, uCzE
+		std::vector<F> Az, Bz, Cz;
+		S.mulVec(Az, Bz, Cz, z);
+		std::vector<F> uCzE(numCons);
+		for (size_t i = 0; i < numCons; i++) {
+			F::mul(uCzE[i], U.u, Cz[i]);
+			uCzE[i] += W.E_[i];
+		}
+		// outer sum-check
+		MP pA(Az), pB(Bz), pC(uCzE);
+		std::vector<F> rx;
+		F evalsOuter[3];
+		F zero;
+		zero.clear();
+		if (!proof.scOuter.proveCubicWithEq(rx, evalsOuter, zero, tau, pA, pB, pC, T)) return false;
+		proof.claimAz = evalsOuter[0];
+		proof.claimBz = evalsOuter[1];
+		MP::evaluateWith(proof.claimCz, Cz.data(), numCons, rx.data(), nx);
+		MP::evaluateWith(proof.evalE, W.E_.data(), numCons, rx.data(), nx);
+		{
+			F v[4] = { proof.claimAz, proof.claimBz, proof.claimCz, proof.evalE };
+			T.absorb("claims_outer", v, 4);
+		}
+		F r;
+		T.squeeze("r", r);
+		F r2;
+		F::sqr(r2, r);
+		F claimInner = proof.claimAz + r * proof.claimBz + r2 * proof.claimCz;
+		// ABC[col] = sum_row eq(rx)[row] (A + r B + r^2 C)[row][col], length 2 numVars
+		std::vector<F> eqRx;
+		EqPoly<F>::evals(eqRx, rx);
+		std::vector<F> ABC;
+		local::resizeZero(ABC, 2 * numVars);
+		accumulate(ABC, S.A, eqRx, F(1));
+		accumulate(ABC, S.B, eqRx, r);
+		accumulate(ABC, S.C, eqRx, r2);
+		std::vector<F> zp = z;
+		zp.resize(2 * numVars);
+		for (size_t i = z.size(); i < zp.size(); i++) zp[i].clear();
+		MP pABC(ABC), pZ(zp);
+		std::vector<F> ry;
+		F evalsInner[2];
+		if (!proof.scInner.proveQuadProd(ry, evalsInner, claimInner, pABC, pZ, T)) return false;
+		assert(ry.size() == ny);
+		// W~(ry[1..])
+		MP::evaluateWith(proof.evalW, W.W.data(), numVars, ry.data() + 1, nvLog);
+		T.absorb("w", proof.evalW);
+		// batch the two evaluations : (W, ry[1..], evalW) and (E, rx, evalE)
+		F rho;
+		T.squeeze("r", rho);
+		std::vector<F> coeffs(2);
+		coeffs[0] = 1;
+		coeffs[1] = rho;
+		std::vector<MP> P(2);
+		P[0].Z = W.W;
+		P[1].Z = W.E_;
+		std::vector<std::vector<F> > points(2);
+		points[0].assign(ry.begin() + 1, ry.end());
+		points[1] = rx;
+		std::vector<F> claims(2);
+		claims[0] = proof.evalW;
+		claims[1] = proof.evalE;
+		std::vector<F> rb;
+		if (!proof.scBatch.proveBatchEval(rb, proof.evalsBatch, claims, P, points, coeffs, T)) return false;
+		T.absorb("l", proof.evalsBatch);
+		F c;
+		T.squeeze("c", c);
+		// the joint instance
+		const size_t n = rb.size();
+		G comm;
+		G::mul(comm, U.commE, c);
+		comm += U.commW;
+		std::vector<F> poly;
+		local::resizeZero(poly, size_t(1) << n);
+		for (size_t i = 0; i < W.W.size(); i++) poly[i] = W.W[i];
+		for (size_t i = 0; i < W.E_.size(); i++) poly[i] += c * W.E_[i];
+		F eval = L0(rb.data(), n - nvLog) * proof.evalsBatch[0] + c * L0(rb.data(), n - nx) * proof.evalsBatch[1];
+		return IPA<G>::prove(proof.ipa, ck, T, comm, poly, rb, eval);
+	}
+	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const RelaxedR1CSInstance<E>& U)
+	{
+		const R1CSShape<F>& S = vk.S;
+		if (U.X.size() != S.numIO) return false;
+		const size_t numVars = S.numVars;
+		const size_t numCons = S.numCons;
+		const size_t nx = log2ceil(numCons);
+		const size_t nvLog = log2ceil(numVars);
+		const size_t ny = nvLog + 1;
+		TR T("RelaxedR1CSSNARK");
+		T.absorb("vk", vk.digest);
+		T.absorb("U", U);
+		std::vector<F> tau(nx);
+		T.squeeze("t", tau.data(), nx);
+		// outer
+		F e;
+		std::vector<F> rx;
+		F zero;
+		zero.clear();
+		if (!proof.scOuter.verify(e, rx, zero, nx, 3, T)) return false;
+		{
+			F expect = proof.claimAz * proof.claimBz - U.u * proof.claimCz - proof.evalE;
+			expect *= EqPoly<F>::evaluate(tau, rx);
+			if (e != expect) return false;
+		}
+		{
+			F v[4] = { proof.claimAz, proof.claimBz, proof.claimCz, proof.evalE };
+			T.absorb("claims_outer", v, 4);
+		}
+		F r;
+		T.squeeze("r", r);
+		F r2;
+		F::sqr(r2, r);
+		F claimInner = proof.claimAz + r * proof.claimBz + r2 * proof.claimCz;
+		// inner
+		std::vector<F> ry;
+		if (!proof.scInner.verify(e, ry, claimInner, ny, 2, T)) return false;
+		{
+			// z~(ry) = (1 - ry[0]) W~(ry[1..]) + ry[0] (u, X)~(ry[1..])
+			std::vector<F> uX(1 + U.X.size());
+			uX[0] = U.u;
+			for (size_t i = 0; i < U.X.size(); i++) uX[1 + i] = U.X[i];
+			F evalX = SparsePoly<F>::evaluate(nvLog, uX.data(), uX.size(), ry.data() + 1);
+			F evalZ = (F(1) - ry[0]) * proof.evalW + ry[0] * evalX;
+			F evA, evB, evC;
+			evaluateMatrices(evA, evB, evC, S, rx, ry);
+			F expect = (evA + r * evB + r2 * evC) * evalZ;
+			if (e != expect) return false;
+		}
+		T.absorb("w", proof.evalW);
+		// batch
+		F rho;
+		T.squeeze("r", rho);
+		std::vector<F> coeffs(2);
+		coeffs[0] = 1;
+		coeffs[1] = rho;
+		std::vector<F> claims(2);
+		claims[0] = proof.evalW;
+		claims[1] = proof.evalE;
+		std::vector<size_t> nr(2);
+		nr[0] = nvLog;
+		nr[1] = nx;
+		std::vector<F> rb;
+		if (!proof.scBatch.verifyBatch(e, rb, claims, nr, coeffs, 2, T)) return false;
+		if (proof.evalsBatch.size() != 2) return false;
+		const size_t n = rb.size();
+		{
+			std::vector<F> ryTail(ry.begin() + 1, ry.end());
+			std::vector<F> rbW(rb.begin() + (n - nvLog), rb.end());
+			std::vector<F> rbE(rb.begin() + (n - nx), rb.end());
+			F expect = coeffs[0] * EqPoly<F>::evaluate(ryTail, rbW) * proof.evalsBatch[0] + coeffs[1] * EqPoly<F>::evaluate(rx, rbE) * proof.evalsBatch[1];
+			if (e != expect) return false;
+		}
+		T.absorb("l", proof.evalsBatch);
+		F c;
+		T.squeeze("c", c);
+		G comm;
+		G::mul(comm, U.commE, c);
+		comm += U.commW;
+		F eval = L0(rb.data(), n - nvLog) * proof.evalsBatch[0] + c * L0(rb.data(), n - nx) * proof.evalsBatch[1];
+		return IPA<G>::verify(ck, T, comm, rb, eval, proof.ipa);
+	}
+private:
+	// out[col] += coef sum_row eqRx[row] M[row][col]
+	static void accumulate(std::vector<F>& out, const SparseMatrix<F>& M, const std::vector<F>& eqRx, const F& coef)
+	{
+		F t;
+		for (uint32_t row = 0; row < M.numRows; row++) {
+			F s;
+			F::mul(s, eqRx[row], coef);
+			if (s.isZero()) continue;
+			for (uint32_t k = M.rowPtr[row]; k < M.rowPtr[row + 1]; k++) {
+				F::mul(t, M.val[k], s);
+				out[M.colIdx[k]] += t;
+			}
+		}
+	}
+	// M~(rx, ry) = sum_row eq(rx)[row] sum_(col, val) eq(ry)[col] val
+	static void evaluateMatrices(F& evA, F& evB, F& evC, const R1CSShape<F>& S, const std::vector<F>& rx, const std::vector<F>& ry)
+	{
+		std::vector<F> Tx, Ty;
+		EqPoly<F>::evals(Tx, rx);
+		EqPoly<F>::evals(Ty, ry);
+		assert(Tx.size() == S.numCons && Ty.size() == 2 * S.numVars);
+		evaluateMatrix(evA, S.A, Tx, Ty);
+		evaluateMatrix(evB, S.B, Tx, Ty);
+		evaluateMatrix(evC, S.C, Tx, Ty);
+	}
+	static void evaluateMatrix(F& out, const SparseMatrix<F>& M, const std::vector<F>& Tx, const std::vector<F>& Ty)
+	{
+		out.clear();
+		F t, s;
+		for (uint32_t row = 0; row < M.numRows; row++) {
+			s.clear();
+			for (uint32_t k = M.rowPtr[row]; k < M.rowPtr[row + 1]; k++) {
+				F::mul(t, M.val[k], Ty[M.colIdx[k]]);
+				s += t;
+			}
+			F::mul(t, s, Tx[row]);
+			out += t;
+		}
+	}
+};
+
+} // mnova

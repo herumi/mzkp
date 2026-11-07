@@ -1,0 +1,221 @@
+#pragma once
+/**
+	@file
+	@brief multilinear, eq, sparse and univariate polynomials for the sum-check protocol
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	The variables are ordered from the most significant bit : r[0] binds the top half of the evaluation table (as in microsoft/Nova).
+*/
+#include <mnova/r1cs.hpp>
+#include <vector>
+
+namespace mnova {
+
+inline size_t log2ceil(size_t n)
+{
+	size_t k = 0;
+	while ((size_t(1) << k) < n) k++;
+	return k;
+}
+
+/*
+	eq~(r, x) = prod_i (r_i x_i + (1 - r_i)(1 - x_i))
+*/
+template<class F>
+struct EqPoly {
+	// evals[i] = eq~(r, bits(i)) for i < 2^n, bits MSB first
+	static void evals(std::vector<F>& out, const F *r, size_t n)
+	{
+		out.resize(size_t(1) << n);
+		out[0] = 1;
+		size_t len = 1;
+		for (size_t j = 0; j < n; j++) {
+			// double : out[2i] = out[i] (1 - r_j), out[2i+1] = out[i] r_j
+			for (size_t i = len; i > 0; ) {
+				i--;
+				F t;
+				F::mul(t, out[i], r[j]);
+				out[2 * i + 1] = t;
+				F::sub(out[2 * i], out[i], t);
+			}
+			len *= 2;
+		}
+	}
+	static void evals(std::vector<F>& out, const std::vector<F>& r) { evals(out, r.data(), r.size()); }
+	static void evaluate(F& out, const F *r, const F *x, size_t n)
+	{
+		out = 1;
+		for (size_t i = 0; i < n; i++) {
+			// r x + (1 - r)(1 - x) = 1 - r - x + 2 r x
+			F t;
+			F::mul(t, r[i], x[i]);
+			t += t;
+			t -= r[i];
+			t -= x[i];
+			t += 1;
+			out *= t;
+		}
+	}
+	static F evaluate(const std::vector<F>& r, const std::vector<F>& x)
+	{
+		assert(r.size() == x.size());
+		F out;
+		evaluate(out, r.data(), x.data(), r.size());
+		return out;
+	}
+};
+
+/*
+	a multilinear polynomial given by its evaluations on {0,1}^n (the size of Z is 2^n)
+*/
+template<class F>
+struct MultilinearPoly {
+	std::vector<F> Z;
+	MultilinearPoly() {}
+	explicit MultilinearPoly(const std::vector<F>& _Z) : Z(_Z) { assert(local::nextPow2(Z.size()) == Z.size()); }
+	size_t size() const { return Z.size(); }
+	size_t numVars() const { return log2ceil(Z.size()); }
+	// bind the top variable to r : Z[i] <- Z[i] + r (Z[n + i] - Z[i]) for i < n = size / 2
+	void bindTop(const F& r)
+	{
+		const size_t n = Z.size() / 2;
+		for (size_t i = 0; i < n; i++) {
+			F t;
+			F::sub(t, Z[n + i], Z[i]);
+			t *= r;
+			Z[i] += t;
+		}
+		Z.resize(n);
+	}
+	// sum_i Z[i] eq~(r, bits(i))
+	static void evaluateWith(F& out, const F *Z, size_t n, const F *r, size_t numVars)
+	{
+		assert(n == (size_t(1) << numVars));
+		std::vector<F> e;
+		EqPoly<F>::evals(e, r, numVars);
+		out.clear();
+		F t;
+		for (size_t i = 0; i < n; i++) {
+			F::mul(t, Z[i], e[i]);
+			out += t;
+		}
+	}
+	F evaluate(const F *r, size_t numVars) const
+	{
+		F out;
+		evaluateWith(out, Z.data(), Z.size(), r, numVars);
+		return out;
+	}
+	F evaluate(const std::vector<F>& r) const { return evaluate(r.data(), r.size()); }
+};
+
+/*
+	a multilinear polynomial in numVars variables whose evaluations are nonzero only at the first Z.size() indices (used for (u, X))
+*/
+template<class F>
+struct SparsePoly {
+	static F evaluate(size_t numVars, const F *Z, size_t n, const F *r)
+	{
+		assert(n <= (size_t(1) << numVars));
+		F out, t;
+		out.clear();
+		for (size_t i = 0; i < n; i++) {
+			if (Z[i].isZero()) continue;
+			// eq~(r, bits(i)) with bits MSB first
+			F e = 1;
+			for (size_t j = 0; j < numVars; j++) {
+				bool bit = (i >> (numVars - 1 - j)) & 1;
+				if (bit) {
+					e *= r[j];
+				} else {
+					F::sub(t, F(1), r[j]);
+					e *= t;
+				}
+			}
+			F::mul(t, Z[i], e);
+			out += t;
+		}
+		return out;
+	}
+};
+
+/*
+	univariate polynomial by coefficients (little endian : c[0] + c[1] X + ...)
+*/
+template<class F>
+struct UniPoly {
+	std::vector<F> c;
+	size_t degree() const { return c.empty() ? 0 : c.size() - 1; }
+	F evalAtZero() const { return c.empty() ? F(0) : c[0]; }
+	F evalAtOne() const
+	{
+		F s;
+		s.clear();
+		for (size_t i = 0; i < c.size(); i++) s += c[i];
+		return s;
+	}
+	F evaluate(const F& r) const
+	{
+		F s;
+		s.clear();
+		for (size_t i = c.size(); i > 0; ) {
+			i--;
+			s *= r;
+			s += c[i];
+		}
+		return s;
+	}
+	// degree 2 from p(0), p(1) and the leading coefficient a : p = e0 + (e1 - a - e0) X + a X^2
+	static UniPoly fromEvalsDeg2(const F& e0, const F& e1, const F& a)
+	{
+		UniPoly p;
+		p.c.resize(3);
+		p.c[0] = e0;
+		p.c[1] = e1 - a - e0;
+		p.c[2] = a;
+		return p;
+	}
+	// degree 3 from p(0), p(1), the leading coefficient a and p(-1)
+	static UniPoly fromEvalsDeg3(const F& e0, const F& e1, const F& a, const F& em1)
+	{
+		UniPoly p;
+		p.c.resize(4);
+		const F& d = e0;
+		F b = e1 + em1;
+		F::divBy2(b, b);
+		b -= d;
+		F cc = e1 - a - d - b;
+		p.c[0] = d;
+		p.c[1] = cc;
+		p.c[2] = b;
+		p.c[3] = a;
+		return p;
+	}
+	// the coefficients except the linear one : [c0, c2, c3, ...] (c1 is recovered from p(0) + p(1))
+	void compress(std::vector<F>& out) const
+	{
+		out.clear();
+		if (c.empty()) return;
+		out.push_back(c[0]);
+		for (size_t i = 2; i < c.size(); i++) out.push_back(c[i]);
+	}
+	// hint = p(0) + p(1)
+	static UniPoly decompress(const std::vector<F>& comp, const F& hint)
+	{
+		UniPoly p;
+		if (comp.empty()) return p;
+		p.c.resize(comp.size() + 1);
+		p.c[0] = comp[0];
+		F c1 = hint - comp[0] - comp[0];
+		for (size_t i = 1; i < comp.size(); i++) {
+			p.c[i + 1] = comp[i];
+			c1 -= comp[i];
+		}
+		p.c[1] = c1;
+		return p;
+	}
+};
+
+} // mnova

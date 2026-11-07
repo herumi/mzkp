@@ -223,6 +223,14 @@ struct Reader {
 	}
 };
 
+// the smallest power of two >= n (n >= 1)
+inline size_t nextPow2(size_t n)
+{
+	size_t m = 1;
+	while (m < n) m *= 2;
+	return m;
+}
+
 template<class T>
 inline void updateVec(cybozu::Sha256& h, const std::vector<T>& v)
 {
@@ -319,6 +327,24 @@ struct SparseMatrix {
 		if (rowPtr[numRows] != colIdx.size() || colIdx.size() != val.size()) return false;
 		for (size_t i = 0; i < colIdx.size(); i++) if (colIdx[i] >= numCols) return false;
 		return true;
+	}
+	/*
+		the padded matrix : newRows rows, newCols columns, the columns >= colShiftFrom are shifted by colShift
+		(used by R1CSShape::pad to move u and X after the padded W)
+	*/
+	void getPadded(SparseMatrix& out, uint32_t newRows, uint32_t newCols, uint32_t colShiftFrom, uint32_t colShift) const
+	{
+		assert(newRows >= numRows);
+		out.numRows = newRows;
+		out.numCols = newCols;
+		out.rowPtr = rowPtr;
+		out.rowPtr.resize(newRows + 1, rowPtr[numRows]);
+		out.colIdx.resize(colIdx.size());
+		for (size_t i = 0; i < colIdx.size(); i++) {
+			uint32_t c = colIdx[i];
+			out.colIdx[i] = c >= colShiftFrom ? c + colShift : c;
+		}
+		out.val = val;
 	}
 	void save(local::Writer& w) const
 	{
@@ -514,6 +540,26 @@ struct R1CSShape {
 		}
 		return true;
 	}
+	/*
+		the padded shape for Spartan : numVars and numCons are powers of two (numCons >= numVars as in microsoft/Nova)
+		The columns of u and X are moved after the padded W, so a witness padded by zeros satisfies the padded shape with the same u, X and commitments.
+	*/
+	void getPadded(R1CSShape& out) const
+	{
+		const uint32_t numVarsP = uint32_t(local::nextPow2(numVars));
+		const uint32_t numConsP = uint32_t(local::nextPow2(std::max<size_t>(numVarsP, numCons)));
+		out.numCons = numConsP;
+		out.numVars = numVarsP;
+		out.numIO = numIO;
+		const uint32_t shift = numVarsP - numVars;
+		A.getPadded(out.A, numConsP, out.numCols(), numVars, shift);
+		B.getPadded(out.B, numConsP, out.numCols(), numVars, shift);
+		C.getPadded(out.C, numConsP, out.numCols(), numVars, shift);
+	}
+	bool isPadded() const
+	{
+		return local::nextPow2(numVars) == numVars && local::nextPow2(numCons) == numCons && numCons >= numVars;
+	}
 	// digest of the shape : H(numCons, numVars, numIO, A, B, C) truncated to 250 bits
 	void update(cybozu::Sha256& h) const
 	{
@@ -691,6 +737,15 @@ struct RelaxedR1CSInstance {
 			X[i] += s;
 		}
 	}
+	// remove the blinding factors : commW -= rW h, commE -= rE h
+	void derandomize(const G& h, const F& rW, const F& rE)
+	{
+		G t;
+		G::mul(t, h, rW);
+		commW -= t;
+		G::mul(t, h, rE);
+		commE -= t;
+	}
 	bool operator==(const RelaxedR1CSInstance& rhs) const
 	{
 		return commW == rhs.commW && commE == rhs.commE && X == rhs.X && u == rhs.u;
@@ -787,6 +842,25 @@ struct RelaxedR1CSWitness {
 		F::mul(s, w2.rE, r2);
 		rE += s;
 	}
+	// zero-extend W and E to the sizes of the (padded) shape S
+	void pad(const R1CSShape<F>& S)
+	{
+		assert(W.size() <= S.numVars && E_.size() <= S.numCons);
+		size_t n = W.size();
+		W.resize(S.numVars);
+		for (size_t i = n; i < W.size(); i++) W[i].clear();
+		n = E_.size();
+		E_.resize(S.numCons);
+		for (size_t i = n; i < E_.size(); i++) E_[i].clear();
+	}
+	// take out the blinding factors (rW, rE) and set them to zero
+	void derandomize(F& _rW, F& _rE)
+	{
+		_rW = rW;
+		_rE = rE;
+		rW.clear();
+		rE.clear();
+	}
 	bool operator==(const RelaxedR1CSWitness& rhs) const
 	{
 		return W == rhs.W && rW == rhs.rW && E_ == rhs.E_ && rE == rhs.rE;
@@ -847,6 +921,32 @@ struct R1CS {
 	{
 		F one = 1;
 		return commitTgeneric(T, commT, S, ck, w1.W.data(), U1.u, U1.X.data(), w2.W.data(), one, U2.X.data(), rT);
+	}
+	/*
+		a uniformly random satisfying relaxed pair : Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
+	*/
+	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck)
+	{
+		w.W.resize(S.numVars);
+		for (size_t i = 0; i < w.W.size(); i++) w.W[i].setByCSPRNG();
+		U.u.setByCSPRNG();
+		U.X.resize(S.numIO);
+		for (size_t i = 0; i < U.X.size(); i++) U.X[i].setByCSPRNG();
+		std::vector<F> z, Az, Bz, Cz;
+		S.makeZ(z, w.W.data(), U.u, U.X.data());
+		S.mulVec(Az, Bz, Cz, z);
+		w.E_.resize(S.numCons);
+		for (uint32_t i = 0; i < S.numCons; i++) {
+			F t;
+			F::mul(t, Az[i], Bz[i]);
+			F s2;
+			F::mul(s2, U.u, Cz[i]);
+			t -= s2;
+			w.E_[i] = t;
+		}
+		w.rW.setByCSPRNG();
+		w.rE.setByCSPRNG();
+		return w.commit(U.commW, U.commE, ck);
 	}
 	// cross term of two relaxed pairs
 	static bool commitTrelaxed(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,

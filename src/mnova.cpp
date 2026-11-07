@@ -16,6 +16,13 @@ struct mnovaStepCircuit {
 
 struct mnovaPublicParams {
 	mnova::PublicParams pp;
+	mnova::CompressedSNARK::ProverKey pk;
+	mnova::CompressedSNARK::VerifierKey vk;
+	bool setupKeys() { return mnova::CompressedSNARK::setup(pk, vk, pp); }
+};
+
+struct mnovaCompressedSNARK {
+	mnova::CompressedSNARK c;
 };
 
 struct mnovaRecursiveSNARK {
@@ -84,7 +91,7 @@ mnovaPublicParams *mnovaPublicParamsCreate(const mnovaStepCircuit *c)
 	if (c == 0) return 0;
 	mnovaPublicParams *p = new(std::nothrow) mnovaPublicParams();
 	if (p == 0) return 0;
-	if (!p->pp.setup(c->c)) {
+	if (!p->pp.setup(c->c) || !p->setupKeys()) {
 		delete p;
 		return 0;
 	}
@@ -132,7 +139,7 @@ mnovaPublicParams *mnovaPublicParamsDeserialize(const void *buf, mclSize bufSize
 	if (buf == 0) return 0;
 	mnovaPublicParams *p = new(std::nothrow) mnovaPublicParams();
 	if (p == 0) return 0;
-	if (p->pp.deserialize(buf, bufSize) == 0) {
+	if (p->pp.deserialize(buf, bufSize) == 0 || !p->setupKeys()) {
 		delete p;
 		return 0;
 	}
@@ -200,6 +207,56 @@ mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf, mclSize buf
 	mnovaRecursiveSNARK *p = new(std::nothrow) mnovaRecursiveSNARK();
 	if (p == 0) return 0;
 	if (p->s.deserialize(buf, bufSize) == 0) {
+		delete p;
+		return 0;
+	}
+	return p;
+}
+
+mnovaCompressedSNARK *mnovaCompressedSNARKProve(const mnovaPublicParams *pp, const mnovaRecursiveSNARK *s)
+{
+	if (pp == 0 || s == 0) return 0;
+	mnovaCompressedSNARK *p = new(std::nothrow) mnovaCompressedSNARK();
+	if (p == 0) return 0;
+	if (!p->c.prove(pp->pp, pp->pk, s->s)) {
+		delete p;
+		return 0;
+	}
+	return p;
+}
+
+void mnovaCompressedSNARKDestroy(mnovaCompressedSNARK *c)
+{
+	delete c;
+}
+
+int mnovaCompressedSNARKVerify(mclBnFr *zOut, const mnovaCompressedSNARK *c, const mnovaPublicParams *pp, uint64_t numSteps, const mclBnFr *z0)
+{
+	if (zOut == 0 || c == 0 || pp == 0 || z0 == 0) return 0;
+	std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
+	std::vector<Fr> out;
+	if (!c->c.verify(out, pp->vk, pp->pp, numSteps, z)) return 0;
+	for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
+	return 1;
+}
+
+mclSize mnovaCompressedSNARKGetSerializedByteSize(const mnovaCompressedSNARK *c)
+{
+	return c->c.getSerializedByteSize();
+}
+
+mclSize mnovaCompressedSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaCompressedSNARK *c)
+{
+	if (buf == 0 || c == 0) return 0;
+	return c->c.serialize(buf, maxBufSize);
+}
+
+mnovaCompressedSNARK *mnovaCompressedSNARKDeserialize(const void *buf, mclSize bufSize)
+{
+	if (buf == 0) return 0;
+	mnovaCompressedSNARK *p = new(std::nothrow) mnovaCompressedSNARK();
+	if (p == 0) return 0;
+	if (p->c.deserialize(buf, bufSize) == 0) {
 		delete p;
 		return 0;
 	}

@@ -7,6 +7,7 @@
 	http://opensource.org/licenses/BSD-3-Clause
 */
 #include <mnova/nova.hpp>
+#include <mnova/compressed.hpp>
 
 namespace mnova {
 

@@ -287,3 +287,75 @@ CYBOZU_TEST_AUTO(r1cs)
 	testR1CS<BnEngine>();
 	testR1CS<GrumpkinEngine>();
 }
+
+template<class E>
+void testPad()
+{
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef R1CS<E> R;
+	R1CSShape<F> S;
+	makeCubicShape(S);
+	CYBOZU_TEST_ASSERT(!S.isPadded());
+	R1CSShape<F> P;
+	S.getPadded(P);
+	CYBOZU_TEST_ASSERT(P.isPadded());
+	CYBOZU_TEST_EQUAL(P.numVars, 4u);
+	CYBOZU_TEST_EQUAL(P.numCons, 4u);
+	CYBOZU_TEST_EQUAL(P.numIO, 1u);
+	CYBOZU_TEST_EQUAL(P.numCols(), 6u);
+	CYBOZU_TEST_ASSERT(P.A.isValid() && P.B.isValid() && P.C.isValid());
+	CYBOZU_TEST_EQUAL(P.A.nnz(), S.A.nnz());
+	CommitmentKey<G> ck;
+	ck.setup("pad", 4);
+	// a pair of S padded by zeros satisfies P with the same instance
+	R1CSInstance<E> U;
+	R1CSWitness<E> w;
+	makeCubicPair(U, w, ck, F(3));
+	RelaxedR1CSInstance<E> rU;
+	RelaxedR1CSWitness<E> rw;
+	rU.setFromR1CS(U);
+	rw.setFromR1CS(S, w);
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, rU, rw));
+	CYBOZU_TEST_ASSERT(!R::isSatRelaxed(P, ck, rU, rw)); // the sizes do not match
+	rw.pad(P);
+	CYBOZU_TEST_EQUAL(rw.W.size(), 4u);
+	CYBOZU_TEST_EQUAL(rw.E_.size(), 4u);
+	CYBOZU_TEST_ASSERT(rw.W[3].isZero() && rw.E_[3].isZero());
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(P, ck, rU, rw));
+	// the padded shape is already padded
+	R1CSShape<F> P2;
+	P.getPadded(P2);
+	CYBOZU_TEST_ASSERT(P == P2);
+	// random relaxed pair and derandomize
+	RelaxedR1CSInstance<E> rU2;
+	RelaxedR1CSWitness<E> rw2;
+	CYBOZU_TEST_ASSERT(R::sampleRandomInstanceWitness(rU2, rw2, P, ck));
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(P, ck, rU2, rw2));
+	CYBOZU_TEST_ASSERT(!rw2.rW.isZero() && !rw2.rE.isZero());
+	F rW, rE;
+	rw2.derandomize(rW, rE);
+	CYBOZU_TEST_ASSERT(rw2.rW.isZero() && rw2.rE.isZero());
+	CYBOZU_TEST_ASSERT(!R::isSatRelaxed(P, ck, rU2, rw2)); // the commitments still contain the blinds
+	rU2.derandomize(ck.h, rW, rE);
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(P, ck, rU2, rw2));
+	// fold a random pair into a running pair (the zero-knowledge folding)
+	std::vector<F> T;
+	G commT;
+	F rT, r;
+	setRand(rT);
+	setRand(r);
+	RelaxedR1CSInstance<E> rU3;
+	RelaxedR1CSWitness<E> rw3;
+	CYBOZU_TEST_ASSERT(R::sampleRandomInstanceWitness(rU3, rw3, P, ck));
+	CYBOZU_TEST_ASSERT(R::commitTrelaxed(T, commT, P, ck, rU, rw, rU3, rw3, rT));
+	rU.foldRelaxed(rU3, commT, r);
+	rw.foldRelaxed(rw3, T, rT, r);
+	CYBOZU_TEST_ASSERT(R::isSatRelaxed(P, ck, rU, rw));
+}
+
+CYBOZU_TEST_AUTO(pad)
+{
+	testPad<BnEngine>();
+	testPad<GrumpkinEngine>();
+}
