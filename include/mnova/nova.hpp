@@ -15,6 +15,7 @@
 */
 #include <mnova/gadget.hpp>
 #include <stdint.h>
+#include <utility>
 
 namespace mnova {
 
@@ -311,6 +312,57 @@ struct PublicParamsT {
 	}
 	uint32_t numConsPrimary() const { return shape1.numCons; }
 	uint32_t numConsSecondary() const { return shape2.numCons; }
+	bool operator==(const PublicParamsT& rhs) const
+	{
+		return arity == rhs.arity && shape1 == rhs.shape1 && shape2 == rhs.shape2 && ck1 == rhs.ck1 && ck2 == rhs.ck2 && memcmp(digest, rhs.digest, 32) == 0;
+	}
+	static const uint32_t MAGIC = 0x7070766e; // "nvpp"
+	static const uint32_t VERSION = 1;
+	/*
+		serialize : return the written size if success else 0
+		buf = 0 returns the size
+	*/
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeU64(arity);
+		shape1.save(w);
+		shape2.save(w);
+		ck1.save(w);
+		ck2.save(w);
+		w.write(digest, 32);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	/*
+		deserialize : return the read size if success else 0
+		The digest is recomputed and compared with the stored one.
+	*/
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		// load into a temporary so that *this is unchanged on failure
+		PublicParamsT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		uint64_t a = r.readU64();
+		t.shape1.load(r);
+		t.shape2.load(r);
+		t.ck1.load(r);
+		t.ck2.load(r);
+		uint8_t d[32];
+		r.read(d, 32);
+		if (!r.ok) return 0;
+		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != NUM_IO) return 0;
+		if (t.ck1.size() < std::max(t.shape1.numVars, t.shape1.numCons) || t.ck2.size() < std::max(t.shape2.numVars, t.shape2.numCons)) return 0;
+		t.arity = size_t(a);
+		t.computeDigest();
+		if (memcmp(d, t.digest, 32) != 0) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
 };
 
 /*
@@ -343,6 +395,57 @@ struct RecursiveSNARKT {
 	RecursiveSNARKT() : i(0) {}
 	const std::vector<F1>& outputs() const { return zi; }
 	uint64_t numSteps() const { return i; }
+	bool operator==(const RecursiveSNARKT& rhs) const
+	{
+		return rU1 == rhs.rU1 && rW1 == rhs.rW1 && rU2 == rhs.rU2 && rW2 == rhs.rW2 && lu2 == rhs.lu2 && lw2 == rhs.lw2
+			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi && z0s == rhs.z0s && zis == rhs.zis;
+	}
+	static const uint32_t MAGIC = 0x6e73766e; // "nvsn"
+	static const uint32_t VERSION = 1;
+	// serialize : return the written size if success else 0. buf = 0 returns the size
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeU64(i);
+		w.writeVec(z0);
+		w.writeVec(zi);
+		w.writeVec(z0s);
+		w.writeVec(zis);
+		rU1.save(w);
+		rW1.save(w);
+		rU2.save(w);
+		rW2.save(w);
+		lu2.save(w);
+		lw2.save(w);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	// deserialize : return the read size if success else 0 (the proof is not verified ; call verify)
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		// load into a temporary so that *this is unchanged on failure
+		RecursiveSNARKT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		t.i = r.readU64();
+		r.readVec(t.z0);
+		r.readVec(t.zi);
+		r.readVec(t.z0s);
+		r.readVec(t.zis);
+		t.rU1.load(r);
+		t.rW1.load(r);
+		t.rU2.load(r);
+		t.rW2.load(r);
+		t.lu2.load(r);
+		t.lw2.load(r);
+		if (!r.ok) return 0;
+		if (t.z0.size() != t.zi.size() || t.z0s.size() != 1 || t.zis.size() != 1) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
 private:
 	// synthesize a circuit and make the strict pair (u, w)
 	template<class E, class EE>

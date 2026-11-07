@@ -52,10 +52,11 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 - `R1CSStepCircuit<F>` (`mnova/step_r1cs.hpp`) : a step circuit given as R1CS matrices and a witness callback (for Circom etc.).
 - `PublicParams` : the shapes of the two augmented circuits, the Pedersen commitment keys and the digest.
 - `RecursiveSNARK` : the IVC proof. `init`, `proveStep` (the first call only sets the number of steps to 1 as in microsoft/Nova), `verify`.
+- `PublicParams` and `RecursiveSNARK` have `serialize(buf, maxBufSize)` / `getSerializedByteSize()` / `deserialize(buf, bufSize)` (the return value is the size if success else 0). A deserialized proof can be verified and continued.
 
 ## C API
 
-`include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`. See `test/mnova_c_test.cpp`.
+`include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, and `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`. See `test/mnova_c_test.cpp`.
 
 ## Files
 

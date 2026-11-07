@@ -116,6 +116,29 @@ void mnovaPublicParamsGetDigest(mclBnFr *digest, const mnovaPublicParams *pp)
 	*cast(digest) = pp->pp.digest1;
 }
 
+mclSize mnovaPublicParamsGetSerializedByteSize(const mnovaPublicParams *pp)
+{
+	return pp->pp.getSerializedByteSize();
+}
+
+mclSize mnovaPublicParamsSerialize(void *buf, mclSize maxBufSize, const mnovaPublicParams *pp)
+{
+	if (buf == 0 || pp == 0) return 0;
+	return pp->pp.serialize(buf, maxBufSize);
+}
+
+mnovaPublicParams *mnovaPublicParamsDeserialize(const void *buf, mclSize bufSize)
+{
+	if (buf == 0) return 0;
+	mnovaPublicParams *p = new(std::nothrow) mnovaPublicParams();
+	if (p == 0) return 0;
+	if (p->pp.deserialize(buf, bufSize) == 0) {
+		delete p;
+		return 0;
+	}
+	return p;
+}
+
 mnovaRecursiveSNARK *mnovaRecursiveSNARKCreate(const mnovaPublicParams *pp, const mnovaStepCircuit *c, const mclBnFr *z0)
 {
 	if (pp == 0 || c == 0 || z0 == 0) return 0;
@@ -158,4 +181,27 @@ uint64_t mnovaGetNumSteps(const mnovaRecursiveSNARK *s)
 void mnovaGetOutputs(mclBnFr *zi, const mnovaRecursiveSNARK *s)
 {
 	for (size_t k = 0; k < s->s.zi.size(); k++) cast(zi)[k] = s->s.zi[k];
+}
+
+mclSize mnovaRecursiveSNARKGetSerializedByteSize(const mnovaRecursiveSNARK *s)
+{
+	return s->s.getSerializedByteSize();
+}
+
+mclSize mnovaRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaRecursiveSNARK *s)
+{
+	if (buf == 0 || s == 0) return 0;
+	return s->s.serialize(buf, maxBufSize);
+}
+
+mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf, mclSize bufSize)
+{
+	if (buf == 0) return 0;
+	mnovaRecursiveSNARK *p = new(std::nothrow) mnovaRecursiveSNARK();
+	if (p == 0) return 0;
+	if (p->s.deserialize(buf, bufSize) == 0) {
+		delete p;
+		return 0;
+	}
+	return p;
 }

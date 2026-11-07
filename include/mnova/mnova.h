@@ -69,6 +69,13 @@ MCL_DLL_API uint32_t mnovaPublicParamsGetNumCons(const mnovaPublicParams *pp, in
 MCL_DLL_API uint32_t mnovaPublicParamsGetNumVars(const mnovaPublicParams *pp, int primary);
 // the digest (250 bits) as an element of Fr
 MCL_DLL_API void mnovaPublicParamsGetDigest(mclBnFr *digest, const mnovaPublicParams *pp);
+/*
+	serialize : return the written size if success else 0
+	deserialize : return NULL if the data is broken (the digest is recomputed and compared)
+*/
+MCL_DLL_API mclSize mnovaPublicParamsGetSerializedByteSize(const mnovaPublicParams *pp);
+MCL_DLL_API mclSize mnovaPublicParamsSerialize(void *buf, mclSize maxBufSize, const mnovaPublicParams *pp);
+MCL_DLL_API mnovaPublicParams *mnovaPublicParamsDeserialize(const void *buf, mclSize bufSize);
 
 /*
 	create the IVC proof of the base step (i = 0) from z0[0 .. arity)
@@ -90,6 +97,14 @@ MCL_DLL_API int mnovaVerify(mclBnFr *zOut, const mnovaRecursiveSNARK *s, const m
 MCL_DLL_API uint64_t mnovaGetNumSteps(const mnovaRecursiveSNARK *s);
 // the current z_i (arity elements, not verified)
 MCL_DLL_API void mnovaGetOutputs(mclBnFr *zi, const mnovaRecursiveSNARK *s);
+/*
+	serialize the IVC proof (the whole state : it can be deserialized and continued by mnovaProveStep)
+	serialize : return the written size if success else 0
+	deserialize : return NULL if the data is broken. The proof is not verified ; call mnovaVerify.
+*/
+MCL_DLL_API mclSize mnovaRecursiveSNARKGetSerializedByteSize(const mnovaRecursiveSNARK *s);
+MCL_DLL_API mclSize mnovaRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaRecursiveSNARK *s);
+MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf, mclSize bufSize);
 
 #ifdef __cplusplus
 } // extern "C"

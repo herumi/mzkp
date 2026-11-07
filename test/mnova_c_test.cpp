@@ -5,6 +5,7 @@
 #include <cybozu/test.hpp>
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 
 /*
 	z_{i+1} = z_i^3 + z_i + 5
@@ -111,8 +112,38 @@ CYBOZU_TEST_AUTO(cubic)
 	mclBnFr badZ0;
 	mclBnFr_setInt(&badZ0, 4);
 	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps, &badZ0), 0);
+	// serialize / deserialize
+	{
+		mclSize n = mnovaPublicParamsGetSerializedByteSize(pp);
+		CYBOZU_TEST_ASSERT(n > 0);
+		std::vector<uint8_t> buf(n);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSerialize(buf.data(), n, pp), n);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSerialize(buf.data(), n - 1, pp), 0u);
+		mnovaPublicParams *pp2 = mnovaPublicParamsDeserialize(buf.data(), n);
+		CYBOZU_TEST_ASSERT(pp2 != 0);
+		mclBnFr d2;
+		mnovaPublicParamsGetDigest(&d2, pp2);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&digest, &d2));
+		CYBOZU_TEST_ASSERT(mnovaPublicParamsDeserialize(buf.data(), n - 1) == 0);
+		mclSize m = mnovaRecursiveSNARKGetSerializedByteSize(s);
+		std::vector<uint8_t> sbuf(m);
+		CYBOZU_TEST_EQUAL(mnovaRecursiveSNARKSerialize(sbuf.data(), m, s), m);
+		mnovaRecursiveSNARK *s2 = mnovaRecursiveSNARKDeserialize(sbuf.data(), m);
+		CYBOZU_TEST_ASSERT(s2 != 0);
+		CYBOZU_TEST_EQUAL(mnovaGetNumSteps(s2), numSteps);
+		CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s2, pp2, numSteps, &z0), 1);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
+		// continue
+		CYBOZU_TEST_EQUAL(mnovaProveStep(s2, pp2, step), 1);
+		cubic(&expect, &expect);
+		CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s2, pp, numSteps + 1, &z0), 1);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
+		CYBOZU_TEST_ASSERT(mnovaRecursiveSNARKDeserialize(sbuf.data(), m - 1) == 0);
+		mnovaRecursiveSNARKDestroy(s2);
+		mnovaPublicParamsDestroy(pp2);
+	}
 	// the witness callback was called at the base step and at each step
-	CYBOZU_TEST_EQUAL(count, int(numSteps) + 1); // setup (shape) + init + (numSteps - 1) steps (the first proveStep synthesizes nothing)
+	CYBOZU_TEST_EQUAL(count, int(numSteps) + 2); // setup (shape) + init + (numSteps - 1) steps (the first proveStep synthesizes nothing) + the step of s2
 	mnovaRecursiveSNARKDestroy(s);
 	mnovaPublicParamsDestroy(pp);
 	mnovaStepCircuitDestroy(step);

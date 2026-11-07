@@ -77,6 +77,152 @@ inline void resizeZero(std::vector<F>& v, size_t n)
 	for (size_t i = 0; i < n; i++) v[i].clear();
 }
 
+// the serialized size of an element
+template<int tag, size_t bit>
+inline size_t elemSize(const mcl::FpT<tag, bit>*) { return mcl::FpT<tag, bit>::getByteSize(); }
+template<class Fp, class Fr>
+inline size_t elemSize(const mcl::EcT<Fp, Fr>*) { return mcl::EcT<Fp, Fr>::getSerializedByteSize(); }
+
+/*
+	serializer : little endian integers, mcl serialization of the elements, uint64 length + elements for a vector
+	buf = 0 only counts the size.
+*/
+struct Writer {
+	uint8_t *buf;
+	size_t max;
+	size_t pos;
+	bool ok;
+	Writer(void *_buf, size_t _max) : buf(static_cast<uint8_t*>(_buf)), max(_max), pos(0), ok(true) {}
+	void write(const void *p, size_t n)
+	{
+		if (!ok) return;
+		if (buf) {
+			if (pos + n > max) {
+				ok = false;
+				return;
+			}
+			memcpy(buf + pos, p, n);
+		}
+		pos += n;
+	}
+	void writeU32(uint32_t v)
+	{
+		uint8_t t[4];
+		for (size_t i = 0; i < 4; i++) t[i] = uint8_t(v >> (8 * i));
+		write(t, 4);
+	}
+	void writeU64(uint64_t v)
+	{
+		uint8_t t[8];
+		for (size_t i = 0; i < 8; i++) t[i] = uint8_t(v >> (8 * i));
+		write(t, 8);
+	}
+	template<class T>
+	void writeElem(const T& x)
+	{
+		uint8_t t[128];
+		size_t n = x.serialize(t, sizeof(t));
+		if (n == 0) {
+			ok = false;
+			return;
+		}
+		write(t, n);
+	}
+	template<class T>
+	void writeVec(const std::vector<T>& v)
+	{
+		writeU64(v.size());
+		for (size_t i = 0; i < v.size(); i++) writeElem(v[i]);
+	}
+	void writeU32Vec(const std::vector<uint32_t>& v)
+	{
+		writeU64(v.size());
+		for (size_t i = 0; i < v.size(); i++) writeU32(v[i]);
+	}
+};
+
+struct Reader {
+	const uint8_t *buf;
+	size_t size;
+	size_t pos;
+	bool ok;
+	Reader(const void *_buf, size_t _size) : buf(static_cast<const uint8_t*>(_buf)), size(_size), pos(0), ok(true) {}
+	size_t remain() const { return size - pos; }
+	void fail() { ok = false; }
+	bool read(void *p, size_t n)
+	{
+		if (!ok) return false;
+		if (n > remain()) {
+			ok = false;
+			return false;
+		}
+		memcpy(p, buf + pos, n);
+		pos += n;
+		return true;
+	}
+	uint32_t readU32()
+	{
+		uint8_t t[4];
+		if (!read(t, 4)) return 0;
+		uint32_t v = 0;
+		for (size_t i = 0; i < 4; i++) v |= uint32_t(t[i]) << (8 * i);
+		return v;
+	}
+	uint64_t readU64()
+	{
+		uint8_t t[8];
+		if (!read(t, 8)) return 0;
+		uint64_t v = 0;
+		for (size_t i = 0; i < 8; i++) v |= uint64_t(t[i]) << (8 * i);
+		return v;
+	}
+	template<class T>
+	void readElem(T& x)
+	{
+		if (!ok) return;
+		const size_t n = elemSize(static_cast<const T*>(0));
+		if (n > remain()) {
+			ok = false;
+			return;
+		}
+		size_t m = x.deserialize(buf + pos, n);
+		if (m != n) {
+			ok = false;
+			return;
+		}
+		pos += n;
+	}
+	// the length is bounded by the remaining bytes
+	size_t readLen(size_t unit)
+	{
+		uint64_t n = readU64();
+		if (!ok) return 0;
+		if (unit == 0 || n > remain() / unit) {
+			ok = false;
+			return 0;
+		}
+		return size_t(n);
+	}
+	template<class T>
+	void readVec(std::vector<T>& v)
+	{
+		size_t n = readLen(elemSize(static_cast<const T*>(0)));
+		if (!ok) return;
+		v.resize(n);
+		for (size_t i = 0; i < n; i++) {
+			readElem(v[i]);
+			if (!ok) return;
+		}
+	}
+	void readU32Vec(std::vector<uint32_t>& v)
+	{
+		size_t n = readLen(4);
+		if (!ok) return;
+		v.resize(n);
+		for (size_t i = 0; i < n; i++) v[i] = readU32();
+	}
+};
+
 template<class T>
 inline void updateVec(cybozu::Sha256& h, const std::vector<T>& v)
 {
@@ -165,6 +311,32 @@ struct SparseMatrix {
 	{
 		return numRows == rhs.numRows && numCols == rhs.numCols && rowPtr == rhs.rowPtr && colIdx == rhs.colIdx && val == rhs.val;
 	}
+	// the CSR structure is consistent
+	bool isValid() const
+	{
+		if (rowPtr.size() != size_t(numRows) + 1 || rowPtr[0] != 0) return false;
+		for (uint32_t r = 0; r < numRows; r++) if (rowPtr[r] > rowPtr[r + 1]) return false;
+		if (rowPtr[numRows] != colIdx.size() || colIdx.size() != val.size()) return false;
+		for (size_t i = 0; i < colIdx.size(); i++) if (colIdx[i] >= numCols) return false;
+		return true;
+	}
+	void save(local::Writer& w) const
+	{
+		w.writeU32(numRows);
+		w.writeU32(numCols);
+		w.writeU32Vec(rowPtr);
+		w.writeU32Vec(colIdx);
+		w.writeVec(val);
+	}
+	void load(local::Reader& r)
+	{
+		numRows = r.readU32();
+		numCols = r.readU32();
+		r.readU32Vec(rowPtr);
+		r.readU32Vec(colIdx);
+		r.readVec(val);
+		if (r.ok && !isValid()) r.fail();
+	}
 };
 
 /*
@@ -221,6 +393,17 @@ struct CommitmentKey {
 	{
 		return commit(out, v.data(), v.size(), r);
 	}
+	void save(local::Writer& w) const
+	{
+		w.writeVec(gen);
+		w.writeElem(h);
+	}
+	void load(local::Reader& r)
+	{
+		r.readVec(gen);
+		r.readElem(h);
+	}
+	bool operator==(const CommitmentKey& rhs) const { return gen == rhs.gen && h == rhs.h; }
 	void update(cybozu::Sha256& hash) const
 	{
 		uint64_t n = gen.size();
@@ -353,6 +536,30 @@ struct R1CSShape {
 	{
 		return numCons == rhs.numCons && numVars == rhs.numVars && numIO == rhs.numIO && A == rhs.A && B == rhs.B && C == rhs.C;
 	}
+	bool isValid() const
+	{
+		const uint32_t n = numCols();
+		return A.numRows == numCons && A.numCols == n && B.numRows == numCons && B.numCols == n && C.numRows == numCons && C.numCols == n;
+	}
+	void save(local::Writer& w) const
+	{
+		w.writeU32(numCons);
+		w.writeU32(numVars);
+		w.writeU32(numIO);
+		A.save(w);
+		B.save(w);
+		C.save(w);
+	}
+	void load(local::Reader& r)
+	{
+		numCons = r.readU32();
+		numVars = r.readU32();
+		numIO = r.readU32();
+		A.load(r);
+		B.load(r);
+		C.load(r);
+		if (r.ok && !isValid()) r.fail();
+	}
 };
 
 /*
@@ -376,6 +583,16 @@ struct R1CSInstance {
 		local::resizeZero(X, numIO);
 	}
 	bool operator==(const R1CSInstance& rhs) const { return commW == rhs.commW && X == rhs.X; }
+	void save(local::Writer& w) const
+	{
+		w.writeElem(commW);
+		w.writeVec(X);
+	}
+	void load(local::Reader& r)
+	{
+		r.readElem(commW);
+		r.readVec(X);
+	}
 };
 
 template<class E>
@@ -392,6 +609,17 @@ struct R1CSWitness {
 	bool commit(G& commW, const CommitmentKey<G>& ck) const
 	{
 		return ck.commit(commW, W, rW);
+	}
+	bool operator==(const R1CSWitness& rhs) const { return W == rhs.W && rW == rhs.rW; }
+	void save(local::Writer& w) const
+	{
+		w.writeVec(W);
+		w.writeElem(rW);
+	}
+	void load(local::Reader& r)
+	{
+		r.readVec(W);
+		r.readElem(rW);
 	}
 };
 
@@ -466,6 +694,20 @@ struct RelaxedR1CSInstance {
 	bool operator==(const RelaxedR1CSInstance& rhs) const
 	{
 		return commW == rhs.commW && commE == rhs.commE && X == rhs.X && u == rhs.u;
+	}
+	void save(local::Writer& w) const
+	{
+		w.writeElem(commW);
+		w.writeElem(commE);
+		w.writeVec(X);
+		w.writeElem(u);
+	}
+	void load(local::Reader& r)
+	{
+		r.readElem(commW);
+		r.readElem(commE);
+		r.readVec(X);
+		r.readElem(u);
 	}
 };
 
@@ -544,6 +786,24 @@ struct RelaxedR1CSWitness {
 		rE += s;
 		F::mul(s, w2.rE, r2);
 		rE += s;
+	}
+	bool operator==(const RelaxedR1CSWitness& rhs) const
+	{
+		return W == rhs.W && rW == rhs.rW && E_ == rhs.E_ && rE == rhs.rE;
+	}
+	void save(local::Writer& w) const
+	{
+		w.writeVec(W);
+		w.writeElem(rW);
+		w.writeVec(E_);
+		w.writeElem(rE);
+	}
+	void load(local::Reader& r)
+	{
+		r.readVec(W);
+		r.readElem(rW);
+		r.readVec(E_);
+		r.readElem(rE);
 	}
 };
 

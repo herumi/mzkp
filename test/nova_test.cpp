@@ -119,6 +119,62 @@ CYBOZU_TEST_AUTO(cubic)
 	}
 }
 
+CYBOZU_TEST_AUTO(serialize)
+{
+	CubicCircuit step;
+	PublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(step));
+	// PublicParams
+	std::vector<uint8_t> buf(pp.getSerializedByteSize());
+	CYBOZU_TEST_ASSERT(buf.size() > 0);
+	CYBOZU_TEST_EQUAL(pp.serialize(buf.data(), buf.size()), buf.size());
+	CYBOZU_TEST_EQUAL(pp.serialize(buf.data(), buf.size() - 1), 0u); // too small
+	printf("PublicParams serialized size=%zu\n", buf.size());
+	PublicParams pp2;
+	CYBOZU_TEST_EQUAL(pp2.deserialize(buf.data(), buf.size()), buf.size());
+	CYBOZU_TEST_ASSERT(pp == pp2);
+	CYBOZU_TEST_EQUAL(pp2.digest1, pp.digest1);
+	// truncated / tampered
+	CYBOZU_TEST_EQUAL(pp2.deserialize(buf.data(), buf.size() - 1), 0u);
+	{
+		std::vector<uint8_t> bad = buf;
+		bad[100] ^= 1;
+		CYBOZU_TEST_EQUAL(pp2.deserialize(bad.data(), bad.size()), 0u);
+	}
+	// RecursiveSNARK : save after 2 steps, continue from the loaded one
+	std::vector<F> z0(1);
+	z0[0] = 3;
+	RecursiveSNARK snark;
+	CYBOZU_TEST_ASSERT(snark.init(pp, step, z0));
+	CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
+	CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
+	std::vector<uint8_t> sbuf(snark.getSerializedByteSize());
+	CYBOZU_TEST_EQUAL(snark.serialize(sbuf.data(), sbuf.size()), sbuf.size());
+	printf("RecursiveSNARK serialized size=%zu\n", sbuf.size());
+	RecursiveSNARK snark2;
+	CYBOZU_TEST_EQUAL(snark2.deserialize(sbuf.data(), sbuf.size()), sbuf.size());
+	CYBOZU_TEST_ASSERT(snark == snark2);
+	std::vector<F> zOut, zOut2;
+	CYBOZU_TEST_ASSERT(snark2.verify(zOut, pp2, 2, z0));
+	// continue with the loaded pp and proof
+	CYBOZU_TEST_ASSERT(snark2.proveStep(pp2, step));
+	CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
+	CYBOZU_TEST_ASSERT(snark2.verify(zOut2, pp, 3, z0));
+	CYBOZU_TEST_ASSERT(snark.verify(zOut, pp2, 3, z0));
+	CYBOZU_TEST_EQUAL(zOut[0], zOut2[0]);
+	CYBOZU_TEST_ASSERT(snark == snark2);
+	// broken proof data
+	CYBOZU_TEST_EQUAL(snark2.deserialize(sbuf.data(), sbuf.size() - 1), 0u);
+	{
+		std::vector<uint8_t> bad = sbuf;
+		bad[8] ^= 1; // i
+		RecursiveSNARK s3;
+		if (s3.deserialize(bad.data(), bad.size()) != 0) {
+			CYBOZU_TEST_ASSERT(!s3.verify(zOut, pp, 2, z0));
+		}
+	}
+}
+
 CYBOZU_TEST_AUTO(twoArity)
 {
 	const size_t n = 1000;
