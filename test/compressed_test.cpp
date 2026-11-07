@@ -276,18 +276,14 @@ CYBOZU_TEST_AUTO(compressedPP)
 	{
 		clk.clear();
 		clk.begin();
-		std::vector<mcl::Fp> z0s(1), zis(1);
-		z0s[0].clear();
-		zis[0].clear();
 		F h1;
-		ivcHash<GrumpkinEngine>(h1, pp.digest1, numSteps, z0, cs.zn, cs.rU2);
-		mcl::Fp h2;
-		ivcHash<BnEngine>(h2, pp.digest2, numSteps, z0s, zis, cs.rU1);
-		RelaxedR1CSInstance<GrumpkinEngine> Uf2, Un2;
-		NIFS<GrumpkinEngine>::verify(Uf2, pp.digest2, cs.rU2, cs.lu2, cs.T2);
-		NIFSRelaxed<GrumpkinEngine>::verify(Un2, pp.digest2, Uf2, cs.lur2, cs.Tn2);
-		RelaxedR1CSInstance<BnEngine> Un1;
-		NIFSRelaxed<BnEngine>::verify(Un1, pp.digest1, cs.rU1, cs.lur1, cs.Tn1);
+		ivcHash<BnEngine, GrumpkinEngine>(h1, pp.digest1, numSteps, z0, cs.zn, cs.rU1, cs.rU2);
+		CYBOZU_TEST_EQUAL(h1, cs.lu1.X[0]);
+		RelaxedR1CSInstance<BnEngine> Uf1, Un1;
+		CompressedSNARKPP::NIFS1::verify(Uf1, pp.digest1, cs.rU1, cs.lu1, cs.T1);
+		CompressedSNARKPP::NIFSRelaxed1::verify(Un1, pp.digest1, Uf1, cs.lur1, cs.Tn1);
+		RelaxedR1CSInstance<GrumpkinEngine> Un2;
+		CompressedSNARKPP::NIFSRelaxed2::verify(Un2, pp.digest2, cs.rU2, cs.lur2, cs.Tn2);
 		Un1.derandomize(pp.ck1.h, cs.blindW1, cs.blindE1);
 		Un2.derandomize(pp.ck2.h, cs.blindW2, cs.blindE2);
 		clk.end();

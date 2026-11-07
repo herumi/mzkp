@@ -1,4 +1,4 @@
-#include <mnova/gadget.hpp>
+#include <mnova/nova.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 #include <stdio.h>
@@ -206,6 +206,7 @@ void testLimbs()
 	typedef typename E::Scalar S;
 	typedef LimbsGadget<F> LG;
 	typedef typename LG::Limbs Limbs;
+	typedef typename LG::Chunks Chunks;
 	const mpz_class& q = S::getOp().mp;
 	for (int cases = 0; cases < 6; cases++) {
 		ConstraintSystem<F> cs(true);
@@ -215,12 +216,24 @@ void testLimbs()
 		if (cases == 1) X.clear();
 		if (cases == 2) x.clear();
 		if (cases == 4) { X = -1; x = -1; }
-		Limbs lX, lx, lN;
-		LG::alloc(cs, lX, X);
+		Chunks lX, lN;
+		Limbs lx;
+		LG::allocChunks(cs, lX, X, true);
 		LG::alloc(cs, lx, x);
 		S back;
 		LG::toNative(back, lX);
 		CYBOZU_TEST_EQUAL(back, X);
+		// chunks <-> limbs
+		{
+			Limbs t;
+			LG::limbsFromChunks(cs, t, lX);
+			LG::toNative(back, t);
+			CYBOZU_TEST_EQUAL(back, X);
+			Chunks c;
+			LG::toChunks(c, t);
+			CYBOZU_TEST_EQUAL(c.c[0].value, lX.c[0].value);
+			CYBOZU_TEST_EQUAL(c.c[1].value, lX.c[1].value);
+		}
 		std::vector<Lin<F> > bits;
 		uint8_t buf[32];
 		randChallenge(cs, bits, r, buf);
@@ -241,11 +254,11 @@ void testLimbs()
 		CYBOZU_TEST_EQUAL(back, X + r * x);
 		// toLin is the value mod p
 		Lin<F> v;
-		LG::toLin(v, lX);
+		LG::toLin(v, lx);
 		F expect;
 		{
 			mpz_class t;
-			LG::toMpz(t, lX);
+			LG::toMpz(t, lx);
 			t %= F::getOp().mp;
 			bool b;
 			expect.setMpz(&b, t);
@@ -365,7 +378,7 @@ void testInstance()
 	CYBOZU_TEST_ASSERT(U2 == expect);
 	// fold from the default instance (W = E = infinity, u = 0, X = 0)
 	Relaxed cDef;
-	IG::setDefault(cDef);
+	IG::setDefault(cDef, 2);
 	RelaxedR1CSInstance<E> def;
 	def.commW.clear();
 	def.commE.clear();
@@ -390,4 +403,156 @@ CYBOZU_TEST_AUTO(instance)
 {
 	testInstance<GrumpkinEngine>();
 	testInstance<BnEngine>();
+}
+
+/*
+	ScalarInstanceGadget<E> : the instances of E in the circuit over E::Scalar
+	the challenge and the folding agree with NIFS<E, ROScalar<E> >
+*/
+template<class E>
+void testScalarInstance()
+{
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef ScalarInstanceGadget<E> SG;
+	typedef typename SG::Relaxed Relaxed;
+	typedef typename SG::Strict Strict;
+	typedef typename SG::PointL PointL;
+	typedef typename SG::PointC PointC;
+	typedef NIFS<E, ROScalar<E> > N;
+	ConstraintSystem<F> cs(true);
+	RelaxedR1CSInstance<E> U;
+	R1CSInstance<E> u;
+	G T;
+	randRelaxed(U);
+	randStrict(u);
+	randPoint<E>(T);
+	F ppDigest;
+	setRand(ppDigest);
+	Relaxed cU;
+	Strict cu;
+	PointL cT;
+	SG::alloc(cs, cU, U);
+	SG::alloc(cs, cu, u);
+	SG::allocPoint(cs, cT, T);
+	Lin<F> cd = cs.allocLin(ppDigest);
+	// round trip
+	RelaxedR1CSInstance<E> U2;
+	SG::toNative(U2, cU);
+	CYBOZU_TEST_ASSERT(U == U2);
+	// the challenge agrees with the native one
+	std::vector<Lin<F> > rBits;
+	uint32_t c0 = cs.numCons();
+	SG::computeChallenge(cs, rBits, cd, cU, cu, cT);
+	printf("scalar computeChallenge numCons=%u\n", cs.numCons() - c0);
+	F r;
+	N::computeChallenge(r, ppDigest, U, u, T);
+	Lin<F> rLin;
+	ConstraintSystem<F>::fromBits(rLin, rBits.data(), CHALLENGE_BITS);
+	CYBOZU_TEST_EQUAL(r, rLin.value);
+	// fold agrees with the native one (the commitments are given)
+	RelaxedR1CSInstance<E> expect = U;
+	expect.fold(u, T, r);
+	PointL Wl, El;
+	SG::allocPoint(cs, Wl, expect.commW);
+	SG::allocPoint(cs, El, expect.commE);
+	PointC Wc, Ec;
+	SG::toChunks(Wc, Wl);
+	SG::toChunks(Ec, El);
+	c0 = cs.numCons();
+	Relaxed cOut;
+	SG::fold(cs, cOut, cU, cu, rBits, Wc, Ec);
+	printf("scalar fold numCons=%u\n", cs.numCons() - c0);
+	SG::toNative(U2, cOut);
+	CYBOZU_TEST_ASSERT(U2 == expect);
+	// infinity as (0, 0)
+	{
+		G Z;
+		Z.clear();
+		PointC cZ;
+		SG::allocPoint(cs, cZ, Z, true);
+		G back;
+		SG::toNative(back, cZ);
+		CYBOZU_TEST_ASSERT(back.isZero());
+	}
+	// select
+	Relaxed cDef;
+	SG::setDefault(cDef, 2);
+	Lin<F> one = cs.allocBit(true);
+	SG::select(cs, cOut, one, cDef, cU);
+	SG::toNative(U2, cOut);
+	RelaxedR1CSInstance<E> def;
+	def.setDefault(2);
+	CYBOZU_TEST_ASSERT(U2 == def);
+	checkShape(cs);
+	printf("total numCons=%u numVars=%u\n", cs.numCons(), cs.numVars());
+}
+
+CYBOZU_TEST_AUTO(scalarInstance)
+{
+	testScalarInstance<BnEngine>(); // G1 as chunks in the circuit over Fr
+	testScalarInstance<GrumpkinEngine>();
+}
+
+// ECCircuit<E> : R1 = P1 + r Q1, R2 = P2 + r Q2 and the public IO
+template<class E>
+void testECCircuit()
+{
+	typedef typename E::Base F;
+	typedef typename E::Point G;
+	typedef ECCircuit<E> EC;
+	for (int cases = 0; cases < 4; cases++) {
+		typename EC::Inputs in;
+		randPoint<E>(in.P1);
+		randPoint<E>(in.Q1);
+		randPoint<E>(in.P2);
+		randPoint<E>(in.Q2);
+		{
+			uint8_t buf[32];
+			memset(buf, 0, 32);
+			for (int i = 0; i < 16; i++) buf[i] = uint8_t(g_rg.get32());
+			bool b;
+			in.r.setArray(&b, buf, 32);
+			CYBOZU_TEST_ASSERT(b);
+		}
+		if (cases == 1) in.setDummy();
+		if (cases == 2) { in.P1.clear(); in.Q2.clear(); }
+		if (cases == 3) { in.r.clear(); in.P2 = -in.Q2; } // r = 0 and R2 = P2 + 0 Q2 ; also P1 + Q1 with r = 1 below
+		ConstraintSystem<F> cs(true);
+		G R1, R2;
+		CYBOZU_TEST_ASSERT(EC::synthesize(cs, in, R1, R2));
+		G eR1, eR2;
+		CYBOZU_TEST_ASSERT(EC::compute(eR1, eR2, in));
+		CYBOZU_TEST_EQUAL(R1, eR1);
+		CYBOZU_TEST_EQUAL(R2, eR2);
+		std::vector<F> X;
+		EC::makeIO(X, in, R1, R2);
+		CYBOZU_TEST_EQUAL(X.size(), EC::NUM_IO);
+		CYBOZU_TEST_EQUAL(cs.numIO(), EC::NUM_IO);
+		CYBOZU_TEST_ASSERT(cs.getInputs() == X);
+		if (cases == 0) printf("ECCircuit numCons=%u numVars=%u\n", cs.numCons(), cs.numVars());
+		checkShape(cs);
+	}
+	// P + Q with r = 1 (the complete addition), 2P with P = Q
+	{
+		typename EC::Inputs in;
+		randPoint<E>(in.P1);
+		randPoint<E>(in.Q1);
+		in.P2 = in.P1;
+		in.Q2 = in.P1;
+		in.r = 1;
+		ConstraintSystem<F> cs(true);
+		G R1, R2;
+		CYBOZU_TEST_ASSERT(EC::synthesize(cs, in, R1, R2));
+		CYBOZU_TEST_EQUAL(R1, in.P1 + in.Q1);
+		G D;
+		G::dbl(D, in.P1);
+		CYBOZU_TEST_EQUAL(R2, D);
+		checkShape(cs);
+	}
+}
+
+CYBOZU_TEST_AUTO(ecCircuit)
+{
+	testECCircuit<BnEngine>(); // G1 in the circuit over Fp
 }

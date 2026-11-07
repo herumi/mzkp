@@ -16,6 +16,9 @@ static const size_t CHALLENGE_BITS = 128;
 // a value of the scalar field is represented by limbs of LIMB_BITS bits in the base field (for the random oracle and the circuit)
 static const size_t LIMB_BITS = 64;
 static const size_t N_LIMBS = 4;
+// a value of the other field is absorbed by the random oracle as N_CHUNKS chunks of CHUNK_BITS bits (lo, hi)
+static const size_t CHUNK_BITS = 128;
+static const size_t N_CHUNKS = 2;
 
 namespace local {
 
@@ -57,6 +60,36 @@ inline void toLimbs(G *limbs, const F& x)
 	}
 }
 
+// the two CHUNK_BITS-bit chunks (lo, hi) of x as elements of G (x < 2^256)
+template<class G, class F>
+inline void toChunks(G *chunks, const F& x)
+{
+	uint8_t buf[32];
+	toLE32(buf, x);
+	for (size_t i = 0; i < N_CHUNKS; i++) {
+		bool b;
+		chunks[i].setArray(&b, buf + i * (CHUNK_BITS / 8), CHUNK_BITS / 8);
+		assert(b); (void)b;
+	}
+}
+
+/*
+	the affine coordinates of P as 2 N_CHUNKS elements of B (the base field of P is not B) : (x.lo, x.hi, y.lo, y.hi)
+	The point at infinity is (0, 0, 0, 0) ((0, 0) is not on the curve y^2 = x^3 + b with b != 0).
+*/
+template<class B, class G>
+inline void pointToChunks(B *out, const G& P)
+{
+	G Q(P);
+	Q.normalize();
+	if (Q.isZero()) {
+		for (size_t i = 0; i < 2 * N_CHUNKS; i++) out[i].clear();
+		return;
+	}
+	toChunks(out, Q.x);
+	toChunks(out + N_CHUNKS, Q.y);
+}
+
 // the lowest CHALLENGE_BITS bits of h as an element of G
 template<class G, class F>
 inline void toChallenge(G& r, const F& h)
@@ -73,7 +106,7 @@ inline void toChallenge(G& r, const F& h)
 /*
 	random oracle for the engine E : Poseidon over E::Base
 	The elements of E::Scalar (u, X, digest) are absorbed as described in the circuit of the other curve :
-	a point as (x, y, isZero), a small scalar (u, digest < 2^250) as one element, a full scalar (X) as N_LIMBS limbs.
+	a point as (x, y, isZero), a small scalar (u, digest < 2^250) as one element, a full scalar (X) as N_CHUNKS chunks (lo, hi).
 */
 template<class E>
 struct RO {
@@ -93,11 +126,12 @@ struct RO {
 		assert(b); (void)b;
 		v.push_back(y);
 	}
-	void absorbLimbs(const F& x)
+	void absorbDigest(const F& x) { absorbSmall(x); }
+	void absorbChunks(const F& x)
 	{
-		B limbs[N_LIMBS];
-		local::toLimbs(limbs, x);
-		for (size_t i = 0; i < N_LIMBS; i++) v.push_back(limbs[i]);
+		B chunks[N_CHUNKS];
+		local::toChunks(chunks, x);
+		for (size_t i = 0; i < N_CHUNKS; i++) v.push_back(chunks[i]);
 	}
 	void absorbPoint(const G& P)
 	{
@@ -120,14 +154,14 @@ struct RO {
 	void absorb(const R1CSInstance<E>& U)
 	{
 		absorbPoint(U.commW);
-		for (size_t i = 0; i < U.X.size(); i++) absorbLimbs(U.X[i]);
+		for (size_t i = 0; i < U.X.size(); i++) absorbChunks(U.X[i]);
 	}
 	void absorb(const RelaxedR1CSInstance<E>& U)
 	{
 		absorbPoint(U.commW);
 		absorbPoint(U.commE);
 		absorbSmall(U.u);
-		for (size_t i = 0; i < U.X.size(); i++) absorbLimbs(U.X[i]);
+		for (size_t i = 0; i < U.X.size(); i++) absorbChunks(U.X[i]);
 	}
 	// hash of all absorbed elements
 	void squeeze(B& h) const
@@ -144,10 +178,55 @@ struct RO {
 };
 
 /*
-	NIFS : fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
-	The challenge r = RO(ppDigest, U1, U2, commT) is computed by the Poseidon over E::Base so that the verifier can be written in the circuit of the other curve.
+	random oracle for the engine E over E::Scalar (the circuit of E::Scalar folds the instances of E itself as in CycleFold)
+	The scalars (u, X, digest) are native. A point (coordinates in E::Base) is absorbed as 2 N_CHUNKS chunks (x.lo, x.hi, y.lo, y.hi) ; the point at infinity as zeros.
 */
 template<class E>
+struct ROScalar {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef typename PoseidonOf<F>::type Hash;
+	std::vector<F> v;
+
+	void clear() { v.clear(); }
+	void absorb(const F& x) { v.push_back(x); }
+	void absorbDigest(const F& x) { v.push_back(x); }
+	void absorbPoint(const G& P)
+	{
+		F c[2 * N_CHUNKS];
+		local::pointToChunks(c, P);
+		for (size_t i = 0; i < 2 * N_CHUNKS; i++) v.push_back(c[i]);
+	}
+	void absorb(const R1CSInstance<E>& U)
+	{
+		absorbPoint(U.commW);
+		for (size_t i = 0; i < U.X.size(); i++) v.push_back(U.X[i]);
+	}
+	void absorb(const RelaxedR1CSInstance<E>& U)
+	{
+		absorbPoint(U.commW);
+		absorbPoint(U.commE);
+		v.push_back(U.u);
+		for (size_t i = 0; i < U.X.size(); i++) v.push_back(U.X[i]);
+	}
+	void squeeze(F& h) const
+	{
+		Hash::hash(h, v.data(), v.size());
+	}
+	void squeezeChallenge(F& r) const
+	{
+		F h;
+		squeeze(h);
+		local::toChallenge(r, h);
+	}
+};
+
+/*
+	NIFS : fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
+	The challenge r = RO_(ppDigest, U1, U2, commT). RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve)
+	or ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold).
+*/
+template<class E, class RO_ = RO<E> >
 struct NIFS {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -155,8 +234,8 @@ struct NIFS {
 
 	static void computeChallenge(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
-		RO<E> ro;
-		ro.absorbSmall(ppDigest);
+		RO_ ro;
+		ro.absorbDigest(ppDigest);
 		ro.absorb(U1);
 		ro.absorb(U2);
 		ro.absorbPoint(commT);
@@ -197,7 +276,7 @@ struct NIFS {
 	NIFS for two relaxed pairs (used by the compressed SNARK to fold a random relaxed pair into the running pair)
 	The challenge r = RO(ppDigest, U1, U2, commT) absorbs both relaxed instances.
 */
-template<class E>
+template<class E, class RO_ = RO<E> >
 struct NIFSRelaxed {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -205,8 +284,8 @@ struct NIFSRelaxed {
 
 	static void computeChallenge(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
-		RO<E> ro;
-		ro.absorbSmall(ppDigest);
+		RO_ ro;
+		ro.absorbDigest(ppDigest);
 		ro.absorb(U1);
 		ro.absorb(U2);
 		ro.absorbPoint(commT);

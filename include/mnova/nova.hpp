@@ -1,17 +1,19 @@
 #pragma once
 /**
 	@file
-	@brief Nova IVC : the augmented circuit, PublicParams and RecursiveSNARK on the BN254 / Grumpkin cycle
+	@brief Nova IVC with CycleFold : the primary circuit, the EC circuit, PublicParams and RecursiveSNARK on the BN254 / Grumpkin cycle
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The construction follows microsoft/Nova (the two-chain IVC of Nguyen, Boneh and Setty, ePrint 2023/969) :
-	- the primary circuit over E1::Scalar runs the step circuit F and verifies the folding of the secondary instances (points of E2 whose coordinates are in E1::Scalar),
-	- the secondary circuit over E2::Scalar runs a trivial step and verifies the folding of the primary instances,
-	- the public IO of each circuit is (the hash output of the other circuit, the hash of (params, i + 1, z0, z_{i+1}, U_{i+1})),
-	- the IVC proof is (U_primary, W_primary), (U_secondary, W_secondary), (u_secondary, w_secondary).
-	The hashes are Poseidon truncated to HASH_BITS bits so that they fit in both fields.
+	The construction follows CycleFold (Kothapalli and Setty, ePrint 2023/1192) applied to Nova :
+	- the primary circuit over E1::Scalar runs the step circuit F and folds the primary instances (the ones of E1) itself : u and X are native,
+	  the two point operations of E1 (W + r W2 and E + r T, coordinates in E1::Base) are delegated to the EC circuit,
+	- the EC circuit C_EC over E2::Scalar (= E1::Base) computes R1 = P1 + r Q1 and R2 = P2 + r Q2 natively with the public IO (r, P1, Q1, R1, P2, Q2, R2),
+	- the primary circuit reads the results from the public IO of the EC instance u_EC and folds u_EC into the running EC instance U_EC (the Nova verifier for E2 whose points are native in E1::Scalar),
+	- the public IO of the primary circuit is the hash H(params, i + 1, z0, z_{i+1}, U_{i+1}, U_EC_{i+1}) (one element),
+	- the IVC proof is (U_primary, W_primary), (u_primary, w_primary), (U_EC, W_EC).
+	The hashes are Poseidon over E1::Scalar truncated to HASH_BITS bits.
 */
 #include <mnova/gadget.hpp>
 #include <mnova/kzg.hpp>
@@ -21,7 +23,8 @@
 namespace mnova {
 
 static const size_t HASH_BITS = 250;
-static const size_t NUM_IO = 2;
+// the number of the public IO of the primary circuit
+static const size_t NUM_IO = 1;
 
 /*
 	the step function F of the IVC : z_{i+1} = F(z_i)
@@ -61,53 +64,158 @@ inline void truncateHash(F& out, const F& h)
 } // mnova::local
 
 /*
-	the IVC hash H(params, i, z0, zi, U) in E::Base (U is an instance of E)
+	the EC circuit C_EC of CycleFold over F = E::Base (the base field of the points of E) :
+	R1 = P1 + r Q1, R2 = P2 + r Q2 for the points of E and the challenge r (< 2^CHALLENGE_BITS)
+	public IO : (r, P1, Q1, R1, P2, Q2, R2), a point as (x, y) in affine coordinates and (0, 0) for the point at infinity
+	((0, 0) is not on the curve y^2 = x^3 + b, so the flag of infinity is determined by (x, y) : PointGadget::assertOnCurve)
 */
 template<class E>
-inline void ivcHash(typename E::Base& out, const typename E::Base& params, uint64_t i, const std::vector<typename E::Base>& z0, const std::vector<typename E::Base>& zi, const RelaxedR1CSInstance<E>& U)
+struct ECCircuit {
+	typedef typename E::Base F;
+	typedef typename E::Scalar S;
+	typedef typename E::Point G;
+	typedef Lin<F> L;
+	typedef ConstraintSystem<F> CS;
+	typedef PointGadget<G> PG;
+	typedef typename PG::Point Point;
+	static const size_t NUM_POINTS = 6;
+	static const size_t NUM_IO = 1 + 2 * NUM_POINTS;
+
+	struct Inputs {
+		F r;
+		G P1, Q1, P2, Q2;
+		void setDummy()
+		{
+			r.clear();
+			P1.clear();
+			Q1.clear();
+			P2.clear();
+			Q2.clear();
+		}
+	};
+	// the affine coordinates of P ((0, 0) for the point at infinity)
+	static void pointToXY(F& x, F& y, const G& P)
+	{
+		if (P.isZero()) {
+			x.clear();
+			y.clear();
+			return;
+		}
+		G Q(P);
+		Q.normalize();
+		x = Q.x;
+		y = Q.y;
+	}
+	// the public IO of (in, R1, R2)
+	static void makeIO(std::vector<F>& X, const Inputs& in, const G& R1, const G& R2)
+	{
+		X.resize(NUM_IO);
+		X[0] = in.r;
+		const G *P[NUM_POINTS] = { &in.P1, &in.Q1, &R1, &in.P2, &in.Q2, &R2 };
+		for (size_t k = 0; k < NUM_POINTS; k++) pointToXY(X[1 + 2 * k], X[2 + 2 * k], *P[k]);
+	}
+	// the native computation of (R1, R2)
+	static bool compute(G& R1, G& R2, const Inputs& in)
+	{
+		S r;
+		if (!local::convertField(r, in.r)) return false;
+		G t;
+		G::mul(t, in.Q1, r);
+		G::add(R1, in.P1, t);
+		G::mul(t, in.Q2, r);
+		G::add(R2, in.P2, t);
+		return true;
+	}
+	/*
+		synthesize the EC circuit and output the native results
+	*/
+	static bool synthesize(CS& cs, const Inputs& in, G& R1, G& R2)
+	{
+		L r = cs.allocInputLin(in.r);
+		std::vector<L> rBits;
+		cs.toBits(rBits, r, CHALLENGE_BITS); // r < 2^CHALLENGE_BITS
+		const G *P[2] = { &in.P1, &in.P2 };
+		const G *Q[2] = { &in.Q1, &in.Q2 };
+		G *R[2] = { &R1, &R2 };
+		for (size_t k = 0; k < 2; k++) {
+			Point cP, cQ, rQ, cR;
+			PG::alloc(cs, cP, *P[k]);
+			PG::alloc(cs, cQ, *Q[k]);
+			inputize(cs, cP);
+			inputize(cs, cQ);
+			PG::scalarMul(cs, rQ, cQ, rBits);
+			PG::addComplete(cs, cR, cP, rQ);
+			inputize(cs, cR);
+			PG::toNative(*R[k], cR);
+		}
+		return cs.ok;
+	}
+private:
+	// (x, y) of P as public inputs
+	static void inputize(CS& cs, const Point& P)
+	{
+		L x = cs.allocInputLin(P.x.value);
+		cs.assertEqual(x, P.x);
+		L y = cs.allocInputLin(P.y.value);
+		cs.assertEqual(y, P.y);
+	}
+};
+
+/*
+	the IVC hash H(params, i, z0, zi, U, Uec) in E1::Scalar
+	U : the running primary instance (of E1), Uec : the running EC instance (of E2)
+*/
+template<class E1, class E2>
+inline void ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params, uint64_t i, const std::vector<typename E1::Scalar>& z0, const std::vector<typename E1::Scalar>& zi, const RelaxedR1CSInstance<E1>& U, const RelaxedR1CSInstance<E2>& Uec)
 {
-	typedef typename E::Base B;
-	RO<E> ro;
-	ro.absorbBase(params);
-	B iB;
+	typedef typename E1::Scalar F;
+	ROScalar<E1> ro;
+	ro.absorb(params);
+	F iF;
 	bool b;
-	iB.setArray(&b, &i, 1);
+	iF.setArray(&b, &i, 1);
 	assert(b); (void)b;
-	ro.absorbBase(iB);
-	for (size_t k = 0; k < z0.size(); k++) ro.absorbBase(z0[k]);
-	for (size_t k = 0; k < zi.size(); k++) ro.absorbBase(zi[k]);
+	ro.absorb(iF);
+	for (size_t k = 0; k < z0.size(); k++) ro.absorb(z0[k]);
+	for (size_t k = 0; k < zi.size(); k++) ro.absorb(zi[k]);
 	ro.absorb(U);
-	B h;
+	RO<E2> ro2;
+	ro2.absorb(Uec);
+	ro.v.insert(ro.v.end(), ro2.v.begin(), ro2.v.end());
+	F h;
 	ro.squeeze(h);
 	local::truncateHash(out, h);
 }
 
 /*
-	the augmented circuit over F = E1::Scalar for the instances of E2 (E2::Base = E1::Scalar)
+	the primary (augmented) circuit over F = E1::Scalar
 */
 template<class E1, class E2>
 struct AugmentedCircuit {
 	typedef typename E1::Scalar F;
+	typedef typename E1::Point G1;
 	typedef typename E2::Point G2;
 	typedef Lin<F> L;
 	typedef ConstraintSystem<F> CS;
-	typedef InstanceGadget<E2> IG;
-	typedef typename IG::Relaxed Relaxed;
-	typedef typename IG::Strict Strict;
+	typedef ScalarInstanceGadget<E1> SG; // the primary instances
+	typedef InstanceGadget<E2> IG; // the EC instances
 	typedef PointGadget<G2> PG;
 	typedef typename PG::Point Point;
 	typedef LimbsGadget<F> LG;
-	typedef typename LG::Limbs Limbs;
+	typedef ECCircuit<E1> EC;
 
 	struct Inputs {
 		F params; // the digest of the public parameters
 		uint64_t i;
 		std::vector<F> z0;
 		std::vector<F> zi;
-		RelaxedR1CSInstance<E2> U; // the running instance of the other circuit
-		R1CSInstance<E2> u; // the latest instance of the other circuit
-		G2 T; // the proof of the folding of U and u
-		// the base case : i = 0, zi = 0, U = default, u = default, T = 0
+		RelaxedR1CSInstance<E1> U; // the running primary instance
+		R1CSInstance<E1> u; // the latest primary instance (the output of the previous step)
+		G1 T; // the proof of the folding of U and u
+		RelaxedR1CSInstance<E2> Uec; // the running EC instance
+		R1CSInstance<E2> uec; // the EC instance of this step : X = (r, U.W, u.W, Unew.W, U.E, T, Unew.E)
+		G2 Tec; // the proof of the folding of Uec and uec
+		// the base case : i = 0, zi = 0, the instances are default, T = 0
 		void setBase(const F& _params, const std::vector<F>& _z0)
 		{
 			params = _params;
@@ -117,23 +225,26 @@ struct AugmentedCircuit {
 			U.setDefault(NUM_IO);
 			u.setDefault(NUM_IO);
 			T.clear();
+			Uec.setDefault(EC::NUM_IO);
+			uec.setDefault(EC::NUM_IO);
+			Tec.clear();
 		}
 	};
 
-	bool isPrimary;
 	const StepCircuit<F> *step;
 
-	AugmentedCircuit(bool _isPrimary, const StepCircuit<F> *_step) : isPrimary(_isPrimary), step(_step) {}
+	explicit AugmentedCircuit(const StepCircuit<F> *_step) : step(_step) {}
 
-	// the hash H(params, i, z0, zi, U) truncated to HASH_BITS bits (the same as ivcHash<E2>)
-	static void hashGadget(CS& cs, L& out, const L& params, const L& i, const std::vector<L>& z0, const std::vector<L>& zi, const Relaxed& U)
+	// the hash H(params, i, z0, zi, U, Uec) truncated to HASH_BITS bits (the same as ivcHash<E1, E2>)
+	static void hashGadget(CS& cs, L& out, const L& params, const L& i, const std::vector<L>& z0, const std::vector<L>& zi, const typename SG::Relaxed& U, const typename IG::Relaxed& Uec)
 	{
 		ROGadget<F> ro;
 		ro.absorb(params);
 		ro.absorb(i);
 		for (size_t k = 0; k < z0.size(); k++) ro.absorb(z0[k]);
 		for (size_t k = 0; k < zi.size(); k++) ro.absorb(zi[k]);
-		IG::absorb(ro, U);
+		SG::absorb(ro, U);
+		IG::absorb(ro, Uec);
 		L h;
 		ro.squeeze(cs, h);
 		std::vector<L> bits;
@@ -141,14 +252,15 @@ struct AugmentedCircuit {
 		CS::fromBits(out, bits.data(), HASH_BITS);
 	}
 	/*
-		synthesize the augmented circuit
+		synthesize the primary circuit
 		zNext : the values of z_{i+1}
-		The public IO is (u.X[1], H(params, i + 1, z0, z_{i+1}, U_{i+1})).
+		The public IO is H(params, i + 1, z0, z_{i+1}, U_{i+1}, Uec_{i+1}).
 	*/
 	bool synthesize(CS& cs, const Inputs& in, std::vector<F>& zNext) const
 	{
 		const size_t arity = step->arity();
-		if (in.z0.size() != arity || in.zi.size() != arity || in.U.X.size() != NUM_IO || in.u.X.size() != NUM_IO) return false;
+		if (in.z0.size() != arity || in.zi.size() != arity) return false;
+		if (in.U.X.size() != NUM_IO || in.u.X.size() != NUM_IO || in.Uec.X.size() != EC::NUM_IO || in.uec.X.size() != EC::NUM_IO) return false;
 		// allocate the witness
 		L params = cs.allocLin(in.params);
 		F iF;
@@ -163,52 +275,78 @@ struct AugmentedCircuit {
 			z0[k] = cs.allocLin(in.z0[k]);
 			zi[k] = cs.allocLin(in.zi[k]);
 		}
-		Relaxed U;
-		IG::alloc(cs, U, in.U);
-		// u : the X are hashes (< 2^HASH_BITS) allocated as field elements
-		Point uW;
-		PG::alloc(cs, uW, in.u.commW);
-		L uX[NUM_IO];
-		for (size_t k = 0; k < NUM_IO; k++) {
-			F x;
-			if (!local::convertField(x, in.u.X[k])) return false;
-			uX[k] = cs.allocLin(x);
-		}
-		Point T;
-		PG::alloc(cs, T, in.T);
+		// the running instances are bound by the input hash to the outputs of the previous step : no range checks
+		typename SG::Relaxed U;
+		SG::alloc(cs, U, in.U, false);
+		typename IG::Relaxed Uec;
+		IG::alloc(cs, Uec, in.Uec, false);
+		// the latest primary instance and the proof of its folding
+		typename SG::Strict u;
+		SG::alloc(cs, u, in.u);
+		typename SG::PointL T;
+		SG::allocPoint(cs, T, in.T);
+		// the folded commitments W + r u.W and E + r T (computed by the EC circuit, read from the public IO of uec)
+		typename SG::PointL Wnew, Enew;
+		SG::allocPointXY(cs, Wnew, in.uec.X[5], in.uec.X[6]);
+		SG::allocPointXY(cs, Enew, in.uec.X[11], in.uec.X[12]);
+		// the EC instance (X is built below) and the proof of its folding
+		typename IG::Strict uec;
+		PG::alloc(cs, uec.W, in.uec.commW);
+		Point Tec;
+		PG::alloc(cs, Tec, in.Tec);
 
 		// is this the base case ?
 		L isBase;
 		cs.isZero(isBase, i);
 
-		// the strict instance u with the limbs of X for the folding
-		Strict u;
-		u.W = uW;
-		for (size_t k = 0; k < NUM_IO; k++) LG::fromLin(cs, u.X[k], uX[k]);
-
-		// base case : U_new = default (primary) or u as a relaxed instance (secondary)
-		Relaxed UnewBase;
-		if (isPrimary) {
-			IG::setDefault(UnewBase);
-		} else {
-			UnewBase.W = u.W;
-			PG::setInfinity(UnewBase.E_);
-			UnewBase.u.setConst(F(1));
-			for (size_t k = 0; k < NUM_IO; k++) UnewBase.X[k] = u.X[k];
-		}
-
-		// non-base case : check u.X[0] = H(params, i, z0, zi, U) and fold
+		// non-base case : check u.X[0] = H(params, i, z0, zi, U, Uec)
 		L hashIn;
-		hashGadget(cs, hashIn, params, i, z0, zi, U);
+		hashGadget(cs, hashIn, params, i, z0, zi, U, Uec);
 		L checkPass;
-		cs.isEqual(checkPass, uX[0], hashIn);
-		Relaxed Ufold;
-		IG::nifsVerify(cs, Ufold, params, U, u, T);
+		cs.isEqual(checkPass, u.X[0], hashIn);
 		// isBase or checkPass : (1 - isBase) (1 - checkPass) = 0
 		cs.enforce(CS::one() - isBase, CS::one() - checkPass, CS::zero());
 
-		Relaxed Unew;
-		IG::select(cs, Unew, isBase, UnewBase, Ufold);
+		// fold u into U : r = RO(params, U, u, T), u += r, X += r x, the commitments from the EC circuit
+		std::vector<L> rBits;
+		SG::computeChallenge(cs, rBits, params, U, u, T);
+		typename SG::Relaxed Ufold;
+		{
+			typename SG::PointC WnewC, EnewC;
+			SG::toChunks(WnewC, Wnew);
+			SG::toChunks(EnewC, Enew);
+			SG::fold(cs, Ufold, U, u, rBits, WnewC, EnewC);
+		}
+		// the public IO of the EC instance : (r, U.W, u.W, Wnew, U.E, T, Enew) as limbs
+		{
+			typename SG::PointL UW, UE;
+			SG::limbsFromChunks(cs, UW, U.W);
+			SG::limbsFromChunks(cs, UE, U.E_);
+			uec.X.resize(EC::NUM_IO);
+			LG::limbsFromChallenge(uec.X[0], rBits.data());
+			const typename SG::PointL *P[EC::NUM_POINTS] = { &UW, &u.W, &Wnew, &UE, &T, &Enew };
+			for (size_t k = 0; k < EC::NUM_POINTS; k++) {
+				uec.X[1 + 2 * k] = P[k]->x;
+				uec.X[2 + 2 * k] = P[k]->y;
+			}
+		}
+		// fold uec into Uec (the Nova verifier with native points)
+		typename IG::Relaxed UecFold;
+		IG::nifsVerify(cs, UecFold, params, Uec, uec, Tec);
+
+		// base case : the default instances
+		typename SG::Relaxed Unew;
+		{
+			typename SG::Relaxed Udef;
+			SG::setDefault(Udef, NUM_IO);
+			SG::select(cs, Unew, isBase, Udef, Ufold);
+		}
+		typename IG::Relaxed UecNew;
+		{
+			typename IG::Relaxed Udef;
+			IG::setDefault(Udef, EC::NUM_IO);
+			IG::select(cs, UecNew, isBase, Udef, UecFold);
+		}
 
 		// i + 1
 		L iNew = i + F(1);
@@ -221,19 +359,17 @@ struct AugmentedCircuit {
 
 		// the output hash
 		L hashOut;
-		hashGadget(cs, hashOut, params, iNew, z0, zOut, Unew);
+		hashGadget(cs, hashOut, params, iNew, z0, zOut, Unew, UecNew);
 
 		// public IO
-		L X0 = cs.allocInputLin(uX[1].value);
-		cs.assertEqual(X0, uX[1]);
-		L X1 = cs.allocInputLin(hashOut.value);
-		cs.assertEqual(X1, hashOut);
+		L X0 = cs.allocInputLin(hashOut.value);
+		cs.assertEqual(X0, hashOut);
 		return cs.ok;
 	}
 };
 
 /*
-	public parameters : the shapes of the two augmented circuits, the commitment keys and the digest
+	public parameters : the shapes of the primary and the EC circuits, the commitment keys and the digest
 */
 template<class E1, class E2>
 struct PublicParamsT {
@@ -242,10 +378,10 @@ struct PublicParamsT {
 	typedef typename E1::Point G1;
 	typedef typename E2::Point G2;
 	typedef AugmentedCircuit<E1, E2> Circuit1;
-	typedef AugmentedCircuit<E2, E1> Circuit2;
+	typedef ECCircuit<E1> Circuit2;
 
-	R1CSShape<F1> shape1;
-	R1CSShape<F2> shape2;
+	R1CSShape<F1> shape1; // the primary circuit
+	R1CSShape<F2> shape2; // the EC circuit
 	CommitmentKey<G1> ck1;
 	CommitmentKey<G2> ck2;
 	size_t arity;
@@ -255,12 +391,10 @@ struct PublicParamsT {
 
 	PublicParamsT() : arity(0) {}
 	/*
-		setup from the step circuit (the secondary step circuit is trivial)
+		setup from the step circuit
 		return false if the synthesis fails
-	*/
-	/*
-		preprocessing = true : the primary commitment key has sparkSize() generators (pow2(max(nnz, 2 numVars, numCons)), about 2^18 for the
-		augmented circuit) so that the preprocessing SNARK (PreprocessedR1CSSNARK) can be used. The IVC uses only the first numVars generators.
+		preprocessing = true : the primary commitment key has sparkSize() generators (pow2(max(nnz, 2 numVars, numCons))) so that the preprocessing SNARK
+		(PreprocessedR1CSSNARK) can be used. The IVC uses only the first numVars generators.
 	*/
 	bool setup(const StepCircuit<F1>& step, bool preprocessing = false) { return setupInternal(step, 0, preprocessing); }
 	/*
@@ -280,10 +414,9 @@ private:
 	bool setupInternal(const StepCircuit<F1>& step, const KZGSRS *srs, bool preprocessing)
 	{
 		arity = step.arity();
-		TrivialCircuit<F2> trivial;
 		// the shapes do not depend on the values
 		{
-			Circuit1 c1(true, &step);
+			Circuit1 c1(&step);
 			typename Circuit1::Inputs in;
 			std::vector<F1> z0;
 			local::resizeZero(z0, arity);
@@ -294,17 +427,14 @@ private:
 			if (!cs.getShape(shape1)) return false;
 		}
 		{
-			Circuit2 c2(false, &trivial);
 			typename Circuit2::Inputs in;
-			std::vector<F2> z0;
-			local::resizeZero(z0, 1);
-			in.setBase(F2(0), z0);
+			in.setDummy();
 			ConstraintSystem<F2> cs(true);
-			std::vector<F2> zNext;
-			if (!c2.synthesize(cs, in, zNext)) return false;
+			G1 R1, R2;
+			if (!Circuit2::synthesize(cs, in, R1, R2)) return false;
 			if (!cs.getShape(shape2)) return false;
 		}
-		if (shape1.numIO != NUM_IO || shape2.numIO != NUM_IO) return false;
+		if (shape1.numIO != NUM_IO || shape2.numIO != Circuit2::NUM_IO) return false;
 		// the sizes are powers of two for the padded shapes of the compressed SNARK
 		const size_t n1 = preprocessing ? primaryKeySizeForPreprocessing() : local::nextPow2(std::max(shape1.numVars, shape1.numCons));
 		if (srs) {
@@ -346,7 +476,7 @@ public:
 		return arity == rhs.arity && shape1 == rhs.shape1 && shape2 == rhs.shape2 && ck1 == rhs.ck1 && ck2 == rhs.ck2 && memcmp(digest, rhs.digest, 32) == 0;
 	}
 	static const uint32_t MAGIC = 0x7070766e; // "nvpp"
-	static const uint32_t VERSION = 1;
+	static const uint32_t VERSION = 2;
 	/*
 		serialize : return the written size if success else 0
 		buf = 0 returns the size
@@ -384,7 +514,7 @@ public:
 		uint8_t d[32];
 		r.read(d, 32);
 		if (!r.ok) return 0;
-		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != NUM_IO) return 0;
+		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != Circuit2::NUM_IO) return 0;
 		if (t.ck1.size() < local::nextPow2(std::max(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2(std::max(t.shape2.numVars, t.shape2.numCons))) return 0;
 		t.arity = size_t(a);
 		t.computeDigest();
@@ -398,6 +528,8 @@ public:
 	the IVC proof and the prover / verifier
 	init(pp, step, z0), then proveStep(pp, step) numSteps times, then verify(pp, numSteps, z0).
 	The first proveStep only sets i = 1 (the step of z0 is synthesized by init) as in microsoft/Nova.
+	The proof is (rU1, rW1) : the running primary pair (the steps < i), (lu1, lw1) : the latest primary pair (the step i, strict),
+	(rU2, rW2) : the running EC pair. lu1.X[0] = H(params, i, z0, z_i, rU1, rU2).
 */
 template<class E1, class E2>
 struct RecursiveSNARKT {
@@ -407,30 +539,30 @@ struct RecursiveSNARKT {
 	typedef typename E2::Point G2;
 	typedef PublicParamsT<E1, E2> PP;
 	typedef AugmentedCircuit<E1, E2> Circuit1;
-	typedef AugmentedCircuit<E2, E1> Circuit2;
+	typedef ECCircuit<E1> Circuit2;
+	typedef NIFS<E1, ROScalar<E1> > NIFS1; // the primary folding (the challenge over E1::Scalar)
+	typedef NIFS<E2> NIFS2; // the EC folding (the challenge over E2::Base = E1::Scalar)
 
 	RelaxedR1CSInstance<E1> rU1;
 	RelaxedR1CSWitness<E1> rW1;
+	R1CSInstance<E1> lu1;
+	R1CSWitness<E1> lw1;
 	RelaxedR1CSInstance<E2> rU2;
 	RelaxedR1CSWitness<E2> rW2;
-	R1CSInstance<E2> lu2;
-	R1CSWitness<E2> lw2;
 	uint64_t i;
 	std::vector<F1> z0;
 	std::vector<F1> zi;
-	std::vector<F2> z0s; // (0)
-	std::vector<F2> zis;
 
 	RecursiveSNARKT() : i(0) {}
 	const std::vector<F1>& outputs() const { return zi; }
 	uint64_t numSteps() const { return i; }
 	bool operator==(const RecursiveSNARKT& rhs) const
 	{
-		return rU1 == rhs.rU1 && rW1 == rhs.rW1 && rU2 == rhs.rU2 && rW2 == rhs.rW2 && lu2 == rhs.lu2 && lw2 == rhs.lw2
-			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi && z0s == rhs.z0s && zis == rhs.zis;
+		return rU1 == rhs.rU1 && rW1 == rhs.rW1 && lu1 == rhs.lu1 && lw1 == rhs.lw1 && rU2 == rhs.rU2 && rW2 == rhs.rW2
+			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi;
 	}
 	static const uint32_t MAGIC = 0x6e73766e; // "nvsn"
-	static const uint32_t VERSION = 1;
+	static const uint32_t VERSION = 2;
 	// serialize : return the written size if success else 0. buf = 0 returns the size
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
@@ -440,14 +572,12 @@ struct RecursiveSNARKT {
 		w.writeU64(i);
 		w.writeVec(z0);
 		w.writeVec(zi);
-		w.writeVec(z0s);
-		w.writeVec(zis);
 		rU1.save(w);
 		rW1.save(w);
+		lu1.save(w);
+		lw1.save(w);
 		rU2.save(w);
 		rW2.save(w);
-		lu2.save(w);
-		lw2.save(w);
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
@@ -462,55 +592,54 @@ struct RecursiveSNARKT {
 		t.i = r.readU64();
 		r.readVec(t.z0);
 		r.readVec(t.zi);
-		r.readVec(t.z0s);
-		r.readVec(t.zis);
 		t.rU1.load(r);
 		t.rW1.load(r);
+		t.lu1.load(r);
+		t.lw1.load(r);
 		t.rU2.load(r);
 		t.rW2.load(r);
-		t.lu2.load(r);
-		t.lw2.load(r);
 		if (!r.ok) return 0;
-		if (t.z0.size() != t.zi.size() || t.z0s.size() != 1 || t.zis.size() != 1) return 0;
+		if (t.z0.size() != t.zi.size()) return 0;
 		*this = std::move(t);
 		return r.pos;
 	}
 private:
-	// synthesize a circuit and make the strict pair (u, w)
-	template<class E, class EE>
-	static bool trace(R1CSInstance<E>& u, R1CSWitness<E>& w, std::vector<typename E::Scalar>& zNext, const AugmentedCircuit<E, EE>& c, const typename AugmentedCircuit<E, EE>::Inputs& in, const R1CSShape<typename E::Scalar>& S, const CommitmentKey<typename E::Point>& ck)
+	// make the strict pair (u, w) from the synthesized constraint system
+	template<class E>
+	static bool finishTrace(R1CSInstance<E>& u, R1CSWitness<E>& w, const ConstraintSystem<typename E::Scalar>& cs, const R1CSShape<typename E::Scalar>& S, const CommitmentKey<typename E::Point>& ck)
 	{
-		ConstraintSystem<typename E::Scalar> cs(false);
-		if (!c.synthesize(cs, in, zNext)) return false;
+		if (!cs.ok) return false;
 		if (cs.numCons() != S.numCons || cs.numVars() != S.numVars || cs.numIO() != S.numIO) return false;
 		cs.getWitness(w.W, u.X);
 		w.rW.clear();
 		return w.commit(u.commW, ck);
 	}
+	// synthesize the primary circuit
+	static bool tracePrimary(R1CSInstance<E1>& u, R1CSWitness<E1>& w, std::vector<F1>& zNext, const Circuit1& c, const typename Circuit1::Inputs& in, const PP& pp)
+	{
+		ConstraintSystem<F1> cs(false);
+		if (!c.synthesize(cs, in, zNext)) return false;
+		return finishTrace(u, w, cs, pp.shape1, pp.ck1);
+	}
+	// synthesize the EC circuit
+	static bool traceEC(R1CSInstance<E2>& u, R1CSWitness<E2>& w, G1& R1, G1& R2, const typename Circuit2::Inputs& in, const PP& pp)
+	{
+		ConstraintSystem<F2> cs(false);
+		if (!Circuit2::synthesize(cs, in, R1, R2)) return false;
+		return finishTrace(u, w, cs, pp.shape2, pp.ck2);
+	}
 public:
-	// the base step : synthesize both circuits for i = 0
+	// the base step : synthesize the primary circuit for i = 0
 	bool init(const PP& pp, const StepCircuit<F1>& step, const std::vector<F1>& _z0)
 	{
 		if (_z0.size() != pp.arity || step.arity() != pp.arity) return false;
 		z0 = _z0;
-		local::resizeZero(z0s, 1);
-		// primary
-		Circuit1 c1(true, &step);
+		Circuit1 c1(&step);
 		typename Circuit1::Inputs in1;
 		in1.setBase(pp.digest1, z0);
-		R1CSInstance<E1> u1;
-		R1CSWitness<E1> w1;
-		if (!trace(u1, w1, zi, c1, in1, pp.shape1, pp.ck1)) return false;
-		// secondary with u = u1
-		TrivialCircuit<F2> trivial;
-		Circuit2 c2(false, &trivial);
-		typename Circuit2::Inputs in2;
-		in2.setBase(pp.digest2, z0s);
-		in2.u = u1;
-		if (!trace(lu2, lw2, zis, c2, in2, pp.shape2, pp.ck2)) return false;
-		// the IVC proof
-		rU1.setFromR1CS(u1);
-		rW1.setFromR1CS(pp.shape1, w1);
+		if (!tracePrimary(lu1, lw1, zi, c1, in1, pp)) return false;
+		rU1.setDefault(pp.shape1);
+		rW1.setDefault(pp.shape1);
 		rU2.setDefault(pp.shape2);
 		rW2.setDefault(pp.shape2);
 		i = 0;
@@ -523,56 +652,63 @@ public:
 			i = 1;
 			return true;
 		}
-		// fold the latest secondary pair into the running secondary pair
+		// fold the latest primary pair into the running primary pair
+		G1 T1;
+		RelaxedR1CSInstance<E1> rU1new;
+		RelaxedR1CSWitness<E1> rW1new;
+		F1 r;
+		{
+			F1 rT;
+			rT.clear();
+			if (!NIFS1::prove(T1, rU1new, rW1new, pp.ck1, pp.digest1, pp.shape1, rU1, rW1, lu1, lw1, rT)) return false;
+			NIFS1::computeChallenge(r, pp.digest1, rU1, lu1, T1);
+		}
+		// the EC circuit computes the folded commitments
+		R1CSInstance<E2> lu2;
+		R1CSWitness<E2> lw2;
+		{
+			typename Circuit2::Inputs in2;
+			if (!local::convertField(in2.r, r)) return false;
+			in2.P1 = rU1.commW;
+			in2.Q1 = lu1.commW;
+			in2.P2 = rU1.commE;
+			in2.Q2 = T1;
+			G1 R1, R2;
+			if (!traceEC(lu2, lw2, R1, R2, in2, pp)) return false;
+			if (R1 != rU1new.commW || R2 != rU1new.commE) return false;
+		}
+		// fold the EC pair into the running EC pair
 		G2 T2;
 		RelaxedR1CSInstance<E2> rU2new;
 		RelaxedR1CSWitness<E2> rW2new;
-		F2 rT;
-		rT.clear();
-		if (!NIFS<E2>::prove(T2, rU2new, rW2new, pp.ck2, pp.digest2, pp.shape2, rU2, rW2, lu2, lw2, rT)) return false;
-		// the primary circuit verifies the folding
-		Circuit1 c1(true, &step);
+		{
+			F2 rT;
+			rT.clear();
+			if (!NIFS2::prove(T2, rU2new, rW2new, pp.ck2, pp.digest2, pp.shape2, rU2, rW2, lu2, lw2, rT)) return false;
+		}
+		// the primary circuit verifies both foldings and runs the step
+		Circuit1 c1(&step);
 		typename Circuit1::Inputs in1;
 		in1.params = pp.digest1;
 		in1.i = i;
 		in1.z0 = z0;
 		in1.zi = zi;
-		in1.U = rU2;
-		in1.u = lu2;
-		in1.T = T2;
-		R1CSInstance<E1> lu1;
-		R1CSWitness<E1> lw1;
+		in1.U = rU1;
+		in1.u = lu1;
+		in1.T = T1;
+		in1.Uec = rU2;
+		in1.uec = lu2;
+		in1.Tec = T2;
+		R1CSInstance<E1> lu1new;
+		R1CSWitness<E1> lw1new;
 		std::vector<F1> ziNew;
-		if (!trace(lu1, lw1, ziNew, c1, in1, pp.shape1, pp.ck1)) return false;
-		// fold the new primary pair into the running primary pair
-		G1 T1;
-		RelaxedR1CSInstance<E1> rU1new;
-		RelaxedR1CSWitness<E1> rW1new;
-		F1 rT1;
-		rT1.clear();
-		if (!NIFS<E1>::prove(T1, rU1new, rW1new, pp.ck1, pp.digest1, pp.shape1, rU1, rW1, lu1, lw1, rT1)) return false;
-		// the secondary circuit verifies the folding
-		TrivialCircuit<F2> trivial;
-		Circuit2 c2(false, &trivial);
-		typename Circuit2::Inputs in2;
-		in2.params = pp.digest2;
-		in2.i = i;
-		in2.z0 = z0s;
-		in2.zi = zis;
-		in2.U = rU1;
-		in2.u = lu1;
-		in2.T = T1;
-		R1CSInstance<E2> lu2new;
-		R1CSWitness<E2> lw2new;
-		std::vector<F2> zisNew;
-		if (!trace(lu2new, lw2new, zisNew, c2, in2, pp.shape2, pp.ck2)) return false;
+		if (!tracePrimary(lu1new, lw1new, ziNew, c1, in1, pp)) return false;
 		// update
 		zi = ziNew;
-		zis = zisNew;
-		lu2 = lu2new;
-		lw2 = lw2new;
 		rU1 = rU1new;
 		rW1 = rW1new;
+		lu1 = lu1new;
+		lw1 = lw1new;
 		rU2 = rU2new;
 		rW2 = rW2new;
 		i++;
@@ -585,19 +721,15 @@ public:
 	{
 		if (numSteps == 0 || i != numSteps) return false;
 		if (_z0 != z0 || z0.size() != pp.arity || zi.size() != pp.arity) return false;
-		if (lu2.X.size() != NUM_IO || rU1.X.size() != NUM_IO || rU2.X.size() != NUM_IO) return false;
-		// the hashes
-		F1 h1;
-		ivcHash<E2>(h1, pp.digest1, numSteps, z0, zi, rU2);
-		F2 h2;
-		ivcHash<E1>(h2, pp.digest2, numSteps, z0s, zis, rU1);
-		F2 h1as2;
-		if (!local::convertField(h1as2, h1)) return false;
-		if (lu2.X[0] != h1as2 || lu2.X[1] != h2) return false;
+		if (lu1.X.size() != NUM_IO || rU1.X.size() != NUM_IO || rU2.X.size() != Circuit2::NUM_IO) return false;
+		// the hash
+		F1 h;
+		ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zi, rU1, rU2);
+		if (lu1.X[0] != h) return false;
 		// the satisfiability
 		if (!R1CS<E1>::isSatRelaxed(pp.shape1, pp.ck1, rU1, rW1)) return false;
+		if (!R1CS<E1>::isSat(pp.shape1, pp.ck1, lu1, lw1)) return false;
 		if (!R1CS<E2>::isSatRelaxed(pp.shape2, pp.ck2, rU2, rW2)) return false;
-		if (!R1CS<E2>::isSat(pp.shape2, pp.ck2, lu2, lw2)) return false;
 		zOut = zi;
 		return true;
 	}

@@ -6,12 +6,12 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The construction follows the CompressedSNARK of microsoft/Nova (src/nova/mod.rs) :
-	1. fold the latest secondary pair into the running secondary pair (NIFS),
-	2. fold a random satisfying relaxed pair into each running pair (NIFSRelaxed) : the folded witnesses are uniformly random (zero knowledge),
+	The construction follows the CompressedSNARK of microsoft/Nova (src/nova/mod.rs) adapted to the CycleFold IVC proof :
+	1. fold the latest primary pair into the running primary pair (NIFS over E1::Scalar),
+	2. fold a random satisfying relaxed pair into each running pair (the primary and the EC one, NIFSRelaxed) : the folded witnesses are uniformly random (zero knowledge),
 	3. take out the blinding factors of the folded witnesses and derandomize the instances,
 	4. prove the two derandomized relaxed pairs by RelaxedR1CSSNARK.
-	The verifier recomputes the IVC hashes, replays the foldings, derandomizes and verifies the two SNARKs. The proof size is O(log |F|).
+	The verifier recomputes the IVC hash, replays the foldings, derandomizes and verifies the two SNARKs. The proof size is O(log |F|).
 */
 #include <mnova/nova.hpp>
 #include <mnova/spartan/snark.hpp>
@@ -31,6 +31,9 @@ struct CompressedSNARKT {
 	typedef typename E2::Point G2;
 	typedef PublicParamsT<E1, E2> PP;
 	typedef RecursiveSNARKT<E1, E2> RS;
+	typedef typename RS::NIFS1 NIFS1;
+	typedef NIFSRelaxed<E1, ROScalar<E1> > NIFSRelaxed1;
+	typedef NIFSRelaxed<E2> NIFSRelaxed2;
 
 	struct ProverKey {
 		typename S1::ProverKey pk1;
@@ -42,14 +45,14 @@ struct CompressedSNARKT {
 	};
 
 	// the proof
-	RelaxedR1CSInstance<E2> rU2; // the running secondary instance of the IVC proof
-	R1CSInstance<E2> lu2; // the latest secondary instance
-	G2 T2; // the proof of folding lu2 into rU2
-	RelaxedR1CSInstance<E2> lur2; // the random relaxed instance
-	G2 Tn2; // the proof of folding lur2
-	RelaxedR1CSInstance<E1> rU1;
-	RelaxedR1CSInstance<E1> lur1;
-	G1 Tn1;
+	RelaxedR1CSInstance<E1> rU1; // the running primary instance of the IVC proof
+	R1CSInstance<E1> lu1; // the latest primary instance
+	G1 T1; // the proof of folding lu1 into rU1
+	RelaxedR1CSInstance<E1> lur1; // the random relaxed instance
+	G1 Tn1; // the proof of folding lur1
+	RelaxedR1CSInstance<E2> rU2; // the running EC instance
+	RelaxedR1CSInstance<E2> lur2;
+	G2 Tn2;
 	F1 blindW1, blindE1; // the blinding factors taken out of the folded primary witness
 	F2 blindW2, blindE2;
 	typename S1::Proof snark1;
@@ -68,27 +71,17 @@ struct CompressedSNARKT {
 	bool prove(const PP& pp, const ProverKey& pk, const RS& rs)
 	{
 		if (rs.i == 0) return false;
-		// 1. fold the latest secondary pair
-		rU2 = rs.rU2;
-		lu2 = rs.lu2;
-		RelaxedR1CSInstance<E2> Uf2;
-		RelaxedR1CSWitness<E2> Wf2;
+		// 1. fold the latest primary pair
+		rU1 = rs.rU1;
+		lu1 = rs.lu1;
+		RelaxedR1CSInstance<E1> Uf1;
+		RelaxedR1CSWitness<E1> Wf1;
 		{
-			F2 rT;
+			F1 rT;
 			rT.setByCSPRNG();
-			if (!NIFS<E2>::prove(T2, Uf2, Wf2, pp.ck2, pp.digest2, pp.shape2, rs.rU2, rs.rW2, rs.lu2, rs.lw2, rT)) return false;
+			if (!NIFS1::prove(T1, Uf1, Wf1, pp.ck1, pp.digest1, pp.shape1, rs.rU1, rs.rW1, rs.lu1, rs.lw1, rT)) return false;
 		}
 		// 2. fold random relaxed pairs
-		RelaxedR1CSInstance<E2> Un2;
-		RelaxedR1CSWitness<E2> Wn2;
-		{
-			RelaxedR1CSWitness<E2> lwr2;
-			if (!R1CS<E2>::sampleRandomInstanceWitness(lur2, lwr2, pp.shape2, pp.ck2)) return false;
-			F2 rT;
-			rT.setByCSPRNG();
-			if (!NIFSRelaxed<E2>::prove(Tn2, Un2, Wn2, pp.ck2, pp.digest2, pp.shape2, Uf2, Wf2, lur2, lwr2, rT)) return false;
-		}
-		rU1 = rs.rU1;
 		RelaxedR1CSInstance<E1> Un1;
 		RelaxedR1CSWitness<E1> Wn1;
 		{
@@ -96,7 +89,17 @@ struct CompressedSNARKT {
 			if (!R1CS<E1>::sampleRandomInstanceWitness(lur1, lwr1, pp.shape1, pp.ck1)) return false;
 			F1 rT;
 			rT.setByCSPRNG();
-			if (!NIFSRelaxed<E1>::prove(Tn1, Un1, Wn1, pp.ck1, pp.digest1, pp.shape1, rs.rU1, rs.rW1, lur1, lwr1, rT)) return false;
+			if (!NIFSRelaxed1::prove(Tn1, Un1, Wn1, pp.ck1, pp.digest1, pp.shape1, Uf1, Wf1, lur1, lwr1, rT)) return false;
+		}
+		rU2 = rs.rU2;
+		RelaxedR1CSInstance<E2> Un2;
+		RelaxedR1CSWitness<E2> Wn2;
+		{
+			RelaxedR1CSWitness<E2> lwr2;
+			if (!R1CS<E2>::sampleRandomInstanceWitness(lur2, lwr2, pp.shape2, pp.ck2)) return false;
+			F2 rT;
+			rT.setByCSPRNG();
+			if (!NIFSRelaxed2::prove(Tn2, Un2, Wn2, pp.ck2, pp.digest2, pp.shape2, rs.rU2, rs.rW2, lur2, lwr2, rT)) return false;
 		}
 		// 3. derandomize
 		Wn1.derandomize(blindW1, blindE1);
@@ -115,24 +118,18 @@ struct CompressedSNARKT {
 	bool verify(std::vector<F1>& zOut, const VerifierKey& vk, const PP& pp, uint64_t numSteps, const std::vector<F1>& z0) const
 	{
 		if (numSteps == 0 || z0.size() != pp.arity || zn.size() != pp.arity) return false;
-		if (lu2.X.size() != NUM_IO || rU1.X.size() != NUM_IO || rU2.X.size() != NUM_IO || lur1.X.size() != NUM_IO || lur2.X.size() != NUM_IO) return false;
-		// the IVC hashes
-		std::vector<F2> z0s, zis;
-		local::resizeZero(z0s, 1);
-		local::resizeZero(zis, 1);
-		F1 h1;
-		ivcHash<E2>(h1, pp.digest1, numSteps, z0, zn, rU2);
-		F2 h2;
-		ivcHash<E1>(h2, pp.digest2, numSteps, z0s, zis, rU1);
-		F2 h1as2;
-		if (!local::convertField(h1as2, h1)) return false;
-		if (lu2.X[0] != h1as2 || lu2.X[1] != h2) return false;
+		if (lu1.X.size() != NUM_IO || rU1.X.size() != NUM_IO || lur1.X.size() != NUM_IO) return false;
+		if (rU2.X.size() != PP::Circuit2::NUM_IO || lur2.X.size() != PP::Circuit2::NUM_IO) return false;
+		// the IVC hash
+		F1 h;
+		ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zn, rU1, rU2);
+		if (lu1.X[0] != h) return false;
 		// replay the foldings
-		RelaxedR1CSInstance<E2> Uf2, Un2;
-		NIFS<E2>::verify(Uf2, pp.digest2, rU2, lu2, T2);
-		NIFSRelaxed<E2>::verify(Un2, pp.digest2, Uf2, lur2, Tn2);
-		RelaxedR1CSInstance<E1> Un1;
-		NIFSRelaxed<E1>::verify(Un1, pp.digest1, rU1, lur1, Tn1);
+		RelaxedR1CSInstance<E1> Uf1, Un1;
+		NIFS1::verify(Uf1, pp.digest1, rU1, lu1, T1);
+		NIFSRelaxed1::verify(Un1, pp.digest1, Uf1, lur1, Tn1);
+		RelaxedR1CSInstance<E2> Un2;
+		NIFSRelaxed2::verify(Un2, pp.digest2, rU2, lur2, Tn2);
 		// derandomize
 		Un1.derandomize(pp.ck1.h, blindW1, blindE1);
 		Un2.derandomize(pp.ck2.h, blindW2, blindE2);
@@ -144,25 +141,25 @@ struct CompressedSNARKT {
 	}
 	bool operator==(const CompressedSNARKT& rhs) const
 	{
-		return rU2 == rhs.rU2 && lu2 == rhs.lu2 && T2 == rhs.T2 && lur2 == rhs.lur2 && Tn2 == rhs.Tn2 && rU1 == rhs.rU1 && lur1 == rhs.lur1 && Tn1 == rhs.Tn1
+		return rU1 == rhs.rU1 && lu1 == rhs.lu1 && T1 == rhs.T1 && lur1 == rhs.lur1 && Tn1 == rhs.Tn1 && rU2 == rhs.rU2 && lur2 == rhs.lur2 && Tn2 == rhs.Tn2
 			&& blindW1 == rhs.blindW1 && blindE1 == rhs.blindE1 && blindW2 == rhs.blindW2 && blindE2 == rhs.blindE2
 			&& snark1 == rhs.snark1 && snark2 == rhs.snark2 && zn == rhs.zn;
 	}
 	static const uint32_t MAGIC = 0x7363766e; // "nvcs"
-	static const uint32_t VERSION = 1;
+	static const uint32_t VERSION = 2;
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);
 		w.writeU32(MAGIC);
 		w.writeU32(VERSION);
-		rU2.save(w);
-		lu2.save(w);
-		w.writeElem(T2);
-		lur2.save(w);
-		w.writeElem(Tn2);
 		rU1.save(w);
+		lu1.save(w);
+		w.writeElem(T1);
 		lur1.save(w);
 		w.writeElem(Tn1);
+		rU2.save(w);
+		lur2.save(w);
+		w.writeElem(Tn2);
 		w.writeElem(blindW1);
 		w.writeElem(blindE1);
 		w.writeElem(blindW2);
@@ -179,14 +176,14 @@ struct CompressedSNARKT {
 		local::Reader r(buf, bufSize);
 		if (r.readU32() != MAGIC) return 0;
 		if (r.readU32() != VERSION) return 0;
-		t.rU2.load(r);
-		t.lu2.load(r);
-		r.readElem(t.T2);
-		t.lur2.load(r);
-		r.readElem(t.Tn2);
 		t.rU1.load(r);
+		t.lu1.load(r);
+		r.readElem(t.T1);
 		t.lur1.load(r);
 		r.readElem(t.Tn1);
+		t.rU2.load(r);
+		t.lur2.load(r);
+		r.readElem(t.Tn2);
 		r.readElem(t.blindW1);
 		r.readElem(t.blindE1);
 		r.readElem(t.blindW2);

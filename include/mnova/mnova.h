@@ -81,7 +81,7 @@ MCL_DLL_API int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp);
 MCL_DLL_API int mnovaPublicParamsIsPreprocessing(const mnovaPublicParams *pp);
 MCL_DLL_API void mnovaPublicParamsDestroy(mnovaPublicParams *pp);
 MCL_DLL_API uint32_t mnovaPublicParamsGetArity(const mnovaPublicParams *pp);
-// the number of constraints of the primary (BN254 side, primary = 1) or secondary (Grumpkin side, primary = 0) augmented circuit
+// the number of constraints of the primary (BN254 side, primary = 1) or the EC (Grumpkin side, primary = 0) circuit
 MCL_DLL_API uint32_t mnovaPublicParamsGetNumCons(const mnovaPublicParams *pp, int primary);
 MCL_DLL_API uint32_t mnovaPublicParamsGetNumVars(const mnovaPublicParams *pp, int primary);
 // the digest (250 bits) as an element of Fr

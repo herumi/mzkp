@@ -107,7 +107,17 @@ CYBOZU_TEST_AUTO(cubic)
 	}
 	{
 		RecursiveSNARK bad = snark;
-		bad.lu2.X[0] += 1;
+		bad.lu1.X[0] += 1;
+		CYBOZU_TEST_ASSERT(!bad.verify(zOut, pp, numSteps, z0));
+	}
+	{
+		RecursiveSNARK bad = snark;
+		bad.lw1.W[0] += 1;
+		CYBOZU_TEST_ASSERT(!bad.verify(zOut, pp, numSteps, z0));
+	}
+	{
+		RecursiveSNARK bad = snark;
+		bad.rU2.X[0] += 1;
 		CYBOZU_TEST_ASSERT(!bad.verify(zOut, pp, numSteps, z0));
 	}
 	// another public parameter
