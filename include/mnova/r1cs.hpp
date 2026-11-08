@@ -8,6 +8,7 @@
 */
 #include <mcl/bn.hpp>
 #include <cybozu/sha2.hpp>
+#include <mnova/parallel.hpp>
 #include <vector>
 #include <algorithm>
 #include <string.h>
@@ -261,6 +262,26 @@ inline size_t nextPow2(size_t n)
 	return m;
 }
 
+/*
+	out = sum_{i<n} pts[i] sc[i] by the chunks of parallelFor (each chunk is one MSM of mcl ; the partial sums are added)
+*/
+template<class G, class F>
+inline void msm(G& out, const G *pts, const F *sc, size_t n)
+{
+	static const size_t MIN_CHUNK = 2048;
+	const size_t nt = numChunks(n, MIN_CHUNK);
+	if (nt <= 1) {
+		G::mulVecConstRef(out, pts, sc, n);
+		return;
+	}
+	std::vector<G> part(nt);
+	parallelFor(n, MIN_CHUNK, [&](size_t begin, size_t end, size_t tid) {
+		G::mulVecConstRef(part[tid], pts + begin, sc + begin, end - begin);
+	});
+	out = part[0];
+	for (size_t i = 1; i < nt; i++) out += part[i];
+}
+
 template<class T>
 inline void updateVec(cybozu::Sha256& h, const std::vector<T>& v)
 {
@@ -322,16 +343,18 @@ struct SparseMatrix {
 	// y[numRows] = M z, z[numCols]
 	void mulVec(F *y, const F *z) const
 	{
-		for (uint32_t r = 0; r < numRows; r++) {
-			F s;
-			s.clear();
-			for (uint32_t k = rowPtr[r]; k < rowPtr[r + 1]; k++) {
-				F t;
-				F::mul(t, val[k], z[colIdx[k]]);
-				s += t;
+		parallelFor(numRows, 1024, [&](size_t begin, size_t end, size_t) {
+			for (size_t r = begin; r < end; r++) {
+				F s;
+				s.clear();
+				for (uint32_t k = rowPtr[r]; k < rowPtr[r + 1]; k++) {
+					F t;
+					F::mul(t, val[k], z[colIdx[k]]);
+					s += t;
+				}
+				y[r] = s;
 			}
-			y[r] = s;
-		}
+		});
 	}
 	void update(cybozu::Sha256& h) const
 	{
@@ -422,9 +445,10 @@ struct CommitmentKey {
 	{
 		kzgG2.clear();
 		gen.resize(n);
-		for (size_t i = 0; i < n; i++) {
-			derive(gen[i], label, i);
-		}
+		G *p = gen.data();
+		parallelFor(n, 256, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) derive(p[i], label, i);
+		});
 		derive(h, label, n);
 	}
 	/*
@@ -457,7 +481,7 @@ struct CommitmentKey {
 	bool commit(G& out, const Scalar *v, size_t n, const Scalar& r) const
 	{
 		if (n > gen.size()) return false;
-		G::mulVecConstRef(out, gen.data(), v, n);
+		local::msm(out, gen.data(), v, n);
 		if (!r.isZero()) {
 			G t;
 			G::mul(t, h, r);

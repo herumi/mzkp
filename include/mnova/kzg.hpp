@@ -54,11 +54,17 @@ struct KZGSRS {
 		}
 		tauG1.resize(n);
 		const mcl::G1& G = BnEngine::getBasePoint();
-		tauG1[0] = G;
-		for (size_t i = 1; i < n; i++) {
-			mcl::G1::mul(tauG1[i], tauG1[i - 1], tau);
-		}
-		mcl::G1::normalizeVec(tauG1.data(), tauG1.data(), n);
+		// each chunk starts from tau^begin G and multiplies by tau
+		mcl::G1 *p = tauG1.data();
+		parallelFor(n, 1024, [&](size_t begin, size_t end, size_t) {
+			mcl::Fr t;
+			mcl::Fr::pow(t, tau, begin);
+			mcl::G1::mul(p[begin], G, t);
+			for (size_t i = begin + 1; i < end; i++) {
+				mcl::G1::mul(p[i], p[i - 1], tau);
+			}
+			mcl::G1::normalizeVec(p + begin, p + begin, end - begin);
+		});
 		mcl::hashAndMapToG2(g2, "mnova.kzg.H", 11);
 		mcl::G2::mul(tauG2, g2, tau);
 		tauG2.normalize();

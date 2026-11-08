@@ -37,12 +37,37 @@ struct Var {
 /*
 	a linear combination of variables with its value
 	Linear operations are free in R1CS, so a Lin is the unit of the gadgets.
+	The terms are sorted by Var::v (ONE, inputs, aux) so that two Lins are merged in O(n + m).
 */
 template<class F>
 struct Lin {
 	typedef std::pair<Var, F> Term;
 	std::vector<Term> terms;
 	F value;
+	/*
+		trackTerms = false : only the values are computed (the terms are left empty).
+		ConstraintSystem sets it to recordShape for its lifetime : the terms are needed only to record the shape at setup,
+		and the prover (recordShape = false) skips the merging of the linear combinations.
+	*/
+	static bool& trackTerms()
+	{
+		static thread_local bool b = true;
+		return b;
+	}
+	// the position of v in terms (or where it should be inserted)
+	size_t lowerBound(const Var& v) const
+	{
+		size_t lo = 0, hi = terms.size();
+		while (lo < hi) {
+			size_t mid = (lo + hi) / 2;
+			if (terms[mid].first.v < v.v) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		return lo;
+	}
 
 	Lin() { value.clear(); }
 	explicit Lin(const F& c) { setConst(c); }
@@ -59,7 +84,7 @@ struct Lin {
 	void setConst(const F& c)
 	{
 		terms.clear();
-		if (!c.isZero()) terms.push_back(Term(Var::one(), c));
+		if (trackTerms() && !c.isZero()) terms.push_back(Term(Var::one(), c));
 		value = c;
 	}
 	// add c * v (the value of v is val) : the term is merged if v already exists
@@ -69,14 +94,14 @@ struct Lin {
 		F cv;
 		F::mul(cv, c, val);
 		value += cv;
-		for (size_t i = 0; i < terms.size(); i++) {
-			if (terms[i].first == v) {
-				terms[i].second += c;
-				if (terms[i].second.isZero()) terms.erase(terms.begin() + i);
-				return;
-			}
+		if (!trackTerms()) return;
+		const size_t i = lowerBound(v);
+		if (i < terms.size() && terms[i].first == v) {
+			terms[i].second += c;
+			if (terms[i].second.isZero()) terms.erase(terms.begin() + i);
+			return;
 		}
-		terms.push_back(Term(v, c));
+		terms.insert(terms.begin() + i, Term(v, c));
 	}
 	Lin& operator+=(const F& c)
 	{
@@ -99,24 +124,36 @@ struct Lin {
 		value *= c;
 		return *this;
 	}
-	// this += c * x
+	// this += c * x (merge of the two sorted term lists)
 	void addMul(const Lin& x, const F& c)
 	{
 		if (c.isZero()) return;
 		F cv;
-		for (size_t i = 0; i < x.terms.size(); i++) {
-			const Var& v = x.terms[i].first;
-			F::mul(cv, x.terms[i].second, c);
-			bool found = false;
-			for (size_t j = 0; j < terms.size(); j++) {
-				if (terms[j].first == v) {
-					terms[j].second += cv;
-					if (terms[j].second.isZero()) terms.erase(terms.begin() + j);
-					found = true;
-					break;
+		if (trackTerms() && !x.terms.empty()) {
+			if (terms.empty()) {
+				terms = x.terms;
+				for (size_t i = 0; i < terms.size(); i++) terms[i].second *= c;
+			} else {
+				std::vector<Term> out;
+				out.reserve(terms.size() + x.terms.size());
+				size_t i = 0, j = 0;
+				while (i < terms.size() || j < x.terms.size()) {
+					if (j == x.terms.size() || (i < terms.size() && terms[i].first.v < x.terms[j].first.v)) {
+						out.push_back(terms[i++]);
+					} else if (i == terms.size() || x.terms[j].first.v < terms[i].first.v) {
+						F::mul(cv, x.terms[j].second, c);
+						out.push_back(Term(x.terms[j].first, cv));
+						j++;
+					} else {
+						F::mul(cv, x.terms[j].second, c);
+						cv += terms[i].second;
+						if (!cv.isZero()) out.push_back(Term(terms[i].first, cv));
+						i++;
+						j++;
+					}
 				}
+				terms.swap(out);
 			}
-			if (!found) terms.push_back(Term(v, cv));
 		}
 		F::mul(cv, x.value, c);
 		value += cv;
@@ -152,6 +189,7 @@ class ConstraintSystem {
 	std::vector<uint32_t> row_[3], col_[3];
 	std::vector<F> val_[3];
 	uint32_t numCons_;
+	bool savedTrackTerms_;
 	void addRow(int m, const Lin<F>& x)
 	{
 		for (size_t i = 0; i < x.terms.size(); i++) {
@@ -176,7 +214,15 @@ public:
 	explicit ConstraintSystem(bool _recordShape = true)
 		: numCons_(0), recordShape(_recordShape), checkSat(true), ok(true)
 	{
+		savedTrackTerms_ = Lin<F>::trackTerms();
+		Lin<F>::trackTerms() = _recordShape;
 	}
+	~ConstraintSystem()
+	{
+		Lin<F>::trackTerms() = savedTrackTerms_;
+	}
+	ConstraintSystem(const ConstraintSystem&) = delete;
+	ConstraintSystem& operator=(const ConstraintSystem&) = delete;
 	void clear()
 	{
 		inputs_.clear();

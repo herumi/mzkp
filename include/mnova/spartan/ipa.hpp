@@ -42,12 +42,7 @@ struct IPA {
 	};
 	static void innerProduct(F& out, const F *a, const F *b, size_t n)
 	{
-		out.clear();
-		F t;
-		for (size_t i = 0; i < n; i++) {
-			F::mul(t, a[i], b[i]);
-			out += t;
-		}
+		out = local::innerProduct(a, b, n);
 	}
 	/*
 		prove : comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
@@ -83,6 +78,7 @@ struct IPA {
 			innerProduct(cR, a.data() + half, b.data(), half); // <aR, bL>
 			// L = <aL, G_R> + cL Q, R = <aR, G_L> + cR Q over the original generators
 			G L, R;
+			// the generators with idx >= half (for L) are the k with bit j of k set (the folding halves the index each round)
 			pts.clear();
 			sc.clear();
 			for (size_t k = 0; k < n; k++) {
@@ -91,7 +87,7 @@ struct IPA {
 					sc.push_back(a[idx[k] - half] * weight[k]);
 				}
 			}
-			G::mulVecConstRef(L, pts.data(), sc.data(), pts.size());
+			local::msm(L, pts.data(), sc.data(), pts.size());
 			pts.clear();
 			sc.clear();
 			for (size_t k = 0; k < n; k++) {
@@ -100,7 +96,7 @@ struct IPA {
 					sc.push_back(a[half + idx[k]] * weight[k]);
 				}
 			}
-			G::mulVecConstRef(R, pts.data(), sc.data(), pts.size());
+			local::msm(R, pts.data(), sc.data(), pts.size());
 			G t;
 			G::mul(t, Q, cL);
 			L += t;
@@ -114,24 +110,36 @@ struct IPA {
 			proof.L[j] = L;
 			proof.R[j] = R;
 			// fold : a = r aL + rInv aR, b = rInv bL + r bR, G = rInv G_L + r G_R
-			for (size_t i = 0; i < half; i++) {
-				F x, y;
-				F::mul(x, a[i], r);
-				F::mul(y, a[half + i], rInv);
-				a[i] = x + y;
-				F::mul(x, b[i], rInv);
-				F::mul(y, b[half + i], r);
-				b[i] = x + y;
+			{
+				F *pa = a.data();
+				F *pb = b.data();
+				parallelFor(half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+					for (size_t i = begin; i < end; i++) {
+						F x, y;
+						F::mul(x, pa[i], r);
+						F::mul(y, pa[half + i], rInv);
+						pa[i] = x + y;
+						F::mul(x, pb[i], rInv);
+						F::mul(y, pb[half + i], r);
+						pb[i] = x + y;
+					}
+				});
 			}
 			a.resize(half);
 			b.resize(half);
-			for (size_t k = 0; k < n; k++) {
-				if (idx[k] < half) {
-					weight[k] *= rInv;
-				} else {
-					weight[k] *= r;
-					idx[k] -= uint32_t(half);
-				}
+			{
+				F *pw = weight.data();
+				uint32_t *pi = idx.data();
+				parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+					for (size_t k = begin; k < end; k++) {
+						if (pi[k] < half) {
+							pw[k] *= rInv;
+						} else {
+							pw[k] *= r;
+							pi[k] -= uint32_t(half);
+						}
+					}
+				});
 			}
 			m = half;
 		}
@@ -177,7 +185,7 @@ struct IPA {
 		}
 		// gHat = <G, s>, bHat = <b, s>
 		G gHat;
-		G::mulVecConstRef(gHat, ck.gen.data(), s.data(), n);
+		local::msm(gHat, ck.gen.data(), s.data(), n);
 		std::vector<F> b;
 		EqPoly<F>::evals(b, point);
 		F bHat;

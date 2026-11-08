@@ -19,6 +19,24 @@ namespace mnova {
 	evalPoints gives, for each claim k of the instance, p_k(0), the cubic coefficient of p_k and p_k(-1) of the round polynomial
 	(the cubic coefficient is 0 for claims of degree <= 2).
 */
+namespace local {
+
+// three accumulators for the parallel reductions of the sum-check rounds
+template<class F>
+struct Sum3 {
+	F v[3];
+	Sum3() { v[0].clear(); v[1].clear(); v[2].clear(); }
+	Sum3& operator+=(const Sum3& rhs)
+	{
+		v[0] += rhs.v[0];
+		v[1] += rhs.v[1];
+		v[2] += rhs.v[2];
+		return *this;
+	}
+};
+
+} // mnova::local
+
 template<class F>
 struct SumcheckInstance {
 	virtual ~SumcheckInstance() {}
@@ -112,36 +130,37 @@ public:
 		for (size_t j = 0; j < n; j++) {
 			const size_t half = A.size() / 2;
 			// s(0), s(-1) and the leading coefficient ; s(1) = cur - s(0)
-			F e0, em1, a3;
-			e0.clear();
-			em1.clear();
-			a3.clear();
-			F t, dA, dB, dC, dE, am, bm, cm, em;
-			for (size_t i = 0; i < half; i++) {
-				// at X = 0
-				F::mul(t, A.Z[i], B.Z[i]);
-				t -= C.Z[i];
-				t *= Eq.Z[i];
-				e0 += t;
-				// differences
-				F::sub(dA, A.Z[half + i], A.Z[i]);
-				F::sub(dB, B.Z[half + i], B.Z[i]);
-				F::sub(dC, C.Z[half + i], C.Z[i]);
-				F::sub(dE, Eq.Z[half + i], Eq.Z[i]);
-				// at X = -1 : v(-1) = v(0) - d
-				F::sub(am, A.Z[i], dA);
-				F::sub(bm, B.Z[i], dB);
-				F::sub(cm, C.Z[i], dC);
-				F::sub(em, Eq.Z[i], dE);
-				F::mul(t, am, bm);
-				t -= cm;
-				t *= em;
-				em1 += t;
-				// leading coefficient : dE dA dB
-				F::mul(t, dE, dA);
-				t *= dB;
-				a3 += t;
-			}
+			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+				F t, dA, dB, dC, dE, am, bm, cm, em;
+				for (size_t i = begin; i < end; i++) {
+					// at X = 0
+					F::mul(t, A.Z[i], B.Z[i]);
+					t -= C.Z[i];
+					t *= Eq.Z[i];
+					s.v[0] += t;
+					// differences
+					F::sub(dA, A.Z[half + i], A.Z[i]);
+					F::sub(dB, B.Z[half + i], B.Z[i]);
+					F::sub(dC, C.Z[half + i], C.Z[i]);
+					F::sub(dE, Eq.Z[half + i], Eq.Z[i]);
+					// at X = -1 : v(-1) = v(0) - d
+					F::sub(am, A.Z[i], dA);
+					F::sub(bm, B.Z[i], dB);
+					F::sub(cm, C.Z[i], dC);
+					F::sub(em, Eq.Z[i], dE);
+					F::mul(t, am, bm);
+					t -= cm;
+					t *= em;
+					s.v[1] += t;
+					// leading coefficient : dE dA dB
+					F::mul(t, dE, dA);
+					t *= dB;
+					s.v[2] += t;
+				}
+			});
+			const F& e0 = acc.v[0];
+			const F& em1 = acc.v[1];
+			const F& a3 = acc.v[2];
 			F e1;
 			F::sub(e1, cur, e0);
 			UniPoly<F> p = UniPoly<F>::fromEvalsDeg3(e0, e1, a3, em1);
@@ -168,17 +187,19 @@ public:
 		r.resize(n);
 		for (size_t j = 0; j < n; j++) {
 			const size_t half = A.size() / 2;
-			F e0, a2, t, dA, dB;
-			e0.clear();
-			a2.clear();
-			for (size_t i = 0; i < half; i++) {
-				F::mul(t, A.Z[i], B.Z[i]);
-				e0 += t;
-				F::sub(dA, A.Z[half + i], A.Z[i]);
-				F::sub(dB, B.Z[half + i], B.Z[i]);
-				F::mul(t, dA, dB);
-				a2 += t;
-			}
+			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+				F t, dA, dB;
+				for (size_t i = begin; i < end; i++) {
+					F::mul(t, A.Z[i], B.Z[i]);
+					s.v[0] += t;
+					F::sub(dA, A.Z[half + i], A.Z[i]);
+					F::sub(dB, B.Z[half + i], B.Z[i]);
+					F::mul(t, dA, dB);
+					s.v[1] += t;
+				}
+			});
+			const F& e0 = acc.v[0];
+			const F& a2 = acc.v[1];
 			F e1;
 			F::sub(e1, cur, e0);
 			UniPoly<F> p = UniPoly<F>::fromEvalsDeg2(e0, e1, a2);
@@ -272,17 +293,20 @@ public:
 					// s(1) gets the same constant : handled by e1 = cur - e0, and a2 += 0
 				} else {
 					const size_t half = P[i].size() / 2;
-					F s0, sa;
-					s0.clear();
-					sa.clear();
-					for (size_t k = 0; k < half; k++) {
-						F::mul(t, P[i].Z[k], Eq[i].Z[k]);
-						s0 += t;
-						F::sub(dA, P[i].Z[half + k], P[i].Z[k]);
-						F::sub(dB, Eq[i].Z[half + k], Eq[i].Z[k]);
-						F::mul(t, dA, dB);
-						sa += t;
-					}
+					const F *pz = P[i].Z.data();
+					const F *ez = Eq[i].Z.data();
+					local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+						F t2, dA2, dB2;
+						for (size_t k = begin; k < end; k++) {
+							F::mul(t2, pz[k], ez[k]);
+							s.v[0] += t2;
+							F::sub(dA2, pz[half + k], pz[k]);
+							F::sub(dB2, ez[half + k], ez[k]);
+							F::mul(t2, dA2, dB2);
+							s.v[1] += t2;
+						}
+					});
+					F s0 = acc.v[0], sa = acc.v[1];
 					s0 *= coeffs[i];
 					sa *= coeffs[i];
 					e0 += s0;

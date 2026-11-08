@@ -9,6 +9,8 @@
 	The variables are ordered from the most significant bit : r[0] binds the top half of the evaluation table (as in microsoft/Nova).
 */
 #include <mnova/r1cs.hpp>
+#include <mnova/parallel.hpp>
+#include <algorithm>
 #include <vector>
 
 namespace mnova {
@@ -23,6 +25,29 @@ inline size_t log2ceil(size_t n)
 /*
 	eq~(r, x) = prod_i (r_i x_i + (1 - r_i)(1 - x_i))
 */
+namespace local {
+
+static const size_t PAR_MIN_CHUNK = 4096; // the minimum size of a chunk of the linear passes
+
+// sum_{i<n} a[i] b[i] (parallel)
+template<class F>
+inline F innerProduct(const F *a, const F *b, size_t n)
+{
+	F zero;
+	zero.clear();
+	return parallelSum<F>(zero, n, PAR_MIN_CHUNK, [&](size_t begin, size_t end, F& s) {
+		F t;
+		for (size_t i = begin; i < end; i++) {
+			F::mul(t, a[i], b[i]);
+			s += t;
+		}
+	});
+}
+template<class F>
+inline F innerProduct(const std::vector<F>& a, const F *b, size_t n) { return innerProduct(a.data(), b, n); }
+
+} // mnova::local
+
 template<class F>
 struct EqPoly {
 	// evals[i] = eq~(r, bits(i)) for i < 2^n, bits MSB first
@@ -31,14 +56,32 @@ struct EqPoly {
 		out.resize(size_t(1) << n);
 		out[0] = 1;
 		size_t len = 1;
+		std::vector<F> tmp;
 		for (size_t j = 0; j < n; j++) {
 			// double : out[2i] = out[i] (1 - r_j), out[2i+1] = out[i] r_j
-			for (size_t i = len; i > 0; ) {
-				i--;
-				F t;
-				F::mul(t, out[i], r[j]);
-				out[2 * i + 1] = t;
-				F::sub(out[2 * i], out[i], t);
+			if (local::numChunks(len, local::PAR_MIN_CHUNK) > 1) {
+				// out of place for the parallel chunks
+				tmp.resize(2 * len);
+				const F *src = out.data();
+				F *dst = tmp.data();
+				const F& rj = r[j];
+				parallelFor(len, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+					for (size_t i = begin; i < end; i++) {
+						F t;
+						F::mul(t, src[i], rj);
+						dst[2 * i + 1] = t;
+						F::sub(dst[2 * i], src[i], t);
+					}
+				});
+				std::copy(tmp.begin(), tmp.begin() + 2 * len, out.begin());
+			} else {
+				for (size_t i = len; i > 0; ) {
+					i--;
+					F t;
+					F::mul(t, out[i], r[j]);
+					out[2 * i + 1] = t;
+					F::sub(out[2 * i], out[i], t);
+				}
 			}
 			len *= 2;
 		}
@@ -81,12 +124,15 @@ struct MultilinearPoly {
 	void bindTop(const F& r)
 	{
 		const size_t n = Z.size() / 2;
-		for (size_t i = 0; i < n; i++) {
-			F t;
-			F::sub(t, Z[n + i], Z[i]);
-			t *= r;
-			Z[i] += t;
-		}
+		F *z = Z.data();
+		parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				F t;
+				F::sub(t, z[n + i], z[i]);
+				t *= r;
+				z[i] += t;
+			}
+		});
 		Z.resize(n);
 	}
 	// sum_i Z[i] eq~(r, bits(i))
@@ -95,12 +141,7 @@ struct MultilinearPoly {
 		assert(n == (size_t(1) << numVars));
 		std::vector<F> e;
 		EqPoly<F>::evals(e, r, numVars);
-		out.clear();
-		F t;
-		for (size_t i = 0; i < n; i++) {
-			F::mul(t, Z[i], e[i]);
-			out += t;
-		}
+		out = local::innerProduct(Z, e.data(), n);
 	}
 	F evaluate(const F *r, size_t numVars) const
 	{
@@ -198,9 +239,8 @@ struct MaskedEqPoly {
 	v[i] <- 1 / v[i] by Montgomery's trick. return false if some v[i] is zero (v is unchanged then)
 */
 template<class F>
-inline bool batchInverse(std::vector<F>& v)
+inline bool batchInverseRange(F *v, size_t n)
 {
-	const size_t n = v.size();
 	if (n == 0) return true;
 	std::vector<F> prefix(n);
 	prefix[0] = v[0];
@@ -216,6 +256,20 @@ inline bool batchInverse(std::vector<F>& v)
 		v[i] = t;
 	}
 	v[0] = inv;
+	return true;
+}
+// the chunks are inverted independently (one inversion per chunk)
+template<class F>
+inline bool batchInverse(std::vector<F>& v)
+{
+	const size_t n = v.size();
+	const size_t nt = local::numChunks(n, local::PAR_MIN_CHUNK);
+	std::vector<int> ok(nt, 1);
+	F *p = v.data();
+	parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t tid) {
+		if (!batchInverseRange(p + begin, end - begin)) ok[tid] = 0;
+	});
+	for (size_t i = 0; i < nt; i++) if (!ok[i]) return false;
 	return true;
 }
 

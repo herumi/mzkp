@@ -89,7 +89,13 @@ bool ok = ds.verify(vk, pp, X);
 
 - `DirectSNARK` : Pedersen + IPA (no trusted setup, the verifier is O(|F|)), `DirectSNARKKZG` : HyperKZG (`DirectPublicParams::setupKZG(c, srs)`), `DirectSNARKPP` : the preprocessing SNARK with HyperKZG (`setupKZG(c, srs, true)`, the key has `sparkSize()` points, the verifier is O(log |F|) + 2 pairings). `DirectSNARKT<GrumpkinEngine>` works on the Grumpkin side (Pedersen + IPA only).
 - `DirectPublicParams` and the proof have `serialize` / `deserialize`. The proof is Com(W), the random instance, the cross term, two blinding factors and the Spartan proof (about 5 KB for a 6k constraint circuit).
-- Timing (a Poseidon preimage circuit, 1 thread) : 6.5k constraints : prove 200 / 115 / 1950 ms and verify 11.4 / 2.8 / 0.9 ms for IPA / HyperKZG / preprocessing. 20k constraints : prove 720 / 340 / 8100 ms and verify 38 / 7.9 / 0.9 ms. The preprocessing prover commits the memory oracles of size N = pow2(nnz) (2^20 for the 20k circuit because the MDS of Poseidon is dense), so it is slower.
+- Timing (a Poseidon preimage circuit, 1 thread, 64 threads in parentheses) : 6.5k constraints : prove 165 (106) / 77 (52) / 1917 (347) ms and verify 11.4 / 2.8 / 0.9 ms for IPA / HyperKZG / preprocessing. 20k constraints : prove 593 (231) / 218 (106) / 8100 (964) ms and verify 38 / 7.9 / 0.9 ms. The preprocessing prover commits the memory oracles of size N = pow2(nnz) (2^20 for the 20k circuit because the MDS of Poseidon is dense), so it is slower.
+
+## Multithreading
+
+The prover uses a small thread pool (`mnova/parallel.hpp`, std::thread, no OpenMP) for the MSMs (each chunk is one `mulVec` of mcl and the partial sums are added), the sparse matrix products, the sum-check rounds, the IPA / HyperKZG folds and the preprocessing oracles. The number of threads is the hardware concurrency (at most 64), the environment variable `MNOVA_NUM_THREADS`, or `setNumThreads(n)`. The results do not depend on the number of threads. The synthesis of the circuits at prove time computes only the values (the linear combinations are merged only at setup), which made the prover of a Poseidon heavy step circuit 3 times faster even with one thread.
+
+Timing (Xeon w9-3495X, 1 thread / 64 threads) : hashchain with 100 hashes per step (66k constraints) : proveStep 134 / 37 ms (was 446 ms before the value-only synthesis), the compressed proof (IPA) 2.2 s / 0.41 s, the preprocessing one (`-pp -kzg`) 17.4 s / 1.8 s. CompressedSNARK of the cubic step : IPA 0.66 / 0.25 s, HyperKZG 0.29 / 0.15 s, preprocessing 4.1 / 0.61 s. DirectSNARK of 20k constraints : IPA 0.59 / 0.23 s, HyperKZG 0.22 / 0.11 s. The verification of the IVC proof (the satisfiability checks) also uses the threads (170 / 36 ms).
 
 ## C API
 
@@ -106,7 +112,7 @@ bin/hashchain.exe verify -n 1000 -k 100 -x 123 -o proof.bin
 bin/hashchain.exe -h
 ```
 
-`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 66k constraints, a step takes about 0.45 s and the IVC proof is 6.5 MB. The verification time is independent of the number of steps. `-kzg` (an insecure fixed SRS) or `-ptau file.ptau` (a snarkjs powers of tau file) switches the BN254 side to HyperKZG, and `-pp` (with one of them) to the preprocessing SNARK.
+`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 66k constraints, a step takes about 0.13 s with one thread (37 ms with 64 threads) and the IVC proof is 6.5 MB. The verification time is independent of the number of steps. `-kzg` (an insecure fixed SRS) or `-ptau file.ptau` (a snarkjs powers of tau file) switches the BN254 side to HyperKZG, and `-pp` (with one of them) to the preprocessing SNARK.
 
 ## Files
 
@@ -117,6 +123,7 @@ bin/hashchain.exe -h
 - `include/mnova/gadget.hpp` : the gadgets of the verifier circuit (Poseidon, points, limbs, instances)
 - `include/mnova/nova.hpp` : the primary circuit, the EC circuit of CycleFold, `PublicParams`, `RecursiveSNARK`
 - `include/mnova/direct.hpp` : DirectSNARK (a zero-knowledge SNARK of one circuit without IVC)
+- `include/mnova/parallel.hpp` : the thread pool and parallelFor of the prover
 - `include/mnova/transcript.hpp`, `include/mnova/spartan/{poly,sumcheck,ipa,hyperkzg,snark,ppsnark}.hpp`, `include/mnova/kzg.hpp`, `include/mnova/compressed.hpp` : the compressed SNARK (Fiat-Shamir transcript, multilinear polynomials, sum-check, IPA, HyperKZG, the KZG SRS, Spartan for relaxed R1CS with and without preprocessing)
 
 ## License

@@ -227,8 +227,7 @@ CYBOZU_TEST_AUTO(large)
 	DirectPublicParams ppk;
 	CYBOZU_TEST_ASSERT(ppk.setupKZG(c, srs));
 	testPreimage<DirectSNARKKZG>("HyperKZG 50 hashes", ppk, c);
-	// the preprocessing key has 2^20 points (nnz is large : the MDS of Poseidon is dense), the insecure SRS takes about 40 sec
-	if (getenv("MNOVA_DIRECT_LARGE_PP") == 0) return;
+	// the preprocessing key has 2^20 points (nnz is large : the MDS of Poseidon is dense)
 	KZGSRS srs2;
 	srs2.setupInsecure(pp.keySize(true));
 	DirectPublicParams ppp;

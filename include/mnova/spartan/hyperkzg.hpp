@@ -55,15 +55,34 @@ struct HyperKZG {
 		if (!ck.isKZG()) return false;
 		return KZGSRS::parseG2Bytes(vk.H, vk.tauH, ck.kzgG2);
 	}
-	// Horner
+	// Horner (the chunks are evaluated in parallel and combined by the powers of u)
 	static F evalUni(const std::vector<F>& p, const F& u)
 	{
+		const size_t n = p.size();
+		const size_t nt = local::numChunks(n, local::PAR_MIN_CHUNK);
+		std::vector<F> part(nt);
+		std::vector<size_t> len(nt);
+		const F *pp = p.data();
+		parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t tid) {
+			F s;
+			s.clear();
+			for (size_t i = end; i > begin; ) {
+				i--;
+				s *= u;
+				s += pp[i];
+			}
+			part[tid] = s;
+			len[tid] = end - begin;
+		});
 		F s;
 		s.clear();
-		for (size_t i = p.size(); i > 0; ) {
-			i--;
-			s *= u;
-			s += p[i];
+		for (size_t t = nt; t > 0; ) {
+			t--;
+			// s = s u^len[t] + part[t]
+			F pw;
+			F::pow(pw, u, len[t]);
+			s *= pw;
+			s += part[t];
 		}
 		return s;
 	}
@@ -93,12 +112,16 @@ struct HyperKZG {
 			std::vector<F>& dst = P[i + 1];
 			dst.resize(src.size() / 2);
 			const F& x = point[ell - 1 - i];
-			F t;
-			for (size_t j = 0; j < dst.size(); j++) {
-				F::sub(t, src[2 * j + 1], src[2 * j]);
-				t *= x;
-				F::add(dst[j], src[2 * j], t);
-			}
+			const F *ps = src.data();
+			F *pd = dst.data();
+			parallelFor(dst.size(), local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t j = begin; j < end; j++) {
+					F::sub(t, ps[2 * j + 1], ps[2 * j]);
+					t *= x;
+					F::add(pd[j], ps[2 * j], t);
+				}
+			});
 		}
 		proof.com.resize(ell - 1);
 		for (size_t i = 1; i < ell; i++) {
@@ -124,11 +147,15 @@ struct HyperKZG {
 		for (size_t j = 0; j < n; j++) B[j] = P[0][j];
 		F qi = q;
 		for (size_t i = 1; i < ell; i++) {
-			F t;
-			for (size_t j = 0; j < P[i].size(); j++) {
-				F::mul(t, P[i][j], qi);
-				B[j] += t;
-			}
+			const F *pi = P[i].data();
+			F *pb = B.data();
+			parallelFor(P[i].size(), local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t j = begin; j < end; j++) {
+					F::mul(t, pi[j], qi);
+					pb[j] += t;
+				}
+			});
 			qi *= q;
 		}
 		// witnesses

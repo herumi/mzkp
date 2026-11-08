@@ -123,10 +123,12 @@ struct SparkRepr {
 		for (size_t i = z.size(); i < N; i++) memCol[i].clear();
 		Lrow.resize(N);
 		Lcol.resize(N);
-		for (size_t i = 0; i < N; i++) {
-			Lrow[i] = memRow[rowIdx[i]];
-			Lcol[i] = memCol[colIdx[i]];
-		}
+		parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				Lrow[i] = memRow[rowIdx[i]];
+				Lcol[i] = memCol[colIdx[i]];
+			}
+		});
 	}
 };
 
@@ -144,103 +146,111 @@ struct RoundPoints {
 	static void cubic(F& p0, F& c3, F& pm1, const MP *eq, const MP& A, const MP& B, const MP *C, bool minusOne)
 	{
 		const size_t half = A.size() / 2;
-		p0.clear();
-		c3.clear();
-		pm1.clear();
-		F dA, dB, dC, dE, t, u;
-		for (size_t i = 0; i < half; i++) {
-			F::sub(dA, A.Z[half + i], A.Z[i]);
-			F::sub(dB, B.Z[half + i], B.Z[i]);
-			// at 0
-			F::mul(t, A.Z[i], B.Z[i]);
-			if (C) t -= C->Z[i];
-			if (minusOne) t -= 1;
-			// at -1
-			F::sub(u, A.Z[i], dA);
-			F am = u;
-			F::sub(u, B.Z[i], dB);
-			F::mul(u, u, am);
-			if (C) {
-				F::sub(dC, C->Z[half + i], C->Z[i]);
-				u -= C->Z[i];
-				u += dC;
+		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+			F dA, dB, dC, dE, t, u;
+			for (size_t i = begin; i < end; i++) {
+				F::sub(dA, A.Z[half + i], A.Z[i]);
+				F::sub(dB, B.Z[half + i], B.Z[i]);
+				// at 0
+				F::mul(t, A.Z[i], B.Z[i]);
+				if (C) t -= C->Z[i];
+				if (minusOne) t -= 1;
+				// at -1
+				F::sub(u, A.Z[i], dA);
+				F am = u;
+				F::sub(u, B.Z[i], dB);
+				F::mul(u, u, am);
+				if (C) {
+					F::sub(dC, C->Z[half + i], C->Z[i]);
+					u -= C->Z[i];
+					u += dC;
+				}
+				if (minusOne) u -= 1;
+				F lead;
+				F::mul(lead, dA, dB);
+				if (eq) {
+					F::sub(dE, eq->Z[half + i], eq->Z[i]);
+					t *= eq->Z[i];
+					F em;
+					F::sub(em, eq->Z[i], dE);
+					u *= em;
+					lead *= dE;
+				}
+				s.v[0] += t;
+				s.v[1] += u;
+				s.v[2] += lead;
 			}
-			if (minusOne) u -= 1;
-			F lead;
-			F::mul(lead, dA, dB);
-			if (eq) {
-				F::sub(dE, eq->Z[half + i], eq->Z[i]);
-				t *= eq->Z[i];
-				F em;
-				F::sub(em, eq->Z[i], dE);
-				u *= em;
-				lead *= dE;
-			}
-			p0 += t;
-			pm1 += u;
-			c3 += lead;
-		}
+		});
+		p0 = acc.v[0];
+		pm1 = acc.v[1];
+		c3 = acc.v[2];
 	}
 	// sum A B C (cubic without eq)
 	static void triple(F& p0, F& c3, F& pm1, const MP& A, const MP& B, const MP& C)
 	{
 		const size_t half = A.size() / 2;
-		p0.clear();
-		c3.clear();
-		pm1.clear();
-		F dA, dB, dC, t;
-		for (size_t i = 0; i < half; i++) {
-			F::sub(dA, A.Z[half + i], A.Z[i]);
-			F::sub(dB, B.Z[half + i], B.Z[i]);
-			F::sub(dC, C.Z[half + i], C.Z[i]);
-			F::mul(t, A.Z[i], B.Z[i]);
-			t *= C.Z[i];
-			p0 += t;
-			F::sub(t, A.Z[i], dA);
-			F u;
-			F::sub(u, B.Z[i], dB);
-			t *= u;
-			F::sub(u, C.Z[i], dC);
-			t *= u;
-			pm1 += t;
-			F::mul(t, dA, dB);
-			t *= dC;
-			c3 += t;
-		}
+		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+			F dA, dB, dC, t;
+			for (size_t i = begin; i < end; i++) {
+				F::sub(dA, A.Z[half + i], A.Z[i]);
+				F::sub(dB, B.Z[half + i], B.Z[i]);
+				F::sub(dC, C.Z[half + i], C.Z[i]);
+				F::mul(t, A.Z[i], B.Z[i]);
+				t *= C.Z[i];
+				s.v[0] += t;
+				F::sub(t, A.Z[i], dA);
+				F u;
+				F::sub(u, B.Z[i], dB);
+				t *= u;
+				F::sub(u, C.Z[i], dC);
+				t *= u;
+				s.v[1] += t;
+				F::mul(t, dA, dB);
+				t *= dC;
+				s.v[2] += t;
+			}
+		});
+		p0 = acc.v[0];
+		pm1 = acc.v[1];
+		c3 = acc.v[2];
 	}
 	// sum A B (quadratic)
 	static void quad(F& p0, F& pm1, const MP& A, const MP& B)
 	{
 		const size_t half = A.size() / 2;
-		p0.clear();
-		pm1.clear();
-		F dA, dB, t, u;
-		for (size_t i = 0; i < half; i++) {
-			F::mul(t, A.Z[i], B.Z[i]);
-			p0 += t;
-			F::sub(dA, A.Z[half + i], A.Z[i]);
-			F::sub(dB, B.Z[half + i], B.Z[i]);
-			F::sub(t, A.Z[i], dA);
-			F::sub(u, B.Z[i], dB);
-			t *= u;
-			pm1 += t;
-		}
+		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+			F dA, dB, t, u;
+			for (size_t i = begin; i < end; i++) {
+				F::mul(t, A.Z[i], B.Z[i]);
+				s.v[0] += t;
+				F::sub(dA, A.Z[half + i], A.Z[i]);
+				F::sub(dB, B.Z[half + i], B.Z[i]);
+				F::sub(t, A.Z[i], dA);
+				F::sub(u, B.Z[i], dB);
+				t *= u;
+				s.v[1] += t;
+			}
+		});
+		p0 = acc.v[0];
+		pm1 = acc.v[1];
 	}
 	// sum (A - B) (linear) : p(-1) = 2 p(0) - p(1)
 	static void linearDiff(F& p0, F& pm1, const MP& A, const MP& B)
 	{
 		const size_t half = A.size() / 2;
-		p0.clear();
-		pm1.clear();
-		for (size_t i = 0; i < half; i++) {
-			F a, b;
-			F::sub(a, A.Z[i], B.Z[i]);
-			F::sub(b, A.Z[half + i], B.Z[half + i]);
-			p0 += a;
-			pm1 += a;
-			pm1 += a;
-			pm1 -= b;
-		}
+		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+			for (size_t i = begin; i < end; i++) {
+				F a, b;
+				F::sub(a, A.Z[i], B.Z[i]);
+				F::sub(b, A.Z[half + i], B.Z[half + i]);
+				s.v[0] += a;
+				s.v[1] += a;
+				s.v[1] += a;
+				s.v[1] -= b;
+			}
+		});
+		p0 = acc.v[0];
+		pm1 = acc.v[1];
 	}
 };
 
@@ -448,10 +458,12 @@ struct PreprocessedR1CSSNARK {
 		std::vector<F> Az, Bz, Cz;
 		S.mulVec(Az, Bz, Cz, z);
 		std::vector<F> uCzE(S.numCons);
-		for (size_t i = 0; i < S.numCons; i++) {
-			F::mul(uCzE[i], U.u, Cz[i]);
-			uCzE[i] += W.E_[i];
-		}
+		parallelFor(S.numCons, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				F::mul(uCzE[i], U.u, Cz[i]);
+				uCzE[i] += W.E_[i];
+			}
+		});
 		std::vector<F> rOuter;
 		{
 			MP pA(Az), pB(Bz), pC(uCzE);
@@ -486,22 +498,26 @@ struct PreprocessedR1CSSNARK {
 		F::sqr(c2, c);
 		// memory oracles
 		std::vector<F> tRow(N), wRow(N), tCol(N), wCol(N), tInvRow(N), wInvRow(N), tInvCol(N), wInvCol(N);
-		for (size_t i = 0; i < N; i++) {
-			F idx = int(i);
-			tRow[i] = memRow[i] * gamma + idx + r;
-			wRow[i] = Lrow[i] * gamma + R.row[i] + r;
-			tCol[i] = memCol[i] * gamma + idx + r;
-			wCol[i] = Lcol[i] * gamma + R.col[i] + r;
-		}
+		parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				F idx = int(i);
+				tRow[i] = memRow[i] * gamma + idx + r;
+				wRow[i] = Lrow[i] * gamma + R.row[i] + r;
+				tCol[i] = memCol[i] * gamma + idx + r;
+				wCol[i] = Lcol[i] * gamma + R.col[i] + r;
+			}
+		});
 		tInvRow = tRow;
 		wInvRow = wRow;
 		tInvCol = tCol;
 		wInvCol = wCol;
 		if (!batchInverse(tInvRow) || !batchInverse(wInvRow) || !batchInverse(tInvCol) || !batchInverse(wInvCol)) return false;
-		for (size_t i = 0; i < N; i++) {
-			tInvRow[i] *= R.tsRow[i];
-			tInvCol[i] *= R.tsCol[i];
-		}
+		parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				tInvRow[i] *= R.tsRow[i];
+				tInvCol[i] *= R.tsCol[i];
+			}
+		});
 		if (!ck.commit(proof.commTinvRow, tInvRow, zero) || !ck.commit(proof.commWinvRow, wInvRow, zero)
 			|| !ck.commit(proof.commTinvCol, tInvCol, zero) || !ck.commit(proof.commWinvCol, wInvCol, zero)) return false;
 		T.absorbPoint("l", proof.commTinvRow);
@@ -527,7 +543,9 @@ struct PreprocessedR1CSSNARK {
 		inner.Lrow.Z = Lrow;
 		inner.Lcol.Z = Lcol;
 		inner.val.Z.resize(N);
-		for (size_t i = 0; i < N; i++) inner.val.Z[i] = R.valA[i] + c * R.valB[i] + c2 * R.valC[i];
+		parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) inner.val.Z[i] = R.valA[i] + c * R.valB[i] + c2 * R.valC[i];
+		});
 		inner.eq.Z = memRow; // eq(rOuterFull)
 		inner.E.Z = W.E_;
 		inner.E.Z.resize(N);
@@ -714,10 +732,18 @@ private:
 		if (poly) {
 			const size_t N = polys[0]->size();
 			local::resizeZero(*poly, N);
-			for (size_t i = 0; i < NUM_EVALS; i++) {
-				assert(polys[i]->size() == N);
-				for (size_t j = 0; j < N; j++) (*poly)[j] += pw[i] * (*polys[i])[j];
-			}
+			F *out = poly->data();
+			parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = 0; i < NUM_EVALS; i++) {
+					assert(polys[i]->size() == N);
+					const F *pi = polys[i]->data();
+					F t;
+					for (size_t j = begin; j < end; j++) {
+						F::mul(t, pw[i], pi[j]);
+						out[j] += t;
+					}
+				}
+			});
 		}
 	}
 };
