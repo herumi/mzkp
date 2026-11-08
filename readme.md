@@ -57,6 +57,40 @@ bool ok = snark.verify(zOut, pp, 10, z0);
 - `CompressedSNARKKZG` : the same with HyperKZG on the BN254 side (the evaluation argument is verified by two pairings instead of an O(n) MSM). It needs public parameters made by `PublicParams::setupKZG(step, srs)` with a `KZGSRS` (`mnova/kzg.hpp` : powers of tau, loaded from a snarkjs `.ptau` file by `loadPtau`, or an insecure random one by `setupInsecure` for tests). The Spartan verifier still evaluates the R1CS matrices in O(|F|) (no preprocessing).
 - `CompressedSNARKPP` : the preprocessing SNARK (MicroSpartan, `mnova/spartan/ppsnark.hpp`, as the ppsnark of microsoft/Nova) with HyperKZG on the BN254 side. The sparse matrices are committed in the setup and their evaluations are proved by a LogUp style memory check, so the verifier of the BN254 side does O(log N) field work, a 15-point MSM and one HyperKZG verification (about 0.6 ms). It needs `PublicParams::setupKZG(step, srs, true)` whose BN254 key has `sparkSize()` = pow2(max(nnz, 2 numVars, numCons)) generators (2^18 for a small step circuit). The Grumpkin side (the EC circuit, 2048 after padding) stays Spartan + IPA (about 3.7 ms, mostly the 2048-point MSM of the IPA with the AVX-512 IFMA kernel of mcl for `GG`), which still dominates the verification (about 5.6 ms in total).
 
+## DirectSNARK (a zero-knowledge SNARK of one circuit, without IVC)
+
+`mnova/direct.hpp` proves one R1CS circuit directly, as the DirectSNARK of microsoft/Nova : the witness is committed with a random blinding factor, a uniformly random relaxed pair is folded into it (zero knowledge), and the folded pair is proved by Spartan. The public inputs are allocated by `cs.allocInput` / `cs.allocInputLin` and the private witness by `cs.alloc` / `cs.allocLin`.
+
+```cpp
+// I know x such that y = x^3 + x + 5 (y public)
+struct CubicCircuit : Circuit<mcl::Fr> {
+	mcl::Fr x, y;
+	bool synthesize(ConstraintSystem<mcl::Fr>& cs) const override
+	{
+		Lin<mcl::Fr> yL = cs.allocInputLin(y), xL = cs.allocLin(x), x2, x3;
+		cs.sqr(x2, xL);
+		cs.mul(x3, x2, xL);
+		cs.assertEqual(x3 + xL + mcl::Fr(5), yL);
+		return true;
+	}
+};
+
+CubicCircuit c; // set c.x and c.y
+DirectPublicParams pp;
+pp.setup(c); // the constraints must not depend on the values
+DirectSNARK::ProverKey pk;
+DirectSNARK::VerifierKey vk;
+DirectSNARK::setup(pk, vk, pp);
+DirectSNARK ds;
+std::vector<mcl::Fr> X;
+ds.prove(pp, pk, c, &X); // X = the public inputs (y)
+bool ok = ds.verify(vk, pp, X);
+```
+
+- `DirectSNARK` : Pedersen + IPA (no trusted setup, the verifier is O(|F|)), `DirectSNARKKZG` : HyperKZG (`DirectPublicParams::setupKZG(c, srs)`), `DirectSNARKPP` : the preprocessing SNARK with HyperKZG (`setupKZG(c, srs, true)`, the key has `sparkSize()` points, the verifier is O(log |F|) + 2 pairings). `DirectSNARKT<GrumpkinEngine>` works on the Grumpkin side (Pedersen + IPA only).
+- `DirectPublicParams` and the proof have `serialize` / `deserialize`. The proof is Com(W), the random instance, the cross term, two blinding factors and the Spartan proof (about 5 KB for a 6k constraint circuit).
+- Timing (a Poseidon preimage circuit, 1 thread) : 6.5k constraints : prove 200 / 115 / 1950 ms and verify 11.4 / 2.8 / 0.9 ms for IPA / HyperKZG / preprocessing. 20k constraints : prove 720 / 340 / 8100 ms and verify 38 / 7.9 / 0.9 ms. The preprocessing prover commits the memory oracles of size N = pow2(nnz) (2^20 for the 20k circuit because the MDS of Poseidon is dense), so it is slower.
+
 ## C API
 
 `include/mnova/mnova.h` : `mnovaInit`, `mnovaStepCircuitCreate` (from `mnovaStepCircuitR1CS` : matrices and a witness callback), `mnovaPublicParamsCreate`, `mnovaRecursiveSNARKCreate`, `mnovaProveStep`, `mnovaVerify`, `mnovaPublicParams{Serialize,Deserialize}` / `mnovaRecursiveSNARK{Serialize,Deserialize}`, `mnovaCompressedSNARK{Prove,Verify,Serialize,Deserialize}`, `mnovaPublicParamsCreateKZG(circuit, ptauFile)` (HyperKZG public parameters ; `ptauFile = NULL` gives an insecure test SRS) and `mnovaPublicParamsCreateKZGEx(circuit, ptauFile, preprocessing)` (the preprocessing SNARK). See `test/mnova_c_test.cpp`.
@@ -82,6 +116,7 @@ bin/hashchain.exe -h
 - `include/mnova/cs.hpp` : the constraint system builder and basic gadgets
 - `include/mnova/gadget.hpp` : the gadgets of the verifier circuit (Poseidon, points, limbs, instances)
 - `include/mnova/nova.hpp` : the primary circuit, the EC circuit of CycleFold, `PublicParams`, `RecursiveSNARK`
+- `include/mnova/direct.hpp` : DirectSNARK (a zero-knowledge SNARK of one circuit without IVC)
 - `include/mnova/transcript.hpp`, `include/mnova/spartan/{poly,sumcheck,ipa,hyperkzg,snark,ppsnark}.hpp`, `include/mnova/kzg.hpp`, `include/mnova/compressed.hpp` : the compressed SNARK (Fiat-Shamir transcript, multilinear polynomials, sum-check, IPA, HyperKZG, the KZG SRS, Spartan for relaxed R1CS with and without preprocessing)
 
 ## License

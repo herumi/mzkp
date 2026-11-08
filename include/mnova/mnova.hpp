@@ -8,6 +8,7 @@
 */
 #include <mnova/nova.hpp>
 #include <mnova/compressed.hpp>
+#include <mnova/direct.hpp>
 
 namespace mnova {
 

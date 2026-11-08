@@ -1,0 +1,286 @@
+#pragma once
+/**
+	@file
+	@brief DirectSNARK : a zero-knowledge SNARK of one R1CS circuit (without IVC) by the random folding and Spartan
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	The construction follows the DirectSNARK of microsoft/Nova (src/spartan/direct.rs) :
+	1. the prover synthesizes the circuit, commits the witness W with a random blinding factor (the strict instance u = (Com(W), X)),
+	2. folds a uniformly random satisfying relaxed pair into (u, w) by NIFSRelaxed : the folded witness is uniformly random (zero knowledge),
+	3. takes out the blinding factors of the folded witness and derandomizes the instance,
+	4. proves the derandomized relaxed pair by the SNARK S (RelaxedR1CSSNARK or PreprocessedR1CSSNARK).
+	The verifier replays the folding from the public input X, derandomizes and verifies the SNARK.
+	The proof is Com(W), the random instance, the cross term, the two blinding factors and the SNARK proof.
+*/
+#include <mnova/cs.hpp>
+#include <mnova/nifs.hpp>
+#include <mnova/kzg.hpp>
+#include <mnova/spartan/snark.hpp>
+#include <mnova/spartan/ppsnark.hpp>
+#include <mnova/spartan/hyperkzg.hpp>
+
+namespace mnova {
+
+namespace local {
+
+// the KZG commitment key is only for BN254 (G1)
+template<class G>
+inline bool setupKeyFromSRS(CommitmentKey<G>&, const KZGSRS&, size_t, const char *) { return false; }
+inline bool setupKeyFromSRS(CommitmentKey<mcl::G1>& ck, const KZGSRS& srs, size_t n, const char *label)
+{
+	std::vector<uint8_t> g2;
+	srs.getG2Bytes(g2);
+	return ck.setupFromSRS(srs.tauG1, g2, n, label);
+}
+
+} // mnova::local
+
+/*
+	a circuit for DirectSNARK : synthesize allocates the public inputs by cs.allocInput / cs.allocInputLin (in the order of X)
+	and the private witness by cs.alloc / cs.allocLin.
+	It is called with recordShape = true at setup (the values of the circuit object may be dummy) and with recordShape = false at prove,
+	so the constraints must not depend on the values.
+*/
+template<class F>
+struct Circuit {
+	virtual ~Circuit() {}
+	virtual bool synthesize(ConstraintSystem<F>& cs) const = 0;
+};
+
+/*
+	the public parameters of DirectSNARK : the shape of the circuit, the commitment key and the digest
+*/
+template<class E>
+struct DirectPublicParamsT {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+
+	R1CSShape<F> shape; // unpadded
+	CommitmentKey<G> ck;
+	uint8_t digest[32]; // HASH_BITS bits
+	F digestF;
+
+	/*
+		setup from the circuit with the Pedersen commitment key
+		preprocessing = true : the key has sparkSize() generators for PreprocessedR1CSSNARK
+	*/
+	bool setup(const Circuit<F>& c, bool preprocessing = false) { return setupInternal(c, 0, preprocessing); }
+	/*
+		setup with the KZG SRS (BN254 only) : the commitments become KZG commitments for HyperKZG
+		srs.size() must be at least keySize(preprocessing)
+	*/
+	bool setupKZG(const Circuit<F>& c, const KZGSRS& srs, bool preprocessing = false) { return setupInternal(c, &srs, preprocessing); }
+	bool isKZG() const { return ck.isKZG(); }
+	// the number of generators of the commitment key (the padded size, or sparkSize() if preprocessing)
+	size_t keySize(bool preprocessing) const
+	{
+		R1CSShape<F> P;
+		shape.getPadded(P);
+		return preprocessing ? P.sparkSize() : P.numCons;
+	}
+	uint32_t numCons() const { return shape.numCons; }
+	uint32_t numVars() const { return shape.numVars; }
+	uint32_t numIO() const { return shape.numIO; }
+private:
+	bool setupInternal(const Circuit<F>& c, const KZGSRS *srs, bool preprocessing)
+	{
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false; // the values may be dummy
+		if (!c.synthesize(cs)) return false;
+		if (!cs.getShape(shape)) return false;
+		if (shape.numIO + 1 > local::nextPow2(shape.numVars)) return false; // (u, X) must fit in the second half of z (Spartan)
+		const size_t n = keySize(preprocessing);
+		if (srs) {
+			if (!local::setupKeyFromSRS(ck, *srs, n, "mnova.direct.ck")) return false;
+		} else {
+			ck.setup("mnova.direct.ck", n);
+		}
+		computeDigest();
+		return true;
+	}
+public:
+	void computeDigest()
+	{
+		cybozu::Sha256 h;
+		h.update("mnova.direct", 12);
+		shape.update(h);
+		ck.update(h);
+		uint8_t md[32];
+		h.digest(md, sizeof(md), 0, 0);
+		memcpy(digest, md, 32);
+		digest[31] &= 0x03;
+		bool b;
+		digestF.setArray(&b, digest, 32);
+		assert(b); (void)b;
+	}
+	bool operator==(const DirectPublicParamsT& rhs) const
+	{
+		return shape == rhs.shape && ck == rhs.ck && memcmp(digest, rhs.digest, 32) == 0;
+	}
+	static const uint32_t MAGIC = 0x7070646e; // "ndpp"
+	static const uint32_t VERSION = 1;
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		shape.save(w);
+		ck.save(w);
+		w.write(digest, 32);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		DirectPublicParamsT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		t.shape.load(r);
+		t.ck.load(r);
+		uint8_t d[32];
+		r.read(d, 32);
+		if (!r.ok) return 0;
+		if (t.shape.numIO + 1 > local::nextPow2(t.shape.numVars)) return 0;
+		if (t.ck.size() < t.keySize(false)) return 0;
+		t.computeDigest();
+		if (memcmp(d, t.digest, 32) != 0) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
+};
+
+/*
+	S : the SNARK of the relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
+*/
+template<class E, class S = RelaxedR1CSSNARK<E> >
+struct DirectSNARKT {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef DirectPublicParamsT<E> PP;
+	typedef NIFSRelaxed<E, ROScalar<E> > NIFS;
+
+	struct ProverKey {
+		typename S::ProverKey pk;
+	};
+	struct VerifierKey {
+		typename S::VerifierKey vk;
+	};
+
+	// the proof
+	G commW; // the commitment of the witness (blinded)
+	RelaxedR1CSInstance<E> Ur; // the random relaxed instance
+	G T; // the cross term of folding Ur into (commW, X)
+	F blindW, blindE; // the blinding factors taken out of the folded witness
+	typename S::Proof snark;
+
+	static bool setup(ProverKey& pk, VerifierKey& vk, const PP& pp)
+	{
+		return S::setup(pk.pk, vk.vk, pp.ck, pp.shape);
+	}
+	/*
+		prove : the circuit c holds the values of the public inputs and the private witness
+		X (optional) receives the public inputs
+	*/
+	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0)
+	{
+		// 1. the strict pair
+		R1CSInstance<E> u;
+		R1CSWitness<E> w;
+		{
+			ConstraintSystem<F> cs(false);
+			if (!c.synthesize(cs)) return false;
+			if (!cs.ok) return false;
+			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
+			cs.getWitness(w.W, u.X);
+			w.rW.setByCSPRNG();
+			if (!w.commit(u.commW, pp.ck)) return false;
+		}
+		commW = u.commW;
+		if (X) *X = u.X;
+		RelaxedR1CSInstance<E> U1;
+		RelaxedR1CSWitness<E> W1;
+		U1.setFromR1CS(u);
+		W1.setFromR1CS(pp.shape, w);
+		// 2. fold a random relaxed pair
+		RelaxedR1CSInstance<E> Un;
+		RelaxedR1CSWitness<E> Wn;
+		{
+			RelaxedR1CSWitness<E> Wr;
+			if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck)) return false;
+			F rT;
+			rT.setByCSPRNG();
+			if (!NIFS::prove(T, Un, Wn, pp.ck, pp.digestF, pp.shape, U1, W1, Ur, Wr, rT)) return false;
+		}
+		// 3. derandomize
+		Wn.derandomize(blindW, blindE);
+		Un.derandomize(pp.ck.h, blindW, blindE);
+		// 4. the SNARK
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, Un, Wn);
+	}
+	// verify the proof with the public inputs X
+	bool verify(const VerifierKey& vk, const PP& pp, const std::vector<F>& X) const
+	{
+		if (X.size() != pp.shape.numIO || Ur.X.size() != pp.shape.numIO) return false;
+		if (!commW.isValid() || !Ur.commW.isValid() || !Ur.commE.isValid() || !T.isValid()) return false;
+		RelaxedR1CSInstance<E> U1;
+		{
+			R1CSInstance<E> u;
+			u.commW = commW;
+			u.X = X;
+			U1.setFromR1CS(u);
+		}
+		RelaxedR1CSInstance<E> Un;
+		NIFS::verify(Un, pp.digestF, U1, Ur, T);
+		Un.derandomize(pp.ck.h, blindW, blindE);
+		return S::verify(snark, vk.vk, pp.ck, Un);
+	}
+	bool operator==(const DirectSNARKT& rhs) const
+	{
+		return commW == rhs.commW && Ur == rhs.Ur && T == rhs.T && blindW == rhs.blindW && blindE == rhs.blindE && snark == rhs.snark;
+	}
+	static const uint32_t MAGIC = 0x7364766e; // "nvds"
+	static const uint32_t VERSION = 1;
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeElem(commW);
+		Ur.save(w);
+		w.writeElem(T);
+		w.writeElem(blindW);
+		w.writeElem(blindE);
+		snark.save(w);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		DirectSNARKT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		r.readElem(t.commW);
+		t.Ur.load(r);
+		r.readElem(t.T);
+		r.readElem(t.blindW);
+		r.readElem(t.blindE);
+		t.snark.load(r);
+		if (!r.ok) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
+};
+
+typedef DirectPublicParamsT<BnEngine> DirectPublicParams;
+// Pedersen + IPA (no trusted setup)
+typedef DirectSNARKT<BnEngine> DirectSNARK;
+// HyperKZG (DirectPublicParams::setupKZG)
+typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZG<BnEngine> > > DirectSNARKKZG;
+// the preprocessing SNARK with HyperKZG (DirectPublicParams::setupKZG(c, srs, true))
+typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZG<BnEngine> > > DirectSNARKPP;
+
+} // mnova
