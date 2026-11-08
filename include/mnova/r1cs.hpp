@@ -67,7 +67,7 @@ inline bool checkGLV()
 } // mnova::local
 
 /*
-	initialize BN_SNARK1 (Fp, Fr, G1, G2, GT) and Grumpkin (GG)
+	initialize BN_SNARK1 (Fp, Fr, G1, G2, GT) and Grumpkin (GG), and register the thread pool to the MSM of mcl
 */
 inline void init(bool *pb)
 {
@@ -75,6 +75,7 @@ inline void init(bool *pb)
 	if (!*pb) return;
 	mcl::initGrumpkin(pb);
 	if (!*pb) return;
+	registerMclParallelFor();
 	BnEngine::basePoint().set(pb, mcl::Fp(1), mcl::Fp(2));
 	if (!*pb) return;
 	*pb = local::checkGLV<BnEngine>() && local::checkGLV<GrumpkinEngine>();
@@ -263,23 +264,12 @@ inline size_t nextPow2(size_t n)
 }
 
 /*
-	out = sum_{i<n} pts[i] sc[i] by the chunks of parallelFor (each chunk is one MSM of mcl ; the partial sums are added)
+	out = sum_{i<n} pts[i] sc[i] : the MSM of mcl, which runs its windows and point chunks on the pool (registerMclParallelFor)
 */
 template<class G, class F>
 inline void msm(G& out, const G *pts, const F *sc, size_t n)
 {
-	static const size_t MIN_CHUNK = 2048;
-	const size_t nt = numChunks(n, MIN_CHUNK);
-	if (nt <= 1) {
-		G::mulVecConstRef(out, pts, sc, n);
-		return;
-	}
-	std::vector<G> part(nt);
-	parallelFor(n, MIN_CHUNK, [&](size_t begin, size_t end, size_t tid) {
-		G::mulVecConstRef(part[tid], pts + begin, sc + begin, end - begin);
-	});
-	out = part[0];
-	for (size_t i = 1; i < nt; i++) out += part[i];
+	G::mulVecConstRef(out, pts, sc, n);
 }
 
 template<class T>

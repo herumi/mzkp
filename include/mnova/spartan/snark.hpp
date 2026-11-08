@@ -117,6 +117,7 @@ struct RelaxedR1CSSNARK {
 		const size_t nx = log2ceil(numCons);
 		const size_t nvLog = log2ceil(numVars);
 		const size_t ny = nvLog + 1;
+		(void)ny; // used by the assert below
 
 		TR T("RelaxedR1CSSNARK");
 		T.absorb("vk", pk.vkDigest);

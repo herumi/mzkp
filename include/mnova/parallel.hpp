@@ -1,0 +1,229 @@
+#pragma once
+/**
+	@file
+	@brief a small thread pool and parallelFor for the prover (std::thread, no OpenMP)
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	parallelFor(n, minChunk, f) calls f(begin, end, tid) on at most getNumThreads() chunks of [0, n) of at least minChunk elements.
+	The chunks are run by a persistent pool of worker threads (lazily created) and the calling thread.
+	A parallelFor called from a worker (nested) runs serially on the caller.
+	The number of threads is MNOVA_NUM_THREADS (environment variable) or the hardware concurrency (at most MAX_THREADS) ; setNumThreads() overrides it.
+	The pool is also registered to mcl (mcl::ec::setParallelFor by registerMclParallelFor, called by initAll and setNumThreads),
+	so the MSM of mcl (mulVec) runs its windows and point chunks on the pool.
+*/
+#include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <vector>
+#include <functional>
+#include <stdlib.h>
+#include <stdint.h>
+#include <mcl/bn.hpp> // mcl::ec::setParallelFor
+
+namespace mnova {
+
+namespace local {
+
+static const size_t MAX_THREADS = 64;
+
+inline size_t defaultNumThreads()
+{
+	const char *e = getenv("MNOVA_NUM_THREADS");
+	if (e) {
+		long v = atol(e);
+		if (v > 0) return size_t(v) > MAX_THREADS ? MAX_THREADS : size_t(v);
+	}
+	size_t n = std::thread::hardware_concurrency();
+	if (n == 0) n = 1;
+	if (n > MAX_THREADS) n = MAX_THREADS;
+	return n;
+}
+
+inline size_t& numThreadsStorage()
+{
+	static size_t n = 0;
+	return n;
+}
+
+inline bool& inParallelFlag()
+{
+	static thread_local bool f = false;
+	return f;
+}
+
+/*
+	the pool : the workers wait for a generation change and run task(tid) for their tid
+*/
+class ThreadPool {
+	std::vector<std::thread> th_;
+	std::mutex callerMutex_;
+	std::mutex m_;
+	std::condition_variable cvStart_;
+	std::condition_variable cvDone_;
+	const std::function<void(size_t)> *task_;
+	size_t numActive_; // the number of chunks of the current task (the workers with tid < numActive_ - 1 run ; the caller runs the last one)
+	size_t remaining_;
+	uint64_t gen_;
+	bool stop_;
+	void worker(size_t tid)
+	{
+		inParallelFlag() = true;
+		uint64_t seen = 0;
+		for (;;) {
+			const std::function<void(size_t)> *task;
+			{
+				std::unique_lock<std::mutex> lk(m_);
+				cvStart_.wait(lk, [&]{ return stop_ || gen_ != seen; });
+				if (stop_) return;
+				seen = gen_;
+				if (tid + 1 >= numActive_) continue; // not used by this task
+				task = task_;
+			}
+			(*task)(tid);
+			{
+				std::lock_guard<std::mutex> lk(m_);
+				remaining_--;
+				if (remaining_ == 0) cvDone_.notify_all();
+			}
+		}
+	}
+public:
+	ThreadPool() : task_(0), numActive_(0), remaining_(0), gen_(0), stop_(false) {}
+	~ThreadPool()
+	{
+		{
+			std::lock_guard<std::mutex> lk(m_);
+			stop_ = true;
+		}
+		cvStart_.notify_all();
+		for (size_t i = 0; i < th_.size(); i++) th_[i].join();
+	}
+	size_t numWorkers() const { return th_.size(); }
+	void setNumWorkers(size_t n)
+	{
+		std::lock_guard<std::mutex> callerLock(callerMutex_);
+		while (th_.size() < n) {
+			size_t tid = th_.size();
+			th_.push_back(std::thread([this, tid]{ worker(tid); }));
+		}
+	}
+	// run task(tid) for tid < numChunks : the workers take tid < numChunks - 1 and the caller takes numChunks - 1
+	// (concurrent callers are serialized by callerMutex_)
+	void run(const std::function<void(size_t)>& task, size_t numChunks)
+	{
+		std::lock_guard<std::mutex> callerLock(callerMutex_);
+		{
+			std::lock_guard<std::mutex> lk(m_);
+			task_ = &task;
+			numActive_ = numChunks;
+			remaining_ = numChunks - 1;
+			gen_++;
+		}
+		cvStart_.notify_all();
+		{
+			// a nested parallelFor in the caller's chunk runs serially
+			bool& flag = inParallelFlag();
+			const bool saved = flag;
+			flag = true;
+			task(numChunks - 1);
+			flag = saved;
+		}
+		std::unique_lock<std::mutex> lk(m_);
+		cvDone_.wait(lk, [&]{ return remaining_ == 0; });
+	}
+};
+
+inline ThreadPool& threadPool()
+{
+	static ThreadPool pool;
+	return pool;
+}
+
+} // mnova::local
+
+inline size_t getNumThreads()
+{
+	size_t& n = local::numThreadsStorage();
+	if (n == 0) n = local::defaultNumThreads();
+	return n;
+}
+
+namespace local {
+
+// the number of chunks that parallelFor(n, minChunk) uses
+inline size_t numChunks(size_t n, size_t minChunk)
+{
+	if (inParallelFlag()) return 1;
+	size_t nt = getNumThreads();
+	if (minChunk == 0) minChunk = 1;
+	size_t maxT = n / minChunk;
+	if (maxT < nt) nt = maxT;
+	return nt <= 1 ? 1 : nt;
+}
+
+} // mnova::local
+
+/*
+	f(begin, end, tid) for the chunks [begin, end) of [0, n), tid < local::numChunks(n, minChunk)
+*/
+template<class Func>
+void parallelFor(size_t n, size_t minChunk, const Func& f)
+{
+	const size_t nt = local::numChunks(n, minChunk);
+	if (nt <= 1) {
+		if (n > 0) f(size_t(0), n, size_t(0));
+		return;
+	}
+	local::ThreadPool& pool = local::threadPool();
+	if (pool.numWorkers() < nt - 1) pool.setNumWorkers(nt - 1);
+	const size_t q = n / nt;
+	const size_t r = n % nt;
+	std::function<void(size_t)> task = [&](size_t t) {
+		const size_t begin = q * t + (t < r ? t : r);
+		const size_t end = begin + q + (t < r ? 1 : 0);
+		f(begin, end, t);
+	};
+	pool.run(task, nt);
+}
+
+/*
+	a parallel reduction : part[tid] (initialized by zero) is accumulated by f(begin, end, part[tid]) and
+	the parts are summed by += in the order of tid (the result does not depend on the number of threads if + is associative and commutative)
+*/
+template<class T, class Func>
+T parallelSum(const T& zero, size_t n, size_t minChunk, const Func& f)
+{
+	const size_t nt = local::numChunks(n, minChunk);
+	std::vector<T> part(nt, zero);
+	parallelFor(n, minChunk, [&](size_t begin, size_t end, size_t tid) { f(begin, end, part[tid]); });
+	T s = part[0];
+	for (size_t i = 1; i < nt; i++) s += part[i];
+	return s;
+}
+
+namespace local {
+
+// the parallel-for of mcl by the pool (a call from a worker runs serially)
+inline void mclParallelFor(mcl::ec::ParallelForTask task, void *arg, size_t n)
+{
+	parallelFor(n, 1, [&](size_t begin, size_t end, size_t tid) { task(begin, end, tid, arg); });
+}
+
+} // mnova::local
+
+// register the pool to mcl (the MSM of mcl uses it)
+inline void registerMclParallelFor()
+{
+	mcl::ec::setParallelFor(local::mclParallelFor, getNumThreads());
+}
+
+// the number of threads used by parallelFor (0 : the default)
+inline void setNumThreads(size_t n)
+{
+	local::numThreadsStorage() = n > local::MAX_THREADS ? local::MAX_THREADS : n;
+	registerMclParallelFor();
+}
+
+} // mnova
