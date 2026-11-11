@@ -303,30 +303,42 @@ private:
 			}
 		}
 	}
-	// M~(rx, ry) = sum_row eq(rx)[row] sum_(col, val) eq(ry)[col] val
+	/*
+		M~(rx, ry) = sum_row eq(rx)[row] sum_(col, val) eq(ry)[col] val for M = A, B, C
+		This is the O(nnz) part of the verifier, so the rows are split into chunks of about PAR_MIN_NNZ nonzeros or more.
+	*/
 	static void evaluateMatrices(F& evA, F& evB, F& evC, const R1CSShape<F>& S, const std::vector<F>& rx, const std::vector<F>& ry)
 	{
 		std::vector<F> Tx, Ty;
 		EqPoly<F>::evals(Tx, rx);
 		EqPoly<F>::evals(Ty, ry);
 		assert(Tx.size() == S.numCons && Ty.size() == 2 * S.numVars);
-		evaluateMatrix(evA, S.A, Tx, Ty);
-		evaluateMatrix(evB, S.B, Tx, Ty);
-		evaluateMatrix(evC, S.C, Tx, Ty);
-	}
-	static void evaluateMatrix(F& out, const SparseMatrix<F>& M, const std::vector<F>& Tx, const std::vector<F>& Ty)
-	{
-		out.clear();
-		F t, s;
-		for (uint32_t row = 0; row < M.numRows; row++) {
-			s.clear();
-			for (uint32_t k = M.rowPtr[row]; k < M.rowPtr[row + 1]; k++) {
-				F::mul(t, M.val[k], Ty[M.colIdx[k]]);
-				s += t;
+		const size_t PAR_MIN_NNZ = 32768;
+		const size_t numRows = S.numCons;
+		const size_t nnz = S.A.nnz() + S.B.nnz() + S.C.nnz();
+		const size_t maxChunks = nnz / PAR_MIN_NNZ;
+		const size_t minRows = maxChunks <= 1 ? numRows : (numRows + maxChunks - 1) / maxChunks;
+		const SparseMatrix<F> *M[3] = { &S.A, &S.B, &S.C };
+		typedef local::Sum3<F> Sum3;
+		const Sum3 acc = parallelSum<Sum3>(Sum3(), numRows, minRows, [&](size_t begin, size_t end, Sum3& sum) {
+			F t, s;
+			for (int j = 0; j < 3; j++) {
+				const SparseMatrix<F>& m = *M[j];
+				F& out = sum.v[j];
+				for (size_t row = begin; row < end; row++) {
+					s.clear();
+					for (uint32_t k = m.rowPtr[row]; k < m.rowPtr[row + 1]; k++) {
+						F::mul(t, m.val[k], Ty[m.colIdx[k]]);
+						s += t;
+					}
+					F::mul(t, s, Tx[row]);
+					out += t;
+				}
 			}
-			F::mul(t, s, Tx[row]);
-			out += t;
-		}
+		});
+		evA = acc.v[0];
+		evB = acc.v[1];
+		evC = acc.v[2];
 	}
 };
 

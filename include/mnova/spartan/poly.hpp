@@ -29,9 +29,9 @@ namespace local {
 
 static const size_t PAR_MIN_CHUNK = 4096; // the minimum size of a chunk of the linear passes
 /*
-	the minimum size of a chunk of a doubling step of EqPoly::evals (parallel if len >= 2 EQ_PAR_MIN_CHUNK).
-	A step is only about 25 nsec per element, and waking a sleeping worker costs 0.2 msec or more,
-	so the small steps (the only ones in the verifier) are faster on the caller.
+	the minimum size of a chunk of EqPoly::evals (parallel if the size is 2 EQ_PAR_MIN_CHUNK or more).
+	An element costs only about 15 nsec, and waking a sleeping worker costs 0.2 msec or more,
+	so the small ones are faster on the caller.
 */
 #ifndef MNOVA_EQ_PAR_MIN_CHUNK
 	#define MNOVA_EQ_PAR_MIN_CHUNK 32768
@@ -59,41 +59,52 @@ inline F innerProduct(const std::vector<F>& a, const F *b, size_t n) { return in
 
 template<class F>
 struct EqPoly {
-	// evals[i] = eq~(r, bits(i)) for i < 2^n, bits MSB first
-	static void evals(std::vector<F>& out, const F *r, size_t n)
+	// p[i] = p[0] eq~(r, bits(i)) for i < 2^n, bits MSB first (in place, p[0] is the input)
+	static void expand(F *p, const F *r, size_t n)
 	{
-		out.resize(size_t(1) << n);
-		out[0] = 1;
 		size_t len = 1;
-		std::vector<F> tmp;
 		for (size_t j = 0; j < n; j++) {
-			// double : out[2i] = out[i] (1 - r_j), out[2i+1] = out[i] r_j
-			if (local::numChunks(len, local::EQ_PAR_MIN_CHUNK) > 1) {
-				// out of place for the parallel chunks
-				tmp.resize(2 * len);
-				const F *src = out.data();
-				F *dst = tmp.data();
-				const F& rj = r[j];
-				parallelFor(len, local::EQ_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
-					for (size_t i = begin; i < end; i++) {
-						F t;
-						F::mul(t, src[i], rj);
-						dst[2 * i + 1] = t;
-						F::sub(dst[2 * i], src[i], t);
-					}
-				});
-				std::copy(tmp.begin(), tmp.begin() + 2 * len, out.begin());
-			} else {
-				for (size_t i = len; i > 0; ) {
-					i--;
-					F t;
-					F::mul(t, out[i], r[j]);
-					out[2 * i + 1] = t;
-					F::sub(out[2 * i], out[i], t);
-				}
+			// double : p[2i] = p[i] (1 - r_j), p[2i+1] = p[i] r_j
+			for (size_t i = len; i > 0; ) {
+				i--;
+				F t;
+				F::mul(t, p[i], r[j]);
+				p[2 * i + 1] = t;
+				F::sub(p[2 * i], p[i], t);
 			}
 			len *= 2;
 		}
+	}
+	/*
+		evals[i] = eq~(r, bits(i)) for i < 2^n, bits MSB first
+		parallel : eq~(r, (hi, lo)) = eq~(r[0..a), hi) eq~(r[a..n), lo), so the 2^a values of the top a bits are computed first
+		and each block of 2^(n-a) is expanded in place from its top value by one parallelFor
+		(doubling step by step in parallel was slower than the serial code : a wake-up of the workers and a copy per step)
+	*/
+	static void evals(std::vector<F>& out, const F *r, size_t n)
+	{
+		const size_t N = size_t(1) << n;
+		out.resize(N);
+		const size_t numChunks = local::numChunks(N, local::EQ_PAR_MIN_CHUNK);
+		size_t a = 0;
+		while ((size_t(1) << a) < numChunks) a++;
+		if (a == 0) {
+			out[0] = 1;
+			expand(out.data(), r, n);
+			return;
+		}
+		const size_t m = n - a;
+		std::vector<F> head(size_t(1) << a);
+		head[0] = 1;
+		expand(head.data(), r, a);
+		F *dst = out.data();
+		parallelFor(head.size(), 1, [&](size_t begin, size_t end, size_t) {
+			for (size_t hi = begin; hi < end; hi++) {
+				F *p = dst + (hi << m);
+				p[0] = head[hi];
+				expand(p, r + a, m);
+			}
+		});
 	}
 	static void evals(std::vector<F>& out, const std::vector<F>& r) { evals(out, r.data(), r.size()); }
 	static void evaluate(F& out, const F *r, const F *x, size_t n)
