@@ -28,6 +28,15 @@ inline size_t log2ceil(size_t n)
 namespace local {
 
 static const size_t PAR_MIN_CHUNK = 4096; // the minimum size of a chunk of the linear passes
+/*
+	the minimum size of a chunk of a doubling step of EqPoly::evals (parallel if len >= 2 EQ_PAR_MIN_CHUNK).
+	A step is only about 25 nsec per element, and waking a sleeping worker costs 0.2 msec or more,
+	so the small steps (the only ones in the verifier) are faster on the caller.
+*/
+#ifndef MNOVA_EQ_PAR_MIN_CHUNK
+	#define MNOVA_EQ_PAR_MIN_CHUNK 32768
+#endif
+static const size_t EQ_PAR_MIN_CHUNK = MNOVA_EQ_PAR_MIN_CHUNK;
 
 // sum_{i<n} a[i] b[i] (parallel)
 template<class F>
@@ -59,13 +68,13 @@ struct EqPoly {
 		std::vector<F> tmp;
 		for (size_t j = 0; j < n; j++) {
 			// double : out[2i] = out[i] (1 - r_j), out[2i+1] = out[i] r_j
-			if (local::numChunks(len, local::PAR_MIN_CHUNK) > 1) {
+			if (local::numChunks(len, local::EQ_PAR_MIN_CHUNK) > 1) {
 				// out of place for the parallel chunks
 				tmp.resize(2 * len);
 				const F *src = out.data();
 				F *dst = tmp.data();
 				const F& rj = r[j];
-				parallelFor(len, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				parallelFor(len, local::EQ_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 					for (size_t i = begin; i < end; i++) {
 						F t;
 						F::mul(t, src[i], rj);

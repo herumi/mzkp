@@ -54,13 +54,15 @@ inline bool& inParallelFlag()
 }
 
 /*
-	the pool : the workers wait for a generation change and run task(tid) for their tid
+	the pool : the worker tid waits on its own condition variable for a generation change of a task that uses it and runs task(tid).
+	run() wakes only the numChunks - 1 workers it uses : waking all the workers (notify_all on a shared condition variable) costs about 0.5 msec
+	if they are asleep and slows down the serial code that follows by about 1 msec (64 threads), which matters for the verifier.
 */
 class ThreadPool {
 	std::vector<std::thread> th_;
 	std::mutex callerMutex_;
 	std::mutex m_;
-	std::condition_variable cvStart_;
+	std::condition_variable cvStart_[MAX_THREADS]; // cvStart_[tid] for the worker tid
 	std::condition_variable cvDone_;
 	const std::function<void(size_t)> *task_;
 	size_t numActive_; // the number of chunks of the current task (the workers with tid < numActive_ - 1 run ; the caller runs the last one)
@@ -75,10 +77,10 @@ class ThreadPool {
 			const std::function<void(size_t)> *task;
 			{
 				std::unique_lock<std::mutex> lk(m_);
-				cvStart_.wait(lk, [&]{ return stop_ || gen_ != seen; });
+				// gen_ and numActive_ do not change while the task is running, so a worker runs a task at most once
+				cvStart_[tid].wait(lk, [&]{ return stop_ || (gen_ != seen && tid + 1 < numActive_); });
 				if (stop_) return;
 				seen = gen_;
-				if (tid + 1 >= numActive_) continue; // not used by this task
 				task = task_;
 			}
 			(*task)(tid);
@@ -97,7 +99,7 @@ public:
 			std::lock_guard<std::mutex> lk(m_);
 			stop_ = true;
 		}
-		cvStart_.notify_all();
+		for (size_t i = 0; i < th_.size(); i++) cvStart_[i].notify_one();
 		for (size_t i = 0; i < th_.size(); i++) th_[i].join();
 	}
 	size_t numWorkers() const { return th_.size(); }
@@ -121,7 +123,7 @@ public:
 			remaining_ = numChunks - 1;
 			gen_++;
 		}
-		cvStart_.notify_all();
+		for (size_t i = 0; i + 1 < numChunks; i++) cvStart_[i].notify_one();
 		{
 			// a nested parallelFor in the caller's chunk runs serially
 			bool& flag = inParallelFlag();
