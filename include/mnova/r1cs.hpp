@@ -1076,4 +1076,41 @@ private:
 	}
 };
 
+/*
+	a random satisfying relaxed pair made in advance (R1CS::sampleRandomInstanceWitness, which costs two MSMs and does not depend on the witness to prove).
+	The zero-knowledge provers (DirectSNARK, CompressedSNARK) fold it into the pair to prove.
+	A pair must be used only once (two proofs with the same pair reveal the witnesses), so take() moves it out and clears this object.
+*/
+template<class E>
+struct RandomRelaxedPair {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	RelaxedR1CSInstance<E> U;
+	RelaxedR1CSWitness<E> W;
+	bool ready;
+	RandomRelaxedPair() : ready(false) {}
+	void clear()
+	{
+		U = RelaxedR1CSInstance<E>();
+		W = RelaxedR1CSWitness<E>();
+		ready = false;
+	}
+	bool make(const R1CSShape<F>& S, const CommitmentKey<G>& ck)
+	{
+		ready = R1CS<E>::sampleRandomInstanceWitness(U, W, S, ck);
+		if (!ready) clear();
+		return ready;
+	}
+	// move the pair to (outU, outW) ; false if it is not ready or it is not for S (then nothing is changed)
+	bool take(RelaxedR1CSInstance<E>& outU, RelaxedR1CSWitness<E>& outW, const R1CSShape<F>& S)
+	{
+		if (!ready) return false;
+		if (W.W.size() != S.numVars || W.E_.size() != S.numCons || U.X.size() != S.numIO) return false;
+		outU = std::move(U);
+		outW = std::move(W);
+		clear();
+		return true;
+	}
+};
+
 } // mnova

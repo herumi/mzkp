@@ -66,11 +66,38 @@ struct CompressedSNARKT {
 		return true;
 	}
 	/*
+		the part of prove which does not depend on the IVC proof (the random relaxed pairs of both curves).
+		precompute() can be called while the IVC steps are running, and prove(..., &pre) uses it and clears it (a pair is used only once).
+		prove with pre = null or with a used pre samples the pairs by itself.
+	*/
+	struct Precomputed {
+		RandomRelaxedPair<E1> pair1;
+		RandomRelaxedPair<E2> pair2;
+		F1 digest1; // of the public parameters
+		F2 digest2;
+		bool isReady() const { return pair1.ready && pair2.ready; }
+		void clear()
+		{
+			pair1.clear();
+			pair2.clear();
+		}
+	};
+	static bool precompute(Precomputed& pre, const PP& pp)
+	{
+		pre.digest1 = pp.digest1;
+		pre.digest2 = pp.digest2;
+		if (pre.pair1.make(pp.shape1, pp.ck1) && pre.pair2.make(pp.shape2, pp.ck2)) return true;
+		pre.clear();
+		return false;
+	}
+	/*
 		prove from the IVC proof rs (rs must be verifiable ; it is not checked here)
 	*/
-	bool prove(const PP& pp, const ProverKey& pk, const RS& rs)
+	bool prove(const PP& pp, const ProverKey& pk, const RS& rs, Precomputed *pre = 0)
 	{
 		if (rs.i == 0) return false;
+		// ready pairs for other parameters are a misuse
+		if (pre && (pre->pair1.ready || pre->pair2.ready) && (pre->digest1 != pp.digest1 || pre->digest2 != pp.digest2)) return false;
 		// 1. fold the latest primary pair
 		rU1 = rs.rU1;
 		lu1 = rs.lu1;
@@ -86,7 +113,9 @@ struct CompressedSNARKT {
 		RelaxedR1CSWitness<E1> Wn1;
 		{
 			RelaxedR1CSWitness<E1> lwr1;
-			if (!R1CS<E1>::sampleRandomInstanceWitness(lur1, lwr1, pp.shape1, pp.ck1)) return false;
+			if (!(pre && pre->pair1.take(lur1, lwr1, pp.shape1))) {
+				if (!R1CS<E1>::sampleRandomInstanceWitness(lur1, lwr1, pp.shape1, pp.ck1)) return false;
+			}
 			F1 rT;
 			rT.setByCSPRNG();
 			if (!NIFSRelaxed1::prove(Tn1, Un1, Wn1, pp.ck1, pp.digest1, pp.shape1, Uf1, Wf1, lur1, lwr1, rT)) return false;
@@ -96,7 +125,9 @@ struct CompressedSNARKT {
 		RelaxedR1CSWitness<E2> Wn2;
 		{
 			RelaxedR1CSWitness<E2> lwr2;
-			if (!R1CS<E2>::sampleRandomInstanceWitness(lur2, lwr2, pp.shape2, pp.ck2)) return false;
+			if (!(pre && pre->pair2.take(lur2, lwr2, pp.shape2))) {
+				if (!R1CS<E2>::sampleRandomInstanceWitness(lur2, lwr2, pp.shape2, pp.ck2)) return false;
+			}
 			F2 rT;
 			rT.setByCSPRNG();
 			if (!NIFSRelaxed2::prove(Tn2, Un2, Wn2, pp.ck2, pp.digest2, pp.shape2, rs.rU2, rs.rW2, lur2, lwr2, rT)) return false;

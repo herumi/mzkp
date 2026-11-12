@@ -201,10 +201,26 @@ struct DirectSNARKT {
 		return S::setup(pk.pk, vk.vk, pp.ck, pp.shape);
 	}
 	/*
+		the part of prove which does not depend on the witness (the random relaxed pair : two MSMs of the size of the circuit).
+		precompute() can be called before the witness is known, and prove(..., &pre) uses it and clears it (a pair is used only once).
+		prove with pre = null or with a used pre samples the pair by itself.
+	*/
+	struct Precomputed {
+		RandomRelaxedPair<E> pair;
+		uint8_t digest[32]; // of the public parameters
+		bool isReady() const { return pair.ready; }
+		void clear() { pair.clear(); }
+	};
+	static bool precompute(Precomputed& pre, const PP& pp)
+	{
+		memcpy(pre.digest, pp.digest, 32);
+		return pre.pair.make(pp.shape, pp.ck);
+	}
+	/*
 		prove : the circuit c holds the values of the public inputs and the private witness
 		X (optional) receives the public inputs
 	*/
-	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0)
+	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0, Precomputed *pre = 0)
 	{
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
@@ -216,13 +232,13 @@ struct DirectSNARKT {
 			cs.getWitness(w.W, u.X);
 		}
 		if (X) *X = u.X;
-		return proveStrict(pp, pk, u, w);
+		return proveStrict(pp, pk, u, w, pre);
 	}
 	/*
 		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape (for a shape made outside)
 		return false if (W, X) does not satisfy the shape
 	*/
-	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X)
+	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, Precomputed *pre = 0)
 	{
 		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
 		if (!pp.shape.isSatZ(W.data(), F(1), X.data(), 0)) return false;
@@ -230,12 +246,14 @@ struct DirectSNARKT {
 		R1CSWitness<E> w;
 		w.W = W;
 		u.X = X;
-		return proveStrict(pp, pk, u, w);
+		return proveStrict(pp, pk, u, w, pre);
 	}
 private:
 	// u.X and w.W are set
-	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w)
+	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w, Precomputed *pre)
 	{
+		// a ready pair for other parameters is a misuse
+		if (pre && pre->isReady() && memcmp(pre->digest, pp.digest, 32) != 0) return false;
 		// 1. the strict pair
 		w.rW.setByCSPRNG();
 		if (!w.commit(u.commW, pp.ck)) return false;
@@ -249,7 +267,9 @@ private:
 		RelaxedR1CSWitness<E> Wn;
 		{
 			RelaxedR1CSWitness<E> Wr;
-			if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck)) return false;
+			if (!(pre && pre->pair.take(Ur, Wr, pp.shape))) {
+				if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck)) return false;
+			}
 			F rT;
 			rT.setByCSPRNG();
 			if (!NIFS::prove(T, Un, Wn, pp.ck, pp.digestF, pp.shape, U1, W1, Ur, Wr, rT)) return false;

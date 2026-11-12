@@ -259,6 +259,15 @@ void testDirect(const char *name, const DirectPublicParams& pp, const CubicFiles
 	CYBOZU_TEST_ASSERT(ds.prove(pp, pk, W, X));
 	CYBOZU_TEST_ASSERT(ds.verify(vk, pp, X));
 	printf("%s : proof %zu bytes\n", name, ds.getSerializedByteSize());
+	// the precomputed random pair
+	{
+		typename DS::Precomputed pre;
+		CYBOZU_TEST_ASSERT(DS::precompute(pre, pp));
+		DS d1;
+		CYBOZU_TEST_ASSERT(d1.prove(pp, pk, W, X, &pre));
+		CYBOZU_TEST_ASSERT(!pre.isReady());
+		CYBOZU_TEST_ASSERT(d1.verify(vk, pp, X));
+	}
 	// the public values
 	{
 		std::vector<Fr> X2 = X;

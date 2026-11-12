@@ -58,6 +58,41 @@ CYBOZU_TEST_AUTO(compressed)
 	clk.end();
 	printf("compressed verify %.1f msec\n", msec(clk));
 	CYBOZU_TEST_ASSERT(zOut == zIVC);
+	// the precomputed random pairs
+	{
+		CompressedSNARK::Precomputed pre;
+		CYBOZU_TEST_ASSERT(!pre.isReady());
+		clk.clear();
+		clk.begin();
+		CYBOZU_TEST_ASSERT(CompressedSNARK::precompute(pre, pp));
+		clk.end();
+		const double preMsec = msec(clk);
+		CYBOZU_TEST_ASSERT(pre.isReady());
+		const RelaxedR1CSInstance<BnEngine> U1 = pre.pair1.U;
+		const RelaxedR1CSInstance<GrumpkinEngine> U2 = pre.pair2.U;
+		CompressedSNARK cs2;
+		clk.clear();
+		clk.begin();
+		CYBOZU_TEST_ASSERT(cs2.prove(pp, pk, snark, &pre));
+		clk.end();
+		printf("compressed precompute %.1f msec, prove with it %.1f msec\n", preMsec, msec(clk));
+		CYBOZU_TEST_ASSERT(cs2.lur1 == U1);
+		CYBOZU_TEST_ASSERT(cs2.lur2 == U2);
+		CYBOZU_TEST_ASSERT(!pre.isReady()); // only once
+		std::vector<F> z2;
+		CYBOZU_TEST_ASSERT(cs2.verify(z2, vk, pp, numSteps, z0));
+		CYBOZU_TEST_ASSERT(z2 == zIVC);
+		// a used one : prove samples new pairs
+		CompressedSNARK cs3;
+		CYBOZU_TEST_ASSERT(cs3.prove(pp, pk, snark, &pre));
+		CYBOZU_TEST_ASSERT(!(cs3.lur1 == U1));
+		CYBOZU_TEST_ASSERT(cs3.verify(z2, vk, pp, numSteps, z0));
+		// pairs for other parameters are rejected
+		CYBOZU_TEST_ASSERT(CompressedSNARK::precompute(pre, pp));
+		pre.digest1 += 1;
+		CYBOZU_TEST_ASSERT(!cs3.prove(pp, pk, snark, &pre));
+		CYBOZU_TEST_ASSERT(pre.isReady());
+	}
 	printf("compressed proof size=%zu (IVC proof %zu)\n", cs.getSerializedByteSize(), snark.getSerializedByteSize());
 	// wrong public inputs
 	CYBOZU_TEST_ASSERT(!cs.verify(zOut, vk, pp, numSteps + 1, z0));

@@ -99,6 +99,40 @@ void testCubic()
 	CYBOZU_TEST_EQUAL(X.size(), 1u);
 	CYBOZU_TEST_EQUAL(X[0], F(35));
 	CYBOZU_TEST_ASSERT(ds.verify(vk, pp, X));
+	// the precomputed random pair
+	{
+		typename DS::Precomputed pre;
+		CYBOZU_TEST_ASSERT(!pre.isReady());
+		CYBOZU_TEST_ASSERT(DS::precompute(pre, pp));
+		CYBOZU_TEST_ASSERT(pre.isReady());
+		const RelaxedR1CSInstance<E> Ur = pre.pair.U;
+		DS d1;
+		CYBOZU_TEST_ASSERT(d1.prove(pp, pk, c, 0, &pre));
+		CYBOZU_TEST_ASSERT(d1.verify(vk, pp, X));
+		CYBOZU_TEST_ASSERT(d1.Ur == Ur); // the pair was used
+		CYBOZU_TEST_ASSERT(!pre.isReady()); // only once
+		CYBOZU_TEST_ASSERT(pre.pair.W.W.empty());
+		// a used pair : prove samples a new one
+		DS d2;
+		CYBOZU_TEST_ASSERT(d2.prove(pp, pk, c, 0, &pre));
+		CYBOZU_TEST_ASSERT(d2.verify(vk, pp, X));
+		CYBOZU_TEST_ASSERT(!(d2.Ur == Ur));
+		// a failed prove does not use the pair
+		CYBOZU_TEST_ASSERT(DS::precompute(pre, pp));
+		CubicCircuit<F> bad = c;
+		bad.y = F(36);
+		DS d3;
+		CYBOZU_TEST_ASSERT(!d3.prove(pp, pk, bad, 0, &pre));
+		CYBOZU_TEST_ASSERT(pre.isReady());
+		// a pair for other parameters is rejected
+		pre.digest[0] ^= 1;
+		CYBOZU_TEST_ASSERT(!d3.prove(pp, pk, c, 0, &pre));
+		CYBOZU_TEST_ASSERT(pre.isReady());
+		pre.digest[0] ^= 1;
+		CYBOZU_TEST_ASSERT(d3.prove(pp, pk, c, 0, &pre));
+		CYBOZU_TEST_ASSERT(d3.verify(vk, pp, X));
+		CYBOZU_TEST_ASSERT(!pre.isReady());
+	}
 	// wrong public input
 	std::vector<F> X2(1, F(36));
 	CYBOZU_TEST_ASSERT(!ds.verify(vk, pp, X2));
