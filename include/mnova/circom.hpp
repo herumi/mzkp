@@ -139,6 +139,7 @@ struct CircomR1CST {
 			numCons = r.readU32();
 			if (!r.ok) return false;
 		}
+		if (numCons > sec[2].size / 12) return false; // a constraint has 3 counters
 		const uint64_t numPub = uint64_t(numPubOut) + numPubIn;
 		if (numWires == 0 || numPub + 1 >= numWires) return false; // no private wire
 		const uint32_t numIO = uint32_t(numPub);

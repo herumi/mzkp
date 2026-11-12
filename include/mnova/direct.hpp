@@ -72,6 +72,20 @@ struct DirectPublicParamsT {
 		srs.size() must be at least keySize(preprocessing)
 	*/
 	bool setupKZG(const Circuit<F>& c, const KZGSRS& srs, bool preprocessing = false) { return setupInternal(c, &srs, preprocessing); }
+	/*
+		setup from an R1CS shape made outside (e.g. loaded from a Circom .r1cs file by mnova/circom.hpp)
+		The witness is given to DirectSNARKT::prove(pp, pk, W, X).
+	*/
+	bool setup(const R1CSShape<F>& s, bool preprocessing = false)
+	{
+		shape = s;
+		return setupKey(0, preprocessing);
+	}
+	bool setupKZG(const R1CSShape<F>& s, const KZGSRS& srs, bool preprocessing = false)
+	{
+		shape = s;
+		return setupKey(&srs, preprocessing);
+	}
 	bool isKZG() const { return ck.isKZG(); }
 	// the number of generators of the commitment key (the padded size, or sparkSize() if preprocessing)
 	size_t keySize(bool preprocessing) const
@@ -90,6 +104,12 @@ private:
 		cs.checkSat = false; // the values may be dummy
 		if (!c.synthesize(cs)) return false;
 		if (!cs.getShape(shape)) return false;
+		return setupKey(srs, preprocessing);
+	}
+	// make the commitment key and the digest for shape
+	bool setupKey(const KZGSRS *srs, bool preprocessing)
+	{
+		if (shape.numCons == 0 || shape.numVars == 0) return false;
 		if (shape.numIO + 1 > local::nextPow2(shape.numVars)) return false; // (u, X) must fit in the second half of z (Spartan)
 		const size_t n = keySize(preprocessing);
 		if (srs) {
@@ -186,7 +206,6 @@ struct DirectSNARKT {
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0)
 	{
-		// 1. the strict pair
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
 		{
@@ -195,11 +214,32 @@ struct DirectSNARKT {
 			if (!cs.ok) return false;
 			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
 			cs.getWitness(w.W, u.X);
-			w.rW.setByCSPRNG();
-			if (!w.commit(u.commW, pp.ck)) return false;
 		}
-		commW = u.commW;
 		if (X) *X = u.X;
+		return proveStrict(pp, pk, u, w);
+	}
+	/*
+		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape (for a shape made outside)
+		return false if (W, X) does not satisfy the shape
+	*/
+	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X)
+	{
+		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
+		if (!pp.shape.isSatZ(W.data(), F(1), X.data(), 0)) return false;
+		R1CSInstance<E> u;
+		R1CSWitness<E> w;
+		w.W = W;
+		u.X = X;
+		return proveStrict(pp, pk, u, w);
+	}
+private:
+	// u.X and w.W are set
+	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w)
+	{
+		// 1. the strict pair
+		w.rW.setByCSPRNG();
+		if (!w.commit(u.commW, pp.ck)) return false;
+		commW = u.commW;
 		RelaxedR1CSInstance<E> U1;
 		RelaxedR1CSWitness<E> W1;
 		U1.setFromR1CS(u);
@@ -220,6 +260,7 @@ struct DirectSNARKT {
 		// 4. the SNARK
 		return S::prove(snark, pp.ck, pk.pk, pp.shape, Un, Wn);
 	}
+public:
 	// verify the proof with the public inputs X
 	bool verify(const VerifierKey& vk, const PP& pp, const std::vector<F>& X) const
 	{
