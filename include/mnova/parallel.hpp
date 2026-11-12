@@ -11,9 +11,10 @@
 	A parallelFor called from a worker (nested) runs serially on the caller.
 	The number of threads is MNOVA_NUM_THREADS (environment variable) or the hardware concurrency (at most MAX_THREADS) ; setNumThreads() overrides it.
 	The pool is also registered to mcl (mcl::ec::setParallelFor by registerMclParallelFor, called by initAll and setNumThreads),
-	so the MSM of mcl (mulVec) runs its windows and point chunks on the pool.
+	so the MSM of mcl (mulVec) runs its windows and point chunks on the pool (the tasks of mcl are taken dynamically, see mclParallelFor).
 */
 #include <thread>
+#include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <vector>
@@ -207,10 +208,27 @@ T parallelSum(const T& zero, size_t n, size_t minChunk, const Func& f)
 
 namespace local {
 
-// the parallel-for of mcl by the pool (a call from a worker runs serially)
+/*
+	the parallel-for of mcl by the pool (a call from a worker runs serially)
+	The threads take the n tasks one by one from a shared counter instead of equal shares decided in advance,
+	so a slow thread (an efficiency core of a hybrid CPU) takes fewer tasks and the others do not wait for it.
+	tid < min(n, getNumThreads()) and a tid is used by one thread at a time as mcl requires.
+*/
 inline void mclParallelFor(mcl::ec::ParallelForTask task, void *arg, size_t n)
 {
-	parallelFor(n, 1, [&](size_t begin, size_t end, size_t tid) { task(begin, end, tid, arg); });
+	const size_t nt = numChunks(n, 1);
+	if (nt <= 1) {
+		if (n > 0) task(0, n, 0, arg);
+		return;
+	}
+	std::atomic<size_t> next(0);
+	parallelFor(nt, 1, [&](size_t, size_t, size_t tid) {
+		for (;;) {
+			const size_t i = next.fetch_add(1, std::memory_order_relaxed);
+			if (i >= n) break;
+			task(i, i + 1, tid, arg);
+		}
+	});
 }
 
 } // mnova::local
