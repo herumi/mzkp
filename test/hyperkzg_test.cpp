@@ -233,6 +233,16 @@ void testHyperKZG(size_t ell, bool timing)
 		Transcript<F> t("hk");
 		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t, comm, point, eval, bad));
 		bad = proof;
+		bad.w[0] += ck.h;
+		Transcript<F> t0("hk");
+		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t0, comm, point, eval, bad));
+		for (size_t i = 0; i < proof.v.size(); i++) {
+			bad = proof;
+			bad.v[i] += 1;
+			Transcript<F> ti("hk");
+			CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, ti, comm, point, eval, bad));
+		}
+		bad = proof;
 		bad.v[2] += 1;
 		Transcript<F> t2("hk");
 		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t2, comm, point, eval, bad));
@@ -270,9 +280,56 @@ void testHyperKZG(size_t ell, bool timing)
 	}
 }
 
+// divideByLinear (in place, parallel) against the definition
+CYBOZU_TEST_AUTO(divideByLinear)
+{
+	typedef HyperKZG<BnEngine> HK;
+	const size_t tbl[] = { 0, 1, 2, 3, 5, 4096, 8191, 8192, 8193, 30000, 1 << 16 };
+	const size_t saved = getNumThreads();
+	for (size_t ti = 0; ti < CYBOZU_NUM_OF_ARRAY(tbl); ti++) {
+		const size_t n = tbl[ti];
+		std::vector<F> f(n);
+		for (size_t i = 0; i < n; i++) setRand(f[i]);
+		F u;
+		setRand(u);
+		// g[i] = f[i] + u g[i + 1]
+		std::vector<F> g(n);
+		F t;
+		t.clear();
+		for (size_t i = n; i > 0; ) {
+			i--;
+			t = t * u + f[i];
+			g[i] = t;
+		}
+		const size_t threads[] = { 1, 2, 3, 7, saved };
+		for (size_t k = 0; k < CYBOZU_NUM_OF_ARRAY(threads); k++) {
+			setNumThreads(threads[k]);
+			std::vector<F> h(f);
+			HK::divideByLinear(h.data(), n, u);
+			CYBOZU_TEST_ASSERT(h == g);
+		}
+		setNumThreads(saved);
+		// f = (X - u) q + f(u) at a random point
+		if (n > 0) {
+			F x, q;
+			setRand(x);
+			q.clear();
+			t.clear();
+			for (size_t i = n; i > 0; ) {
+				i--;
+				t = t * x + f[i];
+				if (i > 0) q = q * x + g[i];
+			}
+			CYBOZU_TEST_EQUAL(t, (x - u) * q + g[0]);
+		}
+	}
+}
+
 CYBOZU_TEST_AUTO(hyperkzg)
 {
 	testHyperKZG(1, false);
+	testHyperKZG(2, false);
+	testHyperKZG(3, false);
 	testHyperKZG(4, false);
 	testHyperKZG(14, true);
 }
