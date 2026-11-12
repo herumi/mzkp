@@ -51,11 +51,11 @@ struct PoseidonNativeOps {
 */
 template<class F, class Param>
 struct Poseidon {
-	static const size_t T = Param::T;
-	static const size_t RATE = T - 1;
-	static const size_t R_F = Param::R_F;
-	static const size_t R_P = Param::R_P;
-	static const size_t N_ROUNDS = R_F + R_P;
+	static constexpr size_t T = Param::T;
+	static constexpr size_t RATE = T - 1;
+	static constexpr size_t R_F = Param::R_F;
+	static constexpr size_t R_P = Param::R_P;
+	static constexpr size_t N_ROUNDS = R_F + R_P;
 	static F rc_[N_ROUNDS * T];
 	static F mds_[T * T];
 	static bool inited_;

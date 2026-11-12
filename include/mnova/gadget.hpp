@@ -330,8 +330,8 @@ template<class F>
 struct LimbsGadget {
 	typedef Lin<F> L;
 	typedef ConstraintSystem<F> CS;
-	static const size_t B = LIMB_BITS;
-	static const size_t CB = CHUNK_BITS;
+	static constexpr size_t B = LIMB_BITS;
+	static constexpr size_t CB = CHUNK_BITS;
 	struct Limbs {
 		L l[N_LIMBS];
 	};

@@ -145,8 +145,8 @@ struct CompressedSNARKT {
 			&& blindW1 == rhs.blindW1 && blindE1 == rhs.blindE1 && blindW2 == rhs.blindW2 && blindE2 == rhs.blindE2
 			&& snark1 == rhs.snark1 && snark2 == rhs.snark2 && zn == rhs.zn;
 	}
-	static const uint32_t MAGIC = 0x7363766e; // "nvcs"
-	static const uint32_t VERSION = 2;
+	static constexpr uint32_t MAGIC = 0x7363766e; // "nvcs"
+	static constexpr uint32_t VERSION = 2;
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);

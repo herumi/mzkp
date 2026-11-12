@@ -119,8 +119,8 @@ public:
 	{
 		return shape == rhs.shape && ck == rhs.ck && memcmp(digest, rhs.digest, 32) == 0;
 	}
-	static const uint32_t MAGIC = 0x7070646e; // "ndpp"
-	static const uint32_t VERSION = 1;
+	static constexpr uint32_t MAGIC = 0x7070646e; // "ndpp"
+	static constexpr uint32_t VERSION = 1;
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);
@@ -241,8 +241,8 @@ struct DirectSNARKT {
 	{
 		return commW == rhs.commW && Ur == rhs.Ur && T == rhs.T && blindW == rhs.blindW && blindE == rhs.blindE && snark == rhs.snark;
 	}
-	static const uint32_t MAGIC = 0x7364766e; // "nvds"
-	static const uint32_t VERSION = 1;
+	static constexpr uint32_t MAGIC = 0x7364766e; // "nvds"
+	static constexpr uint32_t VERSION = 1;
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);

@@ -249,9 +249,9 @@ static const char *const BnFr_test[6] = {
 	"0cb141dde595ef50aa6611718e9ad8d1116ab4b249ba8beb773c59efadef26ba",
 };
 struct BnFr {
-	static const size_t T = ::mnova::poseidon_param::T;
-	static const size_t R_F = ::mnova::poseidon_param::R_F;
-	static const size_t R_P = ::mnova::poseidon_param::R_P;
+	static constexpr size_t T = ::mnova::poseidon_param::T;
+	static constexpr size_t R_F = ::mnova::poseidon_param::R_F;
+	static constexpr size_t R_P = ::mnova::poseidon_param::R_P;
 	static const char *const *rc() { return BnFr_rc; }
 	static const char *const *mds() { return BnFr_mds; }
 };
@@ -494,9 +494,9 @@ static const char *const BnFp_test[6] = {
 	"1b88678f6ee4f76ae10aaa100c50fa28e850619747ffa024b591fd06268d94cf",
 };
 struct BnFp {
-	static const size_t T = ::mnova::poseidon_param::T;
-	static const size_t R_F = ::mnova::poseidon_param::R_F;
-	static const size_t R_P = ::mnova::poseidon_param::R_P;
+	static constexpr size_t T = ::mnova::poseidon_param::T;
+	static constexpr size_t R_F = ::mnova::poseidon_param::R_F;
+	static constexpr size_t R_P = ::mnova::poseidon_param::R_P;
 	static const char *const *rc() { return BnFp_rc; }
 	static const char *const *mds() { return BnFp_mds; }
 };

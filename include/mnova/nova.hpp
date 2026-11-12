@@ -82,8 +82,8 @@ struct ECCircuit {
 	typedef ConstraintSystem<F> CS;
 	typedef PointGadget<G> PG;
 	typedef typename PG::Point Point;
-	static const size_t NUM_POINTS = 6;
-	static const size_t NUM_IO = 1 + 2 * NUM_POINTS;
+	static constexpr size_t NUM_POINTS = 6;
+	static constexpr size_t NUM_IO = 1 + 2 * NUM_POINTS;
 
 	struct Inputs {
 		F c; // the challenge (< 2^CHALLENGE_BITS)
@@ -483,8 +483,8 @@ public:
 	{
 		return arity == rhs.arity && shape1 == rhs.shape1 && shape2 == rhs.shape2 && ck1 == rhs.ck1 && ck2 == rhs.ck2 && memcmp(digest, rhs.digest, 32) == 0;
 	}
-	static const uint32_t MAGIC = 0x7070766e; // "nvpp"
-	static const uint32_t VERSION = 2;
+	static constexpr uint32_t MAGIC = 0x7070766e; // "nvpp"
+	static constexpr uint32_t VERSION = 2;
 	/*
 		serialize : return the written size if success else 0
 		buf = 0 returns the size
@@ -569,8 +569,8 @@ struct RecursiveSNARKT {
 		return rU1 == rhs.rU1 && rW1 == rhs.rW1 && lu1 == rhs.lu1 && lw1 == rhs.lw1 && rU2 == rhs.rU2 && rW2 == rhs.rW2
 			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi;
 	}
-	static const uint32_t MAGIC = 0x6e73766e; // "nvsn"
-	static const uint32_t VERSION = 2;
+	static constexpr uint32_t MAGIC = 0x6e73766e; // "nvsn"
+	static constexpr uint32_t VERSION = 2;
 	// serialize : return the written size if success else 0. buf = 0 returns the size
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{

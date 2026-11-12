@@ -20,7 +20,7 @@ namespace mnova {
 	The column index of R1CSShape is assigned by ConstraintSystem::getShape (aux k -> k, ONE -> numVars, input i -> numVars + 1 + i).
 */
 struct Var {
-	static const uint32_t AUX_FLAG = 0x80000000u;
+	static constexpr uint32_t AUX_FLAG = 0x80000000u;
 	uint32_t v;
 	Var() : v(0) {}
 	static Var one() { return Var(); }

@@ -338,7 +338,7 @@ struct PreprocessedR1CSSNARK {
 	typedef Transcript<F> TR;
 	typedef SparkRepr<F> Repr;
 	typedef typename Repr::template Commitment<G> ReprComm;
-	static const size_t NUM_EVALS = 15;
+	static constexpr size_t NUM_EVALS = 15;
 
 	struct ProverKey {
 		Repr repr;
