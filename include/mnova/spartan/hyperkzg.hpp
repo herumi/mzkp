@@ -124,8 +124,31 @@ struct HyperKZG {
 			});
 		}
 		proof.com.resize(ell - 1);
-		for (size_t i = 1; i < ell; i++) {
-			if (!ck.commit(proof.com[i - 1], P[i], zero)) return false;
+		{
+			/*
+				the large P[i] are committed one by one (the MSM runs on the pool) and
+				the small ones (their MSMs are not parallel) are committed at the same time by the pool
+			*/
+			const size_t SMALL = 4096;
+			size_t firstSmall = ell;
+			for (size_t i = 1; i < ell; i++) {
+				if (P[i].size() < SMALL) {
+					firstSmall = i;
+					break;
+				}
+				if (!ck.commit(proof.com[i - 1], P[i], zero)) return false;
+			}
+			if (firstSmall < ell) {
+				const size_t m = ell - firstSmall;
+				std::vector<int> ok(m, 0);
+				parallelFor(m, 1, [&](size_t begin, size_t end, size_t) {
+					for (size_t j = begin; j < end; j++) {
+						const size_t i = firstSmall + j;
+						ok[j] = ck.commit(proof.com[i - 1], P[i], zero) ? 1 : 0;
+					}
+				});
+				for (size_t j = 0; j < m; j++) if (!ok[j]) return false;
+			}
 		}
 		for (size_t i = 0; i < proof.com.size(); i++) T.absorbPoint("c", proof.com[i]);
 		F r;
@@ -159,10 +182,15 @@ struct HyperKZG {
 			qi *= q;
 		}
 		// witnesses
-		for (int k = 0; k < 3; k++) {
-			std::vector<F> h;
-			divideByLinear(h, B, u[k]);
-			if (!ck.commit(proof.w[k], h, zero)) return false;
+		{
+			// the three divisions (sequential recurrences) are done at the same time
+			std::vector<F> h[3];
+			parallelFor(3, 1, [&](size_t begin, size_t end, size_t) {
+				for (size_t k = begin; k < end; k++) divideByLinear(h[k], B, u[k]);
+			});
+			for (int k = 0; k < 3; k++) {
+				if (!ck.commit(proof.w[k], h[k], zero)) return false;
+			}
 		}
 		for (int k = 0; k < 3; k++) T.absorbPoint("W", proof.w[k]);
 		F d;

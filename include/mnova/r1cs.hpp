@@ -102,6 +102,9 @@ inline void setDigest(F& x, const uint8_t md[32])
 	v.resize(n) with zero fill
 	The default constructor of mcl::Fp and mcl::EcT does not initialize the value, so std::vector<F>::resize leaves garbage.
 */
+// the minimum size of a chunk of the element-wise loops over the vectors of a circuit (parallelFor)
+static const size_t VEC_PAR_MIN_CHUNK = 4096;
+
 template<class F>
 inline void resizeZero(std::vector<F>& v, size_t n)
 {
@@ -898,13 +901,25 @@ struct RelaxedR1CSWitness {
 		assert(W.size() == w2.W.size());
 		assert(E_.size() == T.size());
 		F s;
-		for (size_t i = 0; i < W.size(); i++) {
-			F::mul(s, w2.W[i], r);
-			W[i] += s;
-		}
-		for (size_t i = 0; i < E_.size(); i++) {
-			F::mul(s, T[i], r);
-			E_[i] += s;
+		{
+			F *pW = W.data();
+			const F *pW2 = w2.W.data();
+			parallelFor(W.size(), local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t i = begin; i < end; i++) {
+					F::mul(t, pW2[i], r);
+					pW[i] += t;
+				}
+			});
+			F *pE = E_.data();
+			const F *pT = T.data();
+			parallelFor(E_.size(), local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t i = begin; i < end; i++) {
+					F::mul(t, pT[i], r);
+					pE[i] += t;
+				}
+			});
 		}
 		F::mul(s, w2.rW, r);
 		rW += s;
@@ -921,15 +936,28 @@ struct RelaxedR1CSWitness {
 		assert(E_.size() == T.size() && E_.size() == w2.E_.size());
 		F r2, s;
 		F::sqr(r2, r);
-		for (size_t i = 0; i < W.size(); i++) {
-			F::mul(s, w2.W[i], r);
-			W[i] += s;
-		}
-		for (size_t i = 0; i < E_.size(); i++) {
-			F::mul(s, T[i], r);
-			E_[i] += s;
-			F::mul(s, w2.E_[i], r2);
-			E_[i] += s;
+		{
+			F *pW = W.data();
+			const F *pW2 = w2.W.data();
+			parallelFor(W.size(), local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t i = begin; i < end; i++) {
+					F::mul(t, pW2[i], r);
+					pW[i] += t;
+				}
+			});
+			F *pE = E_.data();
+			const F *pT = T.data();
+			const F *pE2 = w2.E_.data();
+			parallelFor(E_.size(), local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t i = begin; i < end; i++) {
+					F::mul(t, pT[i], r);
+					pE[i] += t;
+					F::mul(t, pE2[i], r2);
+					pE[i] += t;
+				}
+			});
 		}
 		F::mul(s, w2.rW, r);
 		rW += s;
@@ -1032,13 +1060,17 @@ struct R1CS {
 		S.makeZ(z, w.W.data(), U.u, U.X.data());
 		S.mulVec(Az, Bz, Cz, z);
 		w.E_.resize(S.numCons);
-		for (uint32_t i = 0; i < S.numCons; i++) {
-			F t;
-			F::mul(t, Az[i], Bz[i]);
-			F s2;
-			F::mul(s2, U.u, Cz[i]);
-			t -= s2;
-			w.E_[i] = t;
+		{
+			const F& u = U.u;
+			F *pE = w.E_.data();
+			parallelFor(S.numCons, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t, s2;
+				for (size_t i = begin; i < end; i++) {
+					F::mul(t, Az[i], Bz[i]);
+					F::mul(s2, u, Cz[i]);
+					F::sub(pE[i], t, s2);
+				}
+			});
 		}
 		w.rW.setByCSPRNG();
 		w.rE.setByCSPRNG();
@@ -1061,17 +1093,19 @@ private:
 		S.mulVec(Az1, Bz1, Cz1, z1);
 		S.mulVec(Az2, Bz2, Cz2, z2);
 		T.resize(S.numCons);
-		for (uint32_t i = 0; i < S.numCons; i++) {
+		F *pT = T.data();
+		parallelFor(S.numCons, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 			F t, s;
-			F::mul(t, Az1[i], Bz2[i]);
-			F::mul(s, Az2[i], Bz1[i]);
-			t += s;
-			F::mul(s, u1, Cz2[i]);
-			t -= s;
-			F::mul(s, u2, Cz1[i]);
-			t -= s;
-			T[i] = t;
-		}
+			for (size_t i = begin; i < end; i++) {
+				F::mul(t, Az1[i], Bz2[i]);
+				F::mul(s, Az2[i], Bz1[i]);
+				t += s;
+				F::mul(s, u1, Cz2[i]);
+				t -= s;
+				F::mul(s, u2, Cz1[i]);
+				F::sub(pT[i], t, s);
+			}
+		});
 		return ck.commit(commT, T, rT);
 	}
 };

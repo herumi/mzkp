@@ -32,6 +32,7 @@ struct RelaxedR1CSSNARK {
 	struct ProverKey {
 		F vkDigest;
 		typename EE::ProverKey ee;
+		R1CSShape<F> S; // padded (so that prove does not copy the matrices every time)
 	};
 	struct VerifierKey {
 		R1CSShape<F> S; // padded
@@ -88,6 +89,7 @@ struct RelaxedR1CSSNARK {
 		if (ck.size() < vk.S.numCons) return false;
 		vk.S.getDigest(vk.digest);
 		pk.vkDigest = vk.digest;
+		pk.S = vk.S;
 		return EE::setup(pk.ee, vk.ee, ck);
 	}
 	// L0(a) = prod (1 - a_j)
@@ -106,8 +108,10 @@ struct RelaxedR1CSSNARK {
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0)
 	{
 		if (!W0.rW.isZero() || !W0.rE.isZero()) return false;
-		R1CSShape<F> S;
-		S0.getPadded(S);
+		// the padded shape of S0 made by setup
+		const R1CSShape<F>& S = pk.S;
+		if (S0.numCons > S.numCons || S0.numVars > S.numVars || S0.numIO != S.numIO) return false;
+		if (S0.A.nnz() != S.A.nnz() || S0.B.nnz() != S.B.nnz() || S0.C.nnz() != S.C.nnz()) return false;
 		RelaxedR1CSWitness<E> W = W0;
 		if (W.W.size() > S.numVars || W.E_.size() > S.numCons || U.X.size() != S.numIO) return false;
 		W.pad(S);
@@ -131,9 +135,16 @@ struct RelaxedR1CSSNARK {
 		std::vector<F> Az, Bz, Cz;
 		S.mulVec(Az, Bz, Cz, z);
 		std::vector<F> uCzE(numCons);
-		for (size_t i = 0; i < numCons; i++) {
-			F::mul(uCzE[i], U.u, Cz[i]);
-			uCzE[i] += W.E_[i];
+		{
+			const F& u = U.u;
+			F *dst = uCzE.data();
+			const F *pE = W.E_.data();
+			parallelFor(numCons, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = begin; i < end; i++) {
+					F::mul(dst[i], u, Cz[i]);
+					dst[i] += pE[i];
+				}
+			});
 		}
 		// outer sum-check
 		MP pA(Az), pB(Bz), pC(uCzE);
@@ -159,10 +170,7 @@ struct RelaxedR1CSSNARK {
 		std::vector<F> eqRx;
 		EqPoly<F>::evals(eqRx, rx);
 		std::vector<F> ABC;
-		local::resizeZero(ABC, 2 * numVars);
-		accumulate(ABC, S.A, eqRx, F(1));
-		accumulate(ABC, S.B, eqRx, r);
-		accumulate(ABC, S.C, eqRx, r2);
+		accumulateABC(ABC, S, eqRx, r, r2);
 		std::vector<F> zp = z;
 		zp.resize(2 * numVars);
 		for (size_t i = z.size(); i < zp.size(); i++) zp[i].clear();
@@ -201,8 +209,23 @@ struct RelaxedR1CSSNARK {
 		comm += U.commW;
 		std::vector<F> poly;
 		local::resizeZero(poly, size_t(1) << n);
-		for (size_t i = 0; i < W.W.size(); i++) poly[i] = W.W[i];
-		for (size_t i = 0; i < W.E_.size(); i++) poly[i] += c * W.E_[i];
+		{
+			F *dst = poly.data();
+			const F *pW = W.W.data();
+			const F *pE = W.E_.data();
+			const size_t nW = W.W.size();
+			const size_t nE = W.E_.size();
+			parallelFor(nW > nE ? nW : nE, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t i = begin; i < end; i++) {
+					if (i < nW) dst[i] = pW[i];
+					if (i < nE) {
+						F::mul(t, c, pE[i]);
+						dst[i] += t;
+					}
+				}
+			});
+		}
 		F eval = L0(rb.data(), n - nvLog) * proof.evalsBatch[0] + c * L0(rb.data(), n - nx) * proof.evalsBatch[1];
 		return EE::prove(proof.ee, ck, pk.ee, T, comm, poly, rb, eval);
 	}
@@ -289,11 +312,11 @@ struct RelaxedR1CSSNARK {
 		return EE::verify(vk.ee, ck, T, comm, rb, eval, proof.ee);
 	}
 private:
-	// out[col] += coef sum_row eqRx[row] M[row][col]
-	static void accumulate(std::vector<F>& out, const SparseMatrix<F>& M, const std::vector<F>& eqRx, const F& coef)
+	// out[col] += coef sum_{row in [begin, end)} eqRx[row] M[row][col]
+	static void accumulate(F *out, const SparseMatrix<F>& M, const std::vector<F>& eqRx, const F& coef, size_t begin, size_t end)
 	{
 		F t;
-		for (uint32_t row = 0; row < M.numRows; row++) {
+		for (size_t row = begin; row < end; row++) {
 			F s;
 			F::mul(s, eqRx[row], coef);
 			if (s.isZero()) continue;
@@ -302,6 +325,50 @@ private:
 				out[M.colIdx[k]] += t;
 			}
 		}
+	}
+	/*
+		ABC[col] = sum_row eqRx[row] (A + r B + r^2 C)[row][col] (the length is 2 numVars)
+		The rows scatter to the columns, so each chunk of the rows has its own array and the arrays are summed.
+		The number of the chunks is at most ABC_MAX_CHUNKS to bound the memory (2 numVars elements per chunk).
+	*/
+	static void accumulateABC(std::vector<F>& ABC, const R1CSShape<F>& S, const std::vector<F>& eqRx, const F& r, const F& r2)
+	{
+		const size_t ABC_MAX_CHUNKS = 8;
+		const size_t PAR_MIN_NNZ = 32768;
+		const size_t len = 2 * size_t(S.numVars);
+		const size_t numRows = S.numCons;
+		const F one = 1;
+		size_t maxChunks = (S.A.nnz() + S.B.nnz() + S.C.nnz()) / PAR_MIN_NNZ;
+		if (maxChunks > ABC_MAX_CHUNKS) maxChunks = ABC_MAX_CHUNKS;
+		const size_t minRows = maxChunks <= 1 ? numRows : (numRows + maxChunks - 1) / maxChunks;
+		const size_t nt = local::numChunks(numRows, minRows);
+		local::resizeZero(ABC, len);
+		if (nt <= 1) {
+			accumulate(ABC.data(), S.A, eqRx, one, 0, numRows);
+			accumulate(ABC.data(), S.B, eqRx, r, 0, numRows);
+			accumulate(ABC.data(), S.C, eqRx, r2, 0, numRows);
+			return;
+		}
+		// the chunk 0 writes to ABC and the others to part[tid - 1] (allocated and cleared by the thread which uses it)
+		std::vector<std::vector<F> > part(nt - 1);
+		parallelFor(numRows, minRows, [&](size_t begin, size_t end, size_t tid) {
+			F *out = ABC.data();
+			if (tid > 0) {
+				local::resizeZero(part[tid - 1], len);
+				out = part[tid - 1].data();
+			}
+			accumulate(out, S.A, eqRx, one, begin, end);
+			accumulate(out, S.B, eqRx, r, begin, end);
+			accumulate(out, S.C, eqRx, r2, begin, end);
+		});
+		F *dst = ABC.data();
+		parallelFor(len, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t t = 0; t + 1 < nt; t++) {
+				if (part[t].empty()) continue;
+				const F *src = part[t].data();
+				for (size_t i = begin; i < end; i++) dst[i] += src[i];
+			}
+		});
 	}
 	/*
 		M~(rx, ry) = sum_row eq(rx)[row] sum_(col, val) eq(ry)[col] val for M = A, B, C
