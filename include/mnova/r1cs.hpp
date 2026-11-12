@@ -9,6 +9,7 @@
 #include <mcl/bn.hpp>
 #include <cybozu/sha2.hpp>
 #include <mnova/parallel.hpp>
+#include <mnova/random.hpp>
 #include <vector>
 #include <algorithm>
 #include <string.h>
@@ -1052,7 +1053,8 @@ struct R1CS {
 	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck)
 	{
 		w.W.resize(S.numVars);
-		for (size_t i = 0; i < w.W.size(); i++) w.W[i].setByCSPRNG();
+		// the size of the circuit : one seed of the OS expanded by AES-CTR (mnova/random.hpp)
+		if (!local::fillRandom(w.W.data(), w.W.size())) return false;
 		U.u.setByCSPRNG();
 		U.X.resize(S.numIO);
 		for (size_t i = 0; i < U.X.size(); i++) U.X[i].setByCSPRNG();

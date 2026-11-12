@@ -354,6 +354,126 @@ void testPad()
 	CYBOZU_TEST_ASSERT(R::isSatRelaxed(P, ck, rU, rw));
 }
 
+#ifndef MNOVA_DONT_USE_AES
+/*
+	the reference of fillRandomWithSeed : the first n elements of the segment seg
+	The candidates are generated one by one (32 bytes of the keystream of AES-256-CTR whose counter block is seg 2^64 + block),
+	masked to the bit size of r and compared with r by mpz.
+*/
+template<class F>
+void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t *seed)
+{
+	cybozu::crypto::Cipher aes(cybozu::crypto::Cipher::N_AES256_CTR);
+	uint8_t iv[16] = {};
+	for (int k = 0; k < 8; k++) iv[7 - k] = uint8_t(seg >> (8 * k));
+	const std::string key(reinterpret_cast<const char*>(seed), 32);
+	const std::string ivs(reinterpret_cast<const char*>(iv), 16);
+	aes.setup(cybozu::crypto::Cipher::Encoding, key, ivs);
+	const mpz_class& r = F::getOp().mp;
+	const size_t bitSize = F::getBitSize();
+	out.clear();
+	size_t rejected = 0;
+	while (out.size() < n) {
+		char buf[32 + 16] = {};
+		CYBOZU_TEST_EQUAL(aes.update(buf, buf, 32), 32);
+		mpz_class v;
+		bool b;
+		mcl::gmp::setArray(&b, v, reinterpret_cast<const uint8_t*>(buf), 32);
+		CYBOZU_TEST_ASSERT(b);
+		v &= (mpz_class(1) << bitSize) - 1;
+		if (v >= r) {
+			rejected++;
+			continue;
+		}
+		F x;
+		x.setMpz(&b, v);
+		CYBOZU_TEST_ASSERT(b);
+		out.push_back(x);
+	}
+	// about 24% of the candidates are rejected for BN254
+	if (n >= 1000) {
+		CYBOZU_TEST_ASSERT(rejected > n / 8);
+		CYBOZU_TEST_ASSERT(rejected < n);
+	}
+}
+
+template<class F>
+void testFillRandom()
+{
+	uint8_t seed[32], seed2[32];
+	for (int i = 0; i < 32; i++) {
+		seed[i] = uint8_t(i * 3 + 1);
+		seed2[i] = seed[i];
+	}
+	seed2[31] ^= 1;
+	const size_t SEG = mnova::local::RANDOM_SEGMENT;
+	const size_t maxN = SEG * 21 + 7;
+	const size_t savedThreads = getNumThreads();
+	// the reference with one thread
+	setNumThreads(1);
+	std::vector<F> ref(maxN);
+	CYBOZU_TEST_ASSERT(mnova::local::fillRandomWithSeed(ref.data(), maxN, seed));
+	const size_t segTbl[] = { 0, 1, 2, 20, 21 };
+	for (size_t k = 0; k < sizeof(segTbl) / sizeof(segTbl[0]); k++) {
+		const size_t seg = segTbl[k];
+		const size_t n = (seg == 21) ? 7 : SEG;
+		std::vector<F> v;
+		refRandomSegment(v, n, seg, seed);
+		bool same = true;
+		for (size_t i = 0; i < n; i++) if (v[i] != ref[seg * SEG + i]) same = false;
+		CYBOZU_TEST_ASSERT(same);
+	}
+	// the result does not depend on the number of threads or on n
+	const size_t threadTbl[] = { 1, 2, 3, 64 };
+	const size_t nTbl[] = { 0, 1, 2, 63, 64, 65, SEG - 1, SEG, SEG + 1, 4 * SEG - 1, 4 * SEG, 4 * SEG + 1, 8 * SEG + 3, maxN };
+	for (size_t ti = 0; ti < sizeof(threadTbl) / sizeof(threadTbl[0]); ti++) {
+		setNumThreads(threadTbl[ti]);
+		for (size_t ni = 0; ni < sizeof(nTbl) / sizeof(nTbl[0]); ni++) {
+			const size_t n = nTbl[ni];
+			std::vector<F> v(n + 1);
+			v[n] = 123;
+			CYBOZU_TEST_ASSERT(mnova::local::fillRandomWithSeed(v.data(), n, seed));
+			CYBOZU_TEST_EQUAL(v[n], F(123)); // not written beyond n
+			bool same = true;
+			for (size_t i = 0; i < n; i++) if (v[i] != ref[i]) same = false;
+			CYBOZU_TEST_ASSERT(same);
+		}
+	}
+	setNumThreads(savedThreads);
+	// another seed
+	{
+		std::vector<F> v(100);
+		CYBOZU_TEST_ASSERT(mnova::local::fillRandomWithSeed(v.data(), v.size(), seed2));
+		size_t diff = 0;
+		for (size_t i = 0; i < v.size(); i++) if (v[i] != ref[i]) diff++;
+		CYBOZU_TEST_EQUAL(diff, v.size());
+	}
+	// fillRandom : two calls give different values and the elements are distinct
+	{
+		const size_t n = 10000;
+		std::vector<F> a(n), b(n);
+		CYBOZU_TEST_ASSERT(mnova::local::fillRandom(a.data(), n));
+		CYBOZU_TEST_ASSERT(mnova::local::fillRandom(b.data(), n));
+		size_t same = 0, zero = 0, dup = 0;
+		for (size_t i = 0; i < n; i++) {
+			if (a[i] == b[i]) same++;
+			if (a[i].isZero()) zero++;
+			if (i > 0 && a[i] == a[i - 1]) dup++;
+		}
+		CYBOZU_TEST_EQUAL(same, 0u);
+		CYBOZU_TEST_EQUAL(zero, 0u);
+		CYBOZU_TEST_EQUAL(dup, 0u);
+		CYBOZU_TEST_ASSERT(mnova::local::fillRandom(a.data(), 0));
+	}
+}
+
+CYBOZU_TEST_AUTO(fillRandom)
+{
+	testFillRandom<mcl::Fr>();
+	testFillRandom<mcl::Fp>();
+}
+#endif
+
 CYBOZU_TEST_AUTO(pad)
 {
 	testPad<BnEngine>();
