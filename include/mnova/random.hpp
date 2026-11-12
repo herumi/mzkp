@@ -14,7 +14,10 @@
 	- a candidate is 32 bytes of the keystream (little endian) masked to the bit size of r ;
 	  it is accepted if it is less than r (about 76% for BN254), so the accepted values are exactly uniform
 	  (no reduction mod r : 256 bits mod r is biased, and a 512-bit reduction costs more than AES),
-	- the j-th element of the segment is the j-th accepted candidate of its keystream.
+	- the j-th accepted candidate c of the keystream is used as the internal (Montgomery) representation
+	  of the j-th element of the segment (F::setArrayRaw), i.e., the element is c 2^-256 mod r.
+	  x -> x 2^-256 is a bijection, so the elements are still exactly uniform and the Montgomery conversion is not necessary.
+	  (2^256 is R of mcl for both the 32-bit and the 64-bit Unit if MCL_FP_BIT = 256)
 	An element depends only on the seed and its index, so the segments are generated in parallel and
 	the result does not depend on the number of threads.
 	The seed and the keystream are cleared after use.
@@ -50,8 +53,10 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 	typedef cybozu::crypto::Cipher Cipher;
 	const size_t BATCH = 64; // candidates generated at once
 	const size_t byteSize = F::getByteSize();
+	const size_t N = F::getUnitSize();
 	const uint8_t topMask = uint8_t(0xff >> (byteSize * 8 - F::getBitSize()));
-	if (byteSize > 32) return false;
+	// a candidate is 32 bytes and R must be 2^256
+	if (byteSize != 32 || N * sizeof(mcl::Unit) != 32) return false;
 	Cipher aes(Cipher::N_AES256_CTR);
 	if (!aes.isValid()) return false;
 	// the counter block : segIdx (big endian) and the block index 0
@@ -62,6 +67,7 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 	aes.setup(&b, Cipher::Encoding, seed, RANDOM_SEED_SIZE, iv, sizeof(iv));
 	if (!b) return false;
 	uint8_t buf[32 * BATCH];
+	mcl::Unit u[32 / sizeof(mcl::Unit)];
 	bool ok = true;
 	size_t pos = 0;
 	while (pos < n) {
@@ -74,11 +80,12 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 		for (size_t c = 0; c < BATCH && pos < n; c++) {
 			uint8_t *p = buf + 32 * c;
 			p[byteSize - 1] &= topMask;
-			out[pos].setArray(&b, p, byteSize);
-			if (b) pos++; // rejected if the candidate >= r
+			mcl::fp::convertArrayAsLE(u, N, p, byteSize);
+			if (out[pos].setArrayRaw(u)) pos++; // rejected if the candidate >= r
 		}
 	}
 	mcl::secureZero(buf, sizeof(buf));
+	mcl::secureZero(u, sizeof(u));
 	return ok;
 }
 

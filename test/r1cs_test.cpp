@@ -359,6 +359,7 @@ void testPad()
 	the reference of fillRandomWithSeed : the first n elements of the segment seg
 	The candidates are generated one by one (32 bytes of the keystream of AES-256-CTR whose counter block is seg 2^64 + block),
 	masked to the bit size of r and compared with r by mpz.
+	An accepted candidate c is the Montgomery representation of the element, i.e., the element is c 2^-256 mod r.
 */
 template<class F>
 void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t *seed)
@@ -371,6 +372,8 @@ void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t
 	aes.setup(cybozu::crypto::Cipher::Encoding, key, ivs);
 	const mpz_class& r = F::getOp().mp;
 	const size_t bitSize = F::getBitSize();
+	mpz_class invR;
+	mcl::gmp::invMod(invR, (mpz_class(1) << 256) % r, r);
 	out.clear();
 	size_t rejected = 0;
 	while (out.size() < n) {
@@ -386,7 +389,7 @@ void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t
 			continue;
 		}
 		F x;
-		x.setMpz(&b, v);
+		x.setMpz(&b, (v * invR) % r);
 		CYBOZU_TEST_ASSERT(b);
 		out.push_back(x);
 	}
