@@ -12,6 +12,7 @@
 	  the wire 0 -> u, the wire i (1 <= i <= numPublic) -> X[i - 1], the wire i (i > numPublic) -> W[i - numPublic - 1],
 	so numIO = numPublic and numVars = nWires - 1 - numPublic.
 	Only the scalar field of BN254 (bn128 of Circom) is supported.
+	The files are mapped by cybozu::Mmap (cybozu/mmap.hpp, which includes <windows.h> on Windows), so this header is not included by mnova.hpp.
 
 	usage :
 	  CircomR1CS r1cs;
@@ -23,26 +24,32 @@
 	  ds.prove(pp, pk, W, X);
 */
 #include <mnova/r1cs.hpp>
-#include <stdio.h>
+#include <cybozu/mmap.hpp>
+#include <string>
 
 namespace mnova {
 
 namespace local {
 
-inline bool readFile(std::vector<uint8_t>& buf, const char *path)
+/*
+	call f(buf, size) with the read-only mapping of the file
+	return false if the file can not be opened (cybozu::Mmap throws cybozu::Exception unless CYBOZU_DONT_USE_EXCEPTION is defined)
+*/
+template<class Func>
+inline bool withMappedFile(const char *path, const Func& f)
 {
-	FILE *fp = fopen(path, "rb");
-	if (fp == 0) return false;
-	bool ok = false;
-	if (fseek(fp, 0, SEEK_END) == 0) {
-		const long size = ftell(fp);
-		if (size >= 0 && fseek(fp, 0, SEEK_SET) == 0) {
-			buf.resize(size_t(size));
-			ok = size == 0 || fread(buf.data(), 1, size_t(size), fp) == size_t(size);
-		}
+#ifndef CYBOZU_DONT_USE_EXCEPTION
+	try {
+#endif
+		const std::string name(path);
+		cybozu::Mmap m(name);
+		if (!m.isValid()) return false;
+		return f(static_cast<const void*>(m.get()), size_t(m.size()));
+#ifndef CYBOZU_DONT_USE_EXCEPTION
+	} catch (cybozu::Exception&) {
+		return false;
 	}
-	fclose(fp);
-	return ok;
+#endif
 }
 
 // a section of the binary file format of iden3 (magic, version, nSections, { id (u32), size (u64), data })
@@ -106,9 +113,7 @@ struct CircomR1CST {
 	uint32_t numPublic() const { return numPubOut + numPubIn; }
 	bool load(const char *path)
 	{
-		std::vector<uint8_t> buf;
-		if (!local::readFile(buf, path)) return false;
-		return load(buf.data(), buf.size());
+		return local::withMappedFile(path, [&](const void *buf, size_t size) { return load(buf, size); });
 	}
 	/*
 		return false if the data is not an .r1cs file of the field F or it is broken
@@ -172,9 +177,7 @@ struct CircomR1CST {
 	}
 	bool loadWitness(std::vector<F>& W, std::vector<F>& X, const char *path) const
 	{
-		std::vector<uint8_t> buf;
-		if (!local::readFile(buf, path)) return false;
-		return loadWitness(W, X, buf.data(), buf.size());
+		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadWitness(W, X, buf, size); });
 	}
 	/*
 		split the witness of snarkjs (.wtns, version 2) into W[numVars] and X[numIO] of shape
