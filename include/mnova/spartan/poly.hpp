@@ -138,6 +138,7 @@ struct MultilinearPoly {
 	std::vector<F> Z;
 	MultilinearPoly() {}
 	explicit MultilinearPoly(const std::vector<F>& _Z) : Z(_Z) { assert(local::nextPow2(Z.size()) == Z.size()); }
+	explicit MultilinearPoly(std::vector<F>&& _Z) : Z(std::move(_Z)) { assert(local::nextPow2(Z.size()) == Z.size()); }
 	size_t size() const { return Z.size(); }
 	size_t numVars() const { return log2ceil(Z.size()); }
 	// bind the top variable to r : Z[i] <- Z[i] + r (Z[n + i] - Z[i]) for i < n = size / 2

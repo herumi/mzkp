@@ -200,6 +200,53 @@ void testNIFSRelaxed()
 	CYBOZU_TEST_ASSERT(U == U3);
 	N::verify(U3, ppDigest + 1, U1, U2, commT);
 	CYBOZU_TEST_ASSERT(!(U == U3));
+	// Az, Bz, Cz passed between the steps and the folding in place give the same result
+	{
+		R1CSProducts<F> abc1, abc2, ref;
+		CYBOZU_TEST_ASSERT(S.isSatZ(wi.W.data(), F(1), u.X.data(), 0, &abc1));
+		CYBOZU_TEST_ASSERT(abc1.isSize(S.numCons));
+		// abc2 is empty : computed by prove
+		G commT2;
+		RelaxedR1CSInstance<E> Ua;
+		RelaxedR1CSWitness<E> wa;
+		CYBOZU_TEST_ASSERT(N::prove(commT2, Ua, wa, ck, ppDigest, S, U1, w1, U2, w2, rT, &abc1, &abc2));
+		CYBOZU_TEST_ASSERT(commT2 == commT);
+		CYBOZU_TEST_ASSERT(Ua == U);
+		CYBOZU_TEST_ASSERT(wa == w);
+		// abc1 is that of the folded pair
+		S.mulVec(ref, w.W.data(), U.u, U.X.data());
+		CYBOZU_TEST_ASSERT(abc1.Az == ref.Az && abc1.Bz == ref.Bz && abc1.Cz == ref.Cz);
+		S.mulVec(ref, w2.W.data(), U2.u, U2.X.data());
+		CYBOZU_TEST_ASSERT(abc2.Az == ref.Az && abc2.Bz == ref.Bz && abc2.Cz == ref.Cz);
+		// both are given (abc2 from sampleRandomInstanceWitness), only abc1 is given, and in place
+		RelaxedR1CSInstance<E> U5;
+		RelaxedR1CSWitness<E> w5;
+		R1CSProducts<F> abc5;
+		CYBOZU_TEST_ASSERT(R::sampleRandomInstanceWitness(U5, w5, S, ck, &abc5));
+		S.mulVec(ref, w5.W.data(), U5.u, U5.X.data());
+		CYBOZU_TEST_ASSERT(abc5.Az == ref.Az && abc5.Bz == ref.Bz && abc5.Cz == ref.Cz);
+		RelaxedR1CSInstance<E> Ub, Uc = U1;
+		RelaxedR1CSWitness<E> wb, wc = w1;
+		G commTb, commTc;
+		CYBOZU_TEST_ASSERT(N::prove(commTb, Ub, wb, ck, ppDigest, S, U1, w1, U5, w5, rT));
+		R1CSProducts<F> abcC;
+		S.mulVec(abcC, w1.W.data(), U1.u, U1.X.data());
+		CYBOZU_TEST_ASSERT(N::prove(commTc, Uc, wc, ck, ppDigest, S, Uc, wc, U5, w5, rT, &abcC, &abc5));
+		CYBOZU_TEST_ASSERT(commTc == commTb);
+		CYBOZU_TEST_ASSERT(Uc == Ub);
+		CYBOZU_TEST_ASSERT(wc == wb);
+		CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, Uc, wc));
+		S.mulVec(ref, wb.W.data(), Ub.u, Ub.X.data());
+		CYBOZU_TEST_ASSERT(abcC.Az == ref.Az && abcC.Bz == ref.Bz && abcC.Cz == ref.Cz);
+		R1CSProducts<F> abcD;
+		S.mulVec(abcD, w1.W.data(), U1.u, U1.X.data());
+		RelaxedR1CSInstance<E> Ud;
+		RelaxedR1CSWitness<E> wd;
+		G commTd;
+		CYBOZU_TEST_ASSERT(N::prove(commTd, Ud, wd, ck, ppDigest, S, U1, w1, U5, w5, rT, &abcD));
+		CYBOZU_TEST_ASSERT(commTd == commTb && Ud == Ub && wd == wb);
+		CYBOZU_TEST_ASSERT(abcD.Az == ref.Az && abcD.Bz == ref.Bz && abcD.Cz == ref.Cz);
+	}
 	// the folded witness is hidden by the random pair : W = W1 + r W2 with W2 uniform
 	CYBOZU_TEST_ASSERT(w.W[0] != w1.W[0]);
 	// derandomize and check again

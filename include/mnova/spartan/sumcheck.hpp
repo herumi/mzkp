@@ -124,7 +124,7 @@ public:
 		polys.clear();
 		std::vector<F> eqZ;
 		EqPoly<F>::evals(eqZ, tau);
-		MP Eq(eqZ);
+		MP Eq(std::move(eqZ));
 		F cur = claim;
 		r.resize(n);
 		for (size_t j = 0; j < n; j++) {
@@ -266,9 +266,7 @@ public:
 			nv[i] = P[i].numVars();
 			if (points[i].size() != nv[i]) return false;
 			n = std::max(n, nv[i]);
-			std::vector<F> ez;
-			EqPoly<F>::evals(ez, points[i]);
-			Eq[i].Z = ez;
+			EqPoly<F>::evals(Eq[i].Z, points[i]);
 		}
 		polys.clear();
 		F cur;

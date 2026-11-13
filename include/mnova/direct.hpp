@@ -247,17 +247,26 @@ struct DirectSNARKT {
 	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, Precomputed *pre = 0)
 	{
 		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
-		if (!pp.shape.isSatZ(W.data(), F(1), X.data(), 0)) return false;
+		// Az, Bz, Cz of the witness are kept for the next steps
+		R1CSProducts<F> abc;
+		if (!pp.shape.isSatZ(W.data(), F(1), X.data(), 0, &abc)) return false;
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
 		w.W = W;
 		u.X = X;
-		return proveStrict(pp, pk, u, w, pre);
+		return proveStrict(pp, pk, u, w, pre, &abc);
 	}
 private:
-	// u.X and w.W are set
-	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w, Precomputed *pre)
+	/*
+		u.X and w.W are set (w.W is moved out)
+		abc (optional) : Az, Bz, Cz of (w.W, 1, u.X)
+		Az, Bz, Cz are linear in z, so they are computed once for the witness and once for the random pair,
+		and those of the folded pair are their linear combination.
+	*/
+	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w, Precomputed *pre, R1CSProducts<F> *abc = 0)
 	{
+		R1CSProducts<F> abcTmp, abcR;
+		if (abc == 0) abc = &abcTmp;
 		// a ready pair for other parameters is a misuse
 		if (pre && pre->isReady() && memcmp(pre->digest, pp.digest, 32) != 0) return false;
 		// 1. the strict pair
@@ -267,24 +276,22 @@ private:
 		RelaxedR1CSInstance<E> U1;
 		RelaxedR1CSWitness<E> W1;
 		U1.setFromR1CS(u);
-		W1.setFromR1CS(pp.shape, w);
-		// 2. fold a random relaxed pair
-		RelaxedR1CSInstance<E> Un;
-		RelaxedR1CSWitness<E> Wn;
+		W1.setFromR1CS(pp.shape, std::move(w));
+		// 2. fold a random relaxed pair (in place : (U1, W1) becomes the folded pair)
 		{
 			RelaxedR1CSWitness<E> Wr;
 			if (!(pre && pre->pair.take(Ur, Wr, pp.shape))) {
-				if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck)) return false;
+				if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck, &abcR)) return false;
 			}
 			F rT;
 			rT.setByCSPRNG();
-			if (!NIFS::prove(T, Un, Wn, pp.ck, pp.digestF, pp.shape, U1, W1, Ur, Wr, rT)) return false;
+			if (!NIFS::prove(T, U1, W1, pp.ck, pp.digestF, pp.shape, U1, W1, Ur, Wr, rT, abc, &abcR)) return false;
 		}
 		// 3. derandomize
-		Wn.derandomize(blindW, blindE);
-		Un.derandomize(pp.ck.h, blindW, blindE);
+		W1.derandomize(blindW, blindE);
+		U1.derandomize(pp.ck.h, blindW, blindE);
 		// 4. the SNARK
-		return S::prove(snark, pp.ck, pk.pk, pp.shape, Un, Wn);
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, U1, W1, abc);
 	}
 public:
 	// verify the proof with the public inputs X

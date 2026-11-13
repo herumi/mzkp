@@ -550,6 +550,46 @@ private:
 };
 
 /*
+	Az, Bz, Cz of z = (W, u, X) (the length is numCons of the shape)
+	The prover passes them from one step to the next to avoid recomputing them (they are linear in z) :
+	a function which takes a pointer to R1CSProducts computes them into it if it is empty and uses them otherwise.
+*/
+template<class F>
+struct R1CSProducts {
+	std::vector<F> Az, Bz, Cz;
+	bool empty() const { return Az.empty(); }
+	bool isSize(size_t n) const { return Az.size() == n && Bz.size() == n && Cz.size() == n; }
+	void clear()
+	{
+		Az.clear();
+		Bz.clear();
+		Cz.clear();
+	}
+	// this += r rhs (the products of z1 + r z2)
+	void addMul(const R1CSProducts& rhs, const F& r)
+	{
+		assert(rhs.isSize(Az.size()) && isSize(Az.size()));
+		F *pa = Az.data();
+		F *pb = Bz.data();
+		F *pc = Cz.data();
+		const F *qa = rhs.Az.data();
+		const F *qb = rhs.Bz.data();
+		const F *qc = rhs.Cz.data();
+		parallelFor(Az.size(), local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			F t;
+			for (size_t i = begin; i < end; i++) {
+				F::mul(t, qa[i], r);
+				pa[i] += t;
+				F::mul(t, qb[i], r);
+				pb[i] += t;
+				F::mul(t, qc[i], r);
+				pc[i] += t;
+			}
+		});
+	}
+};
+
+/*
 	R1CS shape : the matrices A, B, C
 	z = (W[numVars], u, X[numIO]) and the constraint is (A z) o (B z) = u (C z) + E
 	the column index : [0, numVars) = W, numVars = u (1 for a strict instance), (numVars, numVars + numIO] = X
@@ -602,15 +642,33 @@ struct R1CSShape {
 		B.mulVec(Bz.data(), z.data());
 		C.mulVec(Cz.data(), z.data());
 	}
+	// numCons of the padded shape (getPadded)
+	size_t paddedNumCons() const { return local::nextPow2(std::max<size_t>(local::nextPow2(numVars), numCons)); }
+	// Az, Bz, Cz of z = (W, u, X) : the capacity is that of the padded shape, so the SNARK extends them without a reallocation
+	void mulVec(R1CSProducts<F>& out, const F *W, const F& u, const F *X) const
+	{
+		std::vector<F> z;
+		makeZ(z, W, u, X);
+		const size_t cap = paddedNumCons();
+		out.Az.reserve(cap);
+		out.Bz.reserve(cap);
+		out.Cz.reserve(cap);
+		mulVec(out.Az, out.Bz, out.Cz, z);
+	}
 	/*
 		check (Az) o (Bz) = u (Cz) + E for z = (W, u, X)
 		E = 0 if E is null
+		abc (optional) receives Az, Bz, Cz
 	*/
-	bool isSatZ(const F *W, const F& u, const F *X, const F *E) const
+	bool isSatZ(const F *W, const F& u, const F *X, const F *E, R1CSProducts<F> *abc = 0) const
 	{
-		std::vector<F> z, Az, Bz, Cz;
-		makeZ(z, W, u, X);
-		mulVec(Az, Bz, Cz, z);
+		R1CSProducts<F> tmp;
+		if (abc == 0) abc = &tmp;
+		abc->clear();
+		mulVec(*abc, W, u, X);
+		const std::vector<F>& Az = abc->Az;
+		const std::vector<F>& Bz = abc->Bz;
+		const std::vector<F>& Cz = abc->Cz;
 		for (uint32_t i = 0; i < numCons; i++) {
 			F lhs, rhs;
 			F::mul(lhs, Az[i], Bz[i]);
@@ -889,6 +947,14 @@ struct RelaxedR1CSWitness {
 		local::resizeZero(E_, S.numCons);
 		rE.clear();
 	}
+	// w.W is moved (w.W becomes empty)
+	void setFromR1CS(const R1CSShape<F>& S, R1CSWitness<E>&& w)
+	{
+		W = std::move(w.W);
+		rW = w.rW;
+		local::resizeZero(E_, S.numCons);
+		rE.clear();
+	}
 	bool commit(G& commW, G& commE, const CommitmentKey<G>& ck) const
 	{
 		return ck.commit(commW, W, rW) && ck.commit(commE, E_, rE);
@@ -1049,8 +1115,9 @@ struct R1CS {
 	}
 	/*
 		a uniformly random satisfying relaxed pair : Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
+		abc (optional) receives AZ, BZ, CZ
 	*/
-	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck)
+	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0)
 	{
 		w.W.resize(S.numVars);
 		// the size of the circuit : one seed of the OS expanded by AES-CTR (mnova/random.hpp)
@@ -1058,11 +1125,15 @@ struct R1CS {
 		U.u.setByCSPRNG();
 		U.X.resize(S.numIO);
 		for (size_t i = 0; i < U.X.size(); i++) U.X[i].setByCSPRNG();
-		std::vector<F> z, Az, Bz, Cz;
-		S.makeZ(z, w.W.data(), U.u, U.X.data());
-		S.mulVec(Az, Bz, Cz, z);
+		R1CSProducts<F> tmp;
+		if (abc == 0) abc = &tmp;
+		abc->clear();
+		S.mulVec(*abc, w.W.data(), U.u, U.X.data());
 		w.E_.resize(S.numCons);
 		{
+			const F *Az = abc->Az.data();
+			const F *Bz = abc->Bz.data();
+			const F *Cz = abc->Cz.data();
 			const F& u = U.u;
 			F *pE = w.E_.data();
 			parallelFor(S.numCons, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
@@ -1078,22 +1149,39 @@ struct R1CS {
 		w.rE.setByCSPRNG();
 		return w.commit(U.commW, U.commE, ck);
 	}
-	// cross term of two relaxed pairs
+	/*
+		cross term of two relaxed pairs
+		abc1, abc2 (optional) : Az, Bz, Cz of the pairs ; used if they are set (the caller guarantees that they are those of the pairs), computed into them if they are empty
+	*/
 	static bool commitTrelaxed(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
-		const RelaxedR1CSInstance<E>& U2, const RelaxedR1CSWitness<E>& w2, const F& rT)
+		const RelaxedR1CSInstance<E>& U2, const RelaxedR1CSWitness<E>& w2, const F& rT,
+		R1CSProducts<F> *abc1 = 0, R1CSProducts<F> *abc2 = 0)
 	{
-		return commitTgeneric(T, commT, S, ck, w1.W.data(), U1.u, U1.X.data(), w2.W.data(), U2.u, U2.X.data(), rT);
+		return commitTgeneric(T, commT, S, ck, w1.W.data(), U1.u, U1.X.data(), w2.W.data(), U2.u, U2.X.data(), rT, abc1, abc2);
 	}
 private:
 	static bool commitTgeneric(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,
-		const F *W1, const F& u1, const F *X1, const F *W2, const F& u2, const F *X2, const F& rT)
+		const F *W1, const F& u1, const F *X1, const F *W2, const F& u2, const F *X2, const F& rT,
+		R1CSProducts<F> *abc1 = 0, R1CSProducts<F> *abc2 = 0)
 	{
-		std::vector<F> z1, z2, Az1, Bz1, Cz1, Az2, Bz2, Cz2;
-		S.makeZ(z1, W1, u1, X1);
-		S.makeZ(z2, W2, u2, X2);
-		S.mulVec(Az1, Bz1, Cz1, z1);
-		S.mulVec(Az2, Bz2, Cz2, z2);
+		R1CSProducts<F> tmp1, tmp2;
+		if (abc1 == 0) abc1 = &tmp1;
+		if (abc2 == 0) abc2 = &tmp2;
+		if (!abc1->isSize(S.numCons)) {
+			abc1->clear();
+			S.mulVec(*abc1, W1, u1, X1);
+		}
+		if (!abc2->isSize(S.numCons)) {
+			abc2->clear();
+			S.mulVec(*abc2, W2, u2, X2);
+		}
+		const F *Az1 = abc1->Az.data();
+		const F *Bz1 = abc1->Bz.data();
+		const F *Cz1 = abc1->Cz.data();
+		const F *Az2 = abc2->Az.data();
+		const F *Bz2 = abc2->Bz.data();
+		const F *Cz2 = abc2->Cz.data();
 		T.resize(S.numCons);
 		F *pT = T.data();
 		parallelFor(S.numCons, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {

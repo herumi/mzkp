@@ -453,7 +453,8 @@ struct PreprocessedR1CSSNARK {
 	}
 	static const char *label() { return "RelaxedR1CSSNARK-pp"; }
 
-	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0)
+	// abc (Az, Bz, Cz of the pair, see RelaxedR1CSSNARK::prove) is accepted for the common interface and not used
+	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0, R1CSProducts<F> * = 0)
 	{
 		if (!W0.rW.isZero() || !W0.rE.isZero()) return false;
 		R1CSShape<F> S;

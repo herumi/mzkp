@@ -110,6 +110,32 @@ struct RelaxedR1CSSNARK {
 		vk.ee = vkEE;
 		return true;
 	}
+	// v.resize(n) with the new elements cleared (n >= v.size())
+	static void padZero(std::vector<F>& v, size_t n)
+	{
+		const size_t n0 = v.size();
+		assert(n0 <= n);
+		v.resize(n);
+		for (size_t i = n0; i < n; i++) v[i].clear();
+	}
+	// out = (in, 0, ..., 0) of the length n
+	static void copyPad(std::vector<F>& out, const std::vector<F>& in, size_t n)
+	{
+		assert(in.size() <= n);
+		out.resize(n);
+		const size_t n0 = in.size();
+		const F *src = in.data();
+		F *dst = out.data();
+		parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				if (i < n0) {
+					dst[i] = src[i];
+				} else {
+					dst[i].clear();
+				}
+			}
+		});
+	}
 	// L0(a) = prod (1 - a_j)
 	static F L0(const F *a, size_t n)
 	{
@@ -122,20 +148,25 @@ struct RelaxedR1CSSNARK {
 	}
 	/*
 		prove : S is the (unpadded or padded) shape, (U, W) a satisfying relaxed pair with W.rW = W.rE = 0
+		abc (optional) : Az, Bz, Cz of (U, W) for S0 if it is set (the caller guarantees it). They are taken (abc becomes empty).
 	*/
-	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0)
+	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0, R1CSProducts<F> *abc = 0)
 	{
 		if (!W0.rW.isZero() || !W0.rE.isZero()) return false;
 		// the padded shape of S0 made by setup
 		const R1CSShape<F>& S = pk.S;
 		if (S0.numCons > S.numCons || S0.numVars > S.numVars || S0.numIO != S.numIO) return false;
 		if (S0.A.nnz() != S.A.nnz() || S0.B.nnz() != S.B.nnz() || S0.C.nnz() != S.C.nnz()) return false;
-		RelaxedR1CSWitness<E> W = W0;
-		if (W.W.size() > S.numVars || W.E_.size() > S.numCons || U.X.size() != S.numIO) return false;
-		W.pad(S);
+		if (W0.W.size() > S.numVars || W0.E_.size() > S.numCons || U.X.size() != S.numIO) return false;
 		if (ck.size() < S.numCons) return false;
 		const size_t numVars = S.numVars;
 		const size_t numCons = S.numCons;
+		// the zero-extended W and E : the only copies of the witness (they are consumed by the last sum-check)
+		std::vector<MP> P(2);
+		copyPad(P[0].Z, W0.W, numVars);
+		copyPad(P[1].Z, W0.E_, numCons);
+		const F *const padW = P[0].Z.data();
+		const F *const padE = P[1].Z.data();
 		const size_t nx = log2ceil(numCons);
 		const size_t nvLog = log2ceil(numVars);
 		const size_t ny = nvLog + 1;
@@ -146,17 +177,29 @@ struct RelaxedR1CSSNARK {
 		T.absorb("U", U);
 		// z = (W, u, X)
 		std::vector<F> z;
-		S.makeZ(z, W.W.data(), U.u, U.X.data());
+		z.reserve(2 * numVars); // extended for the inner sum-check
+		S.makeZ(z, padW, U.u, U.X.data());
 		std::vector<F> tau(nx);
 		T.squeeze("t", tau.data(), nx);
 		// Az, Bz, Cz, uCzE
 		std::vector<F> Az, Bz, Cz;
-		S.mulVec(Az, Bz, Cz, z);
+		if (abc && abc->isSize(S0.numCons)) {
+			// the rows added by the padding are empty and the moved columns hold the same values of z
+			Az = std::move(abc->Az);
+			Bz = std::move(abc->Bz);
+			Cz = std::move(abc->Cz);
+			abc->clear();
+			padZero(Az, numCons);
+			padZero(Bz, numCons);
+			padZero(Cz, numCons);
+		} else {
+			S.mulVec(Az, Bz, Cz, z);
+		}
 		std::vector<F> uCzE(numCons);
 		{
 			const F& u = U.u;
 			F *dst = uCzE.data();
-			const F *pE = W.E_.data();
+			const F *pE = padE;
 			parallelFor(numCons, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 				for (size_t i = begin; i < end; i++) {
 					F::mul(dst[i], u, Cz[i]);
@@ -164,8 +207,8 @@ struct RelaxedR1CSSNARK {
 				}
 			});
 		}
-		// outer sum-check
-		MP pA(Az), pB(Bz), pC(uCzE);
+		// outer sum-check (Az, Bz and uCzE are consumed)
+		MP pA(std::move(Az)), pB(std::move(Bz)), pC(std::move(uCzE));
 		std::vector<F> rx;
 		F evalsOuter[3];
 		F zero;
@@ -173,8 +216,10 @@ struct RelaxedR1CSSNARK {
 		if (!proof.scOuter.proveCubicWithEq(rx, evalsOuter, zero, tau, pA, pB, pC, T)) return false;
 		proof.claimAz = evalsOuter[0];
 		proof.claimBz = evalsOuter[1];
-		MP::evaluateWith(proof.claimCz, Cz.data(), numCons, rx.data(), nx);
-		MP::evaluateWith(proof.evalE, W.E_.data(), numCons, rx.data(), nx);
+		std::vector<F> eqRx;
+		EqPoly<F>::evals(eqRx, rx);
+		proof.claimCz = local::innerProduct(Cz.data(), eqRx.data(), numCons);
+		proof.evalE = local::innerProduct(padE, eqRx.data(), numCons);
 		{
 			F v[4] = { proof.claimAz, proof.claimBz, proof.claimCz, proof.evalE };
 			T.absorb("claims_outer", v, 4);
@@ -185,20 +230,16 @@ struct RelaxedR1CSSNARK {
 		F::sqr(r2, r);
 		F claimInner = proof.claimAz + r * proof.claimBz + r2 * proof.claimCz;
 		// ABC[col] = sum_row eq(rx)[row] (A + r B + r^2 C)[row][col], length 2 numVars
-		std::vector<F> eqRx;
-		EqPoly<F>::evals(eqRx, rx);
 		std::vector<F> ABC;
 		accumulateABC(ABC, S, eqRx, r, r2);
-		std::vector<F> zp = z;
-		zp.resize(2 * numVars);
-		for (size_t i = z.size(); i < zp.size(); i++) zp[i].clear();
-		MP pABC(ABC), pZ(zp);
+		padZero(z, 2 * numVars);
+		MP pABC(std::move(ABC)), pZ(std::move(z));
 		std::vector<F> ry;
 		F evalsInner[2];
 		if (!proof.scInner.proveQuadProd(ry, evalsInner, claimInner, pABC, pZ, T)) return false;
 		assert(ry.size() == ny);
 		// W~(ry[1..])
-		MP::evaluateWith(proof.evalW, W.W.data(), numVars, ry.data() + 1, nvLog);
+		MP::evaluateWith(proof.evalW, padW, numVars, ry.data() + 1, nvLog);
 		T.absorb("w", proof.evalW);
 		// batch the two evaluations : (W, ry[1..], evalW) and (E, rx, evalE)
 		F rho;
@@ -206,9 +247,6 @@ struct RelaxedR1CSSNARK {
 		std::vector<F> coeffs(2);
 		coeffs[0] = 1;
 		coeffs[1] = rho;
-		std::vector<MP> P(2);
-		P[0].Z = W.W;
-		P[1].Z = W.E_;
 		std::vector<std::vector<F> > points(2);
 		points[0].assign(ry.begin() + 1, ry.end());
 		points[1] = rx;
@@ -228,11 +266,12 @@ struct RelaxedR1CSSNARK {
 		std::vector<F> poly;
 		local::resizeZero(poly, size_t(1) << n);
 		{
+			// P is consumed, so W and E are read from the unpadded W0
 			F *dst = poly.data();
-			const F *pW = W.W.data();
-			const F *pE = W.E_.data();
-			const size_t nW = W.W.size();
-			const size_t nE = W.E_.size();
+			const F *pW = W0.W.data();
+			const F *pE = W0.E_.data();
+			const size_t nW = W0.W.size();
+			const size_t nE = W0.E_.size();
 			parallelFor(nW > nE ? nW : nE, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 				F t;
 				for (size_t i = begin; i < end; i++) {
