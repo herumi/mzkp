@@ -240,6 +240,52 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		CYBOZU_TEST_ASSERT(CompressedSNARKKZG::setup(pk2, vk2, pp2));
 		CYBOZU_TEST_ASSERT(cs2.verify(zOut, vk2, pp2, numSteps, z0));
 	}
+	// HyperKZGc1 (the opening by one commitment) on the same public parameters
+	{
+		CompressedSNARKKZGc1::ProverKey pk1;
+		CompressedSNARKKZGc1::VerifierKey vk1;
+		CYBOZU_TEST_ASSERT(CompressedSNARKKZGc1::setup(pk1, vk1, pp));
+		CompressedSNARKKZGc1 c1;
+		clk.clear();
+		clk.begin();
+		CYBOZU_TEST_ASSERT(c1.prove(pp, pk1, snark));
+		clk.end();
+		printf("compressed(KZGc1) prove %.1f msec\n", msec(clk));
+		std::vector<F> z1;
+		clk.clear();
+		clk.begin();
+		CYBOZU_TEST_ASSERT(c1.verify(z1, vk1, pp, numSteps, z0));
+		clk.end();
+		printf("compressed(KZGc1) verify %.1f msec\n", msec(clk));
+		CYBOZU_TEST_ASSERT(z1 == zIVC);
+		printf("compressed(KZGc1) proof size=%zu\n", c1.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(c1.getSerializedByteSize() + 32, cs.getSerializedByteSize());
+		CYBOZU_TEST_ASSERT(!c1.verify(z1, vk1, pp, numSteps + 1, z0));
+		{
+			CompressedSNARKKZGc1 bad = c1;
+			bad.snark1.ee.v[0] += 1;
+			CYBOZU_TEST_ASSERT(!bad.verify(z1, vk1, pp, numSteps, z0));
+			bad = c1;
+			bad.snark1.ee.w += pp.ck1.h;
+			CYBOZU_TEST_ASSERT(!bad.verify(z1, vk1, pp, numSteps, z0));
+		}
+		std::vector<uint8_t> buf(c1.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(c1.serialize(buf.data(), buf.size()), buf.size());
+		CompressedSNARKKZGc1 c2;
+		CYBOZU_TEST_EQUAL(c2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(c2 == c1);
+		// the keys converted from those of two commitments
+		CompressedSNARKKZG::ProverKey pkTmp;
+		CompressedSNARKKZG::VerifierKey vkTmp;
+		CYBOZU_TEST_ASSERT(CompressedSNARKKZG::setup(pkTmp, vkTmp, pp));
+		CompressedSNARKKZGc1::ProverKey pk3;
+		CompressedSNARKKZGc1::VerifierKey vk3;
+		CYBOZU_TEST_ASSERT(CompressedSNARKKZGc1::convertKeys(pk3, vk3, pkTmp, vkTmp, pp));
+		CYBOZU_TEST_ASSERT(c2.verify(z1, vk3, pp, numSteps, z0));
+		CompressedSNARKKZGc1 c3;
+		CYBOZU_TEST_ASSERT(c3.prove(pp, pk3, snark));
+		CYBOZU_TEST_ASSERT(c3.verify(z1, vk1, pp, numSteps, z0));
+	}
 	// the IPA version also works on the KZG key (any generators are fine for Pedersen)
 	{
 		CompressedSNARK::ProverKey ipk;

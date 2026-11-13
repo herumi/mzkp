@@ -14,7 +14,19 @@ struct mnovaStepCircuit {
 	void *userDataC;
 };
 
-// kind of the compressed SNARK : 0 = IPA, 1 = HyperKZG, 2 = preprocessing + HyperKZG
+/*
+	kind of the compressed SNARK : 0 = IPA, 1 = HyperKZG, 2 = preprocessing + HyperKZG,
+	3 = HyperKZGc1 (the opening by one commitment), 4 = preprocessing + HyperKZGc1
+*/
+enum {
+	KIND_IPA = 0,
+	KIND_KZG = 1,
+	KIND_PP = 2,
+	KIND_KZGC1 = 3,
+	KIND_PPC1 = 4,
+	KIND_NUM
+};
+
 struct mnovaPublicParams {
 	mnova::PublicParams pp;
 	int kind;
@@ -24,19 +36,58 @@ struct mnovaPublicParams {
 	mnova::CompressedSNARKKZG::VerifierKey vkKZG;
 	mnova::CompressedSNARKPP::ProverKey pkPP;
 	mnova::CompressedSNARKPP::VerifierKey vkPP;
-	mnovaPublicParams() : kind(0) {}
+	mnova::CompressedSNARKKZGc1::ProverKey pkKZGc1;
+	mnova::CompressedSNARKKZGc1::VerifierKey vkKZGc1;
+	mnova::CompressedSNARKPPc1::ProverKey pkPPc1;
+	mnova::CompressedSNARKPPc1::VerifierKey vkPPc1;
+	mnovaPublicParams() : kind(KIND_IPA) {}
 	bool setupKeys(bool preprocessing)
 	{
 		if (pp.isKZG()) {
 			if (preprocessing) {
-				kind = 2;
+				kind = KIND_PP;
 				return mnova::CompressedSNARKPP::setup(pkPP, vkPP, pp);
 			}
-			kind = 1;
+			kind = KIND_KZG;
 			return mnova::CompressedSNARKKZG::setup(pkKZG, vkKZG, pp);
 		}
-		kind = 0;
+		kind = KIND_IPA;
 		return mnova::CompressedSNARK::setup(pk, vk, pp);
+	}
+	/*
+		switch the opening of HyperKZG (num = 1 or 2 commitments)
+		The keys are the same except the part of HyperKZG, so they are moved and only the HyperKZG part is set up.
+	*/
+	bool setOpening(int num)
+	{
+		if (num != 1 && num != 2) return false;
+		const int cur = (kind == KIND_KZGC1 || kind == KIND_PPC1) ? 1 : 2;
+		if (kind == KIND_IPA) return false;
+		if (num == cur) return true;
+		bool b = false;
+		int next = kind;
+		switch (kind) {
+		case KIND_KZG:
+			b = mnova::CompressedSNARKKZGc1::convertKeys(pkKZGc1, vkKZGc1, pkKZG, vkKZG, pp);
+			next = KIND_KZGC1;
+			break;
+		case KIND_KZGC1:
+			b = mnova::CompressedSNARKKZG::convertKeys(pkKZG, vkKZG, pkKZGc1, vkKZGc1, pp);
+			next = KIND_KZG;
+			break;
+		case KIND_PP:
+			b = mnova::CompressedSNARKPPc1::convertKeys(pkPPc1, vkPPc1, pkPP, vkPP, pp);
+			next = KIND_PPC1;
+			break;
+		case KIND_PPC1:
+			b = mnova::CompressedSNARKPP::convertKeys(pkPP, vkPP, pkPPc1, vkPPc1, pp);
+			next = KIND_PP;
+			break;
+		default:
+			break;
+		}
+		if (b) kind = next;
+		return b;
 	}
 };
 
@@ -45,7 +96,9 @@ struct mnovaCompressedSNARK {
 	mnova::CompressedSNARK c;
 	mnova::CompressedSNARKKZG cKZG;
 	mnova::CompressedSNARKPP cPP;
-	mnovaCompressedSNARK() : kind(0) {}
+	mnova::CompressedSNARKKZGc1 cKZGc1;
+	mnova::CompressedSNARKPPc1 cPPc1;
+	mnovaCompressedSNARK() : kind(KIND_IPA) {}
 };
 
 struct mnovaRecursiveSNARK {
@@ -152,6 +205,27 @@ mnovaPublicParams *mnovaPublicParamsCreateKZG(const mnovaStepCircuit *c, const c
 	return mnovaPublicParamsCreateKZGEx(c, ptauFile, 0);
 }
 
+int mnovaPublicParamsSetKZGOpening(mnovaPublicParams *pp, int numCommitments)
+{
+	if (pp == 0) return 0;
+	return pp->setOpening(numCommitments) ? 1 : 0;
+}
+
+int mnovaPublicParamsGetKZGOpening(const mnovaPublicParams *pp)
+{
+	if (pp == 0) return 0;
+	switch (pp->kind) {
+	case KIND_KZG:
+	case KIND_PP:
+		return 2;
+	case KIND_KZGC1:
+	case KIND_PPC1:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp)
 {
 	return pp->pp.isKZG() ? 1 : 0;
@@ -159,7 +233,7 @@ int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp)
 
 int mnovaPublicParamsIsPreprocessing(const mnovaPublicParams *pp)
 {
-	return pp->kind == 2 ? 1 : 0;
+	return (pp->kind == KIND_PP || pp->kind == KIND_PPC1) ? 1 : 0;
 }
 
 void mnovaPublicParamsDestroy(mnovaPublicParams *pp)
@@ -289,7 +363,15 @@ mnovaCompressedSNARK *mnovaCompressedSNARKProve(const mnovaPublicParams *pp, con
 	mnovaCompressedSNARK *p = new(std::nothrow) mnovaCompressedSNARK();
 	if (p == 0) return 0;
 	p->kind = pp->kind;
-	bool b = p->kind == 2 ? p->cPP.prove(pp->pp, pp->pkPP, s->s) : p->kind == 1 ? p->cKZG.prove(pp->pp, pp->pkKZG, s->s) : p->c.prove(pp->pp, pp->pk, s->s);
+	bool b = false;
+	switch (p->kind) {
+	case KIND_IPA: b = p->c.prove(pp->pp, pp->pk, s->s); break;
+	case KIND_KZG: b = p->cKZG.prove(pp->pp, pp->pkKZG, s->s); break;
+	case KIND_PP: b = p->cPP.prove(pp->pp, pp->pkPP, s->s); break;
+	case KIND_KZGC1: b = p->cKZGc1.prove(pp->pp, pp->pkKZGc1, s->s); break;
+	case KIND_PPC1: b = p->cPPc1.prove(pp->pp, pp->pkPPc1, s->s); break;
+	default: break;
+	}
 	if (!b) {
 		delete p;
 		return 0;
@@ -308,16 +390,31 @@ int mnovaCompressedSNARKVerify(mclBnFr *zOut, const mnovaCompressedSNARK *c, con
 	if (c->kind != pp->kind) return 0;
 	std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
 	std::vector<Fr> out;
-	bool b = c->kind == 2 ? c->cPP.verify(out, pp->vkPP, pp->pp, numSteps, z) : c->kind == 1 ? c->cKZG.verify(out, pp->vkKZG, pp->pp, numSteps, z) : c->c.verify(out, pp->vk, pp->pp, numSteps, z);
+	bool b = false;
+	switch (c->kind) {
+	case KIND_IPA: b = c->c.verify(out, pp->vk, pp->pp, numSteps, z); break;
+	case KIND_KZG: b = c->cKZG.verify(out, pp->vkKZG, pp->pp, numSteps, z); break;
+	case KIND_PP: b = c->cPP.verify(out, pp->vkPP, pp->pp, numSteps, z); break;
+	case KIND_KZGC1: b = c->cKZGc1.verify(out, pp->vkKZGc1, pp->pp, numSteps, z); break;
+	case KIND_PPC1: b = c->cPPc1.verify(out, pp->vkPPc1, pp->pp, numSteps, z); break;
+	default: break;
+	}
 	if (!b) return 0;
 	for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
 	return 1;
 }
 
-// the serialized form is one byte of the kind (0 : IPA, 1 : HyperKZG, 2 : preprocessing + HyperKZG) followed by the proof
+// the serialized form is one byte of the kind (KIND_*) followed by the proof
 mclSize mnovaCompressedSNARKGetSerializedByteSize(const mnovaCompressedSNARK *c)
 {
-	return 1 + (c->kind == 2 ? c->cPP.getSerializedByteSize() : c->kind == 1 ? c->cKZG.getSerializedByteSize() : c->c.getSerializedByteSize());
+	switch (c->kind) {
+	case KIND_IPA: return 1 + c->c.getSerializedByteSize();
+	case KIND_KZG: return 1 + c->cKZG.getSerializedByteSize();
+	case KIND_PP: return 1 + c->cPP.getSerializedByteSize();
+	case KIND_KZGC1: return 1 + c->cKZGc1.getSerializedByteSize();
+	case KIND_PPC1: return 1 + c->cPPc1.getSerializedByteSize();
+	default: return 0;
+	}
 }
 
 mclSize mnovaCompressedSNARKSerialize(void *buf, mclSize maxBufSize, const mnovaCompressedSNARK *c)
@@ -325,7 +422,15 @@ mclSize mnovaCompressedSNARKSerialize(void *buf, mclSize maxBufSize, const mnova
 	if (buf == 0 || c == 0 || maxBufSize == 0) return 0;
 	uint8_t *p = static_cast<uint8_t*>(buf);
 	p[0] = uint8_t(c->kind);
-	mclSize n = c->kind == 2 ? c->cPP.serialize(p + 1, maxBufSize - 1) : c->kind == 1 ? c->cKZG.serialize(p + 1, maxBufSize - 1) : c->c.serialize(p + 1, maxBufSize - 1);
+	mclSize n = 0;
+	switch (c->kind) {
+	case KIND_IPA: n = c->c.serialize(p + 1, maxBufSize - 1); break;
+	case KIND_KZG: n = c->cKZG.serialize(p + 1, maxBufSize - 1); break;
+	case KIND_PP: n = c->cPP.serialize(p + 1, maxBufSize - 1); break;
+	case KIND_KZGC1: n = c->cKZGc1.serialize(p + 1, maxBufSize - 1); break;
+	case KIND_PPC1: n = c->cPPc1.serialize(p + 1, maxBufSize - 1); break;
+	default: break;
+	}
 	return n == 0 ? 0 : n + 1;
 }
 
@@ -333,11 +438,19 @@ mnovaCompressedSNARK *mnovaCompressedSNARKDeserialize(const void *buf, mclSize b
 {
 	if (buf == 0 || bufSize == 0) return 0;
 	const uint8_t *q = static_cast<const uint8_t*>(buf);
-	if (q[0] > 2) return 0;
+	if (q[0] >= KIND_NUM) return 0;
 	mnovaCompressedSNARK *p = new(std::nothrow) mnovaCompressedSNARK();
 	if (p == 0) return 0;
 	p->kind = q[0];
-	mclSize n = p->kind == 2 ? p->cPP.deserialize(q + 1, bufSize - 1) : p->kind == 1 ? p->cKZG.deserialize(q + 1, bufSize - 1) : p->c.deserialize(q + 1, bufSize - 1);
+	mclSize n = 0;
+	switch (p->kind) {
+	case KIND_IPA: n = p->c.deserialize(q + 1, bufSize - 1); break;
+	case KIND_KZG: n = p->cKZG.deserialize(q + 1, bufSize - 1); break;
+	case KIND_PP: n = p->cPP.deserialize(q + 1, bufSize - 1); break;
+	case KIND_KZGC1: n = p->cKZGc1.deserialize(q + 1, bufSize - 1); break;
+	case KIND_PPC1: n = p->cPPc1.deserialize(q + 1, bufSize - 1); break;
+	default: break;
+	}
 	if (n == 0) {
 		delete p;
 		return 0;

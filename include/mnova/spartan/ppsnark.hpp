@@ -428,6 +428,29 @@ struct PreprocessedR1CSSNARK {
 		pk.vkDigest = vk.digest;
 		return EE::setup(pk.ee, vk.ee, ck);
 	}
+	/*
+		make the keys from those of the SNARK with another evaluation argument (pkFrom, vkFrom are moved and become unusable)
+		Only the part of the evaluation argument is set up (the matrices are not committed again). If it returns false, nothing is changed.
+	*/
+	template<class PK, class VK>
+	static bool convertKeys(ProverKey& pk, VerifierKey& vk, PK& pkFrom, VK& vkFrom, const CommitmentKey<G>& ck)
+	{
+		typename EE::ProverKey pkEE;
+		typename EE::VerifierKey vkEE;
+		if (!EE::setup(pkEE, vkEE, ck)) return false;
+		pk.repr = std::move(pkFrom.repr);
+		pk.comm = std::move(pkFrom.comm);
+		pk.vkDigest = pkFrom.vkDigest;
+		pk.ee = pkEE;
+		vk.numCons = vkFrom.numCons;
+		vk.numVars = vkFrom.numVars;
+		vk.numIO = vkFrom.numIO;
+		vk.N = vkFrom.N;
+		vk.comm = std::move(vkFrom.comm);
+		vk.digest = vkFrom.digest;
+		vk.ee = vkEE;
+		return true;
+	}
 	static const char *label() { return "RelaxedR1CSSNARK-pp"; }
 
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0)

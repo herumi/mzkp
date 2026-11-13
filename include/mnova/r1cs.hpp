@@ -424,7 +424,7 @@ struct CommitmentKey {
 	std::vector<G> gen;
 	G h;
 	/*
-		KZG : gen[i] = tau^i G and kzgG2 = H || tau H (serialized G2 points, see KZGSRS::getG2Bytes). empty for a plain Pedersen key.
+		KZG : gen[i] = tau^i G and kzgG2 = H || tau H || tau^2 H || tau^3 H (serialized G2 points, see KZGSRS::getG2Bytes). empty for a plain Pedersen key.
 		The Pedersen commitment with these generators is the KZG commitment of the polynomial whose coefficients are the vector.
 	*/
 	std::vector<uint8_t> kzgG2;

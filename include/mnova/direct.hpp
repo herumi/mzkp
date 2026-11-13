@@ -200,6 +200,12 @@ struct DirectSNARKT {
 	{
 		return S::setup(pk.pk, vk.vk, pp.ck, pp.shape);
 	}
+	// make the keys from those of the DirectSNARK whose SNARK differs only in the evaluation argument (see CompressedSNARKT::convertKeys)
+	template<class PK, class VK>
+	static bool convertKeys(ProverKey& pk, VerifierKey& vk, PK& pkFrom, VK& vkFrom, const PP& pp)
+	{
+		return S::convertKeys(pk.pk, vk.vk, pkFrom.pk, vkFrom.vk, pp.ck);
+	}
 	/*
 		the part of prove which does not depend on the witness (the random relaxed pair : two MSMs of the size of the circuit).
 		precompute() can be called before the witness is known, and prove(..., &pre) uses it and clears it (a pair is used only once).
@@ -340,8 +346,13 @@ typedef DirectPublicParamsT<BnEngine> DirectPublicParams;
 // Pedersen + IPA (no trusted setup)
 typedef DirectSNARKT<BnEngine> DirectSNARK;
 // HyperKZG (DirectPublicParams::setupKZG)
-typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZG<BnEngine> > > DirectSNARKKZG;
+typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKKZGc2;
+typedef DirectSNARKKZGc2 DirectSNARKKZG;
 // the preprocessing SNARK with HyperKZG (DirectPublicParams::setupKZG(c, srs, true))
-typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZG<BnEngine> > > DirectSNARKPP;
+typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKPPc2;
+typedef DirectSNARKPPc2 DirectSNARKPP;
+// the same with HyperKZGc1 (the opening by one commitment : the prover has one MSM less, the verifier has one more Miller loop)
+typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKKZGc1;
+typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKPPc1;
 
 } // mnova

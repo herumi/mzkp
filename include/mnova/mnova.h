@@ -75,6 +75,19 @@ MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZG(const mnovaStepCircuit
 	is the preprocessing one (MicroSpartan + HyperKZG ; the verifier does not touch the R1CS matrices). The ptau must have 2^XX >= sparkSize.
 */
 MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZGEx(const mnovaStepCircuit *c, const char *ptauFile, int preprocessing);
+/*
+	choose the opening of HyperKZG of the KZG parameters : numCommitments = 2 (default) or 1
+	2 : the proof has two commitments and the verifier computes two pairings
+	1 : the proof has one commitment (32 bytes shorter), the prover has one MSM of the size of the circuit less,
+	    and the verifier computes three pairings (about 0.1 msec more). It needs parameters with tau^2 H, tau^3 H
+	    (those made by this version ; the serialized parameters of the older versions have only tau H).
+	The prover and the verifier must choose the same one (a proof of the other kind is rejected).
+	The keys are converted in place (cheap, the preprocessing is not done again).
+	return 1 if success, 0 if pp is not a KZG one or numCommitments is invalid or the parameters do not support it (pp is unchanged)
+*/
+MCL_DLL_API int mnovaPublicParamsSetKZGOpening(mnovaPublicParams *pp, int numCommitments);
+// 1 or 2 (0 if pp is not a KZG one)
+MCL_DLL_API int mnovaPublicParamsGetKZGOpening(const mnovaPublicParams *pp);
 // 1 if the parameters use the KZG key (the compressed SNARK is the HyperKZG one)
 MCL_DLL_API int mnovaPublicParamsIsKZG(const mnovaPublicParams *pp);
 // 1 if the parameters are for the preprocessing SNARK
@@ -126,7 +139,8 @@ MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf,
 /*
 	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
 	Spartan + HyperKZG on the BN254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
-	The kind is decided by pp and recorded in the first byte of the serialized proof (0, 1, 2).
+	The kind is decided by pp and recorded in the first byte of the serialized proof
+	(0 : IPA, 1 : HyperKZG, 2 : preprocessing + HyperKZG, 3 and 4 : 1 and 2 with mnovaPublicParamsSetKZGOpening(pp, 1)).
 	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).
 	Prove : return NULL if it fails (e.g. the IVC proof has no step)
 	Verify : return 1 if valid and write z_numSteps to zOut[0 .. arity)

@@ -35,6 +35,19 @@ CYBOZU_TEST_AUTO(srsInsecure)
 	mcl::G2 tH;
 	mcl::G2::mul(tH, srs.g2, tau);
 	CYBOZU_TEST_EQUAL(srs.tauG2, tH);
+	mcl::G2::mul(tH, srs.g2, tau * tau);
+	CYBOZU_TEST_EQUAL(srs.tau2G2, tH);
+	mcl::G2::mul(tH, srs.g2, tau * tau * tau);
+	CYBOZU_TEST_EQUAL(srs.tau3G2, tH);
+	// a wrong power of G2 is detected
+	{
+		KZGSRS bad = srs;
+		bad.tau2G2 = bad.tauG2;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = srs;
+		bad.tau3G2 = bad.tau2G2;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+	}
 	// random tau
 	KZGSRS srs2;
 	srs2.setupInsecure(4);
@@ -43,10 +56,26 @@ CYBOZU_TEST_AUTO(srsInsecure)
 	// G2 bytes round trip
 	std::vector<uint8_t> bytes;
 	srs.getG2Bytes(bytes);
-	mcl::G2 a, b;
-	CYBOZU_TEST_ASSERT(KZGSRS::parseG2Bytes(a, b, bytes));
-	CYBOZU_TEST_EQUAL(a, srs.g2);
-	CYBOZU_TEST_EQUAL(b, srs.tauG2);
+	{
+		const size_t g2Size = mcl::G2::getSerializedByteSize();
+		CYBOZU_TEST_EQUAL(bytes.size(), 4 * g2Size);
+		mcl::G2 Q[4];
+		CYBOZU_TEST_ASSERT(KZGSRS::parseG2Bytes(Q, 4, bytes));
+		CYBOZU_TEST_EQUAL(Q[0], srs.g2);
+		CYBOZU_TEST_EQUAL(Q[1], srs.tauG2);
+		CYBOZU_TEST_EQUAL(Q[2], srs.tau2G2);
+		CYBOZU_TEST_EQUAL(Q[3], srs.tau3G2);
+		CYBOZU_TEST_ASSERT(!KZGSRS::parseG2Bytes(Q, 5, bytes));
+		// the old form (H, tau H) gives only two points
+		std::vector<uint8_t> old(bytes.begin(), bytes.begin() + 2 * g2Size);
+		mcl::G2 R[4];
+		CYBOZU_TEST_ASSERT(KZGSRS::parseG2Bytes(R, 2, old));
+		CYBOZU_TEST_EQUAL(R[1], srs.tauG2);
+		CYBOZU_TEST_ASSERT(!KZGSRS::parseG2Bytes(R, 4, old));
+		// a broken size
+		old.resize(3 * g2Size);
+		CYBOZU_TEST_ASSERT(!KZGSRS::parseG2Bytes(R, 2, old));
+	}
 	// commitment key from the SRS
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, bytes, 8, "kzg"));
@@ -103,7 +132,12 @@ CYBOZU_TEST_AUTO(ptauRoundTrip)
 	for (size_t i = 0; i < srs2.size(); i++) CYBOZU_TEST_EQUAL(srs2.tauG1[i], srs.tauG1[i]);
 	CYBOZU_TEST_EQUAL(srs2.g2, srs.g2);
 	CYBOZU_TEST_EQUAL(srs2.tauG2, srs.tauG2);
+	CYBOZU_TEST_EQUAL(srs2.tau2G2, srs.tau2G2);
+	CYBOZU_TEST_EQUAL(srs2.tau3G2, srs.tau3G2);
 	CYBOZU_TEST_ASSERT(srs2.isValid());
+	// a file with less than four points of G2 can not be written
+	CYBOZU_TEST_ASSERT(!srs.savePtau("/tmp/mnova_test_pot1.ptau", 1));
+	remove("/tmp/mnova_test_pot1.ptau");
 	// too many points requested
 	CYBOZU_TEST_ASSERT(!srs2.loadPtau(path, 1 << (power + 1)));
 	// a broken file : flip a byte of a point
@@ -142,6 +176,16 @@ CYBOZU_TEST_AUTO(ptau)
 		mcl::pairing(e2, srs.tauG1[i], srs.tauG2);
 		CYBOZU_TEST_EQUAL(e1, e2);
 	}
+	// e(tau^k G, H) = e(G, tau^k H)
+	{
+		mcl::Fp12 e1, e2;
+		mcl::pairing(e1, srs.tauG1[2], srs.g2);
+		mcl::pairing(e2, srs.tauG1[0], srs.tau2G2);
+		CYBOZU_TEST_EQUAL(e1, e2);
+		mcl::pairing(e1, srs.tauG1[3], srs.g2);
+		mcl::pairing(e2, srs.tauG1[0], srs.tau3G2);
+		CYBOZU_TEST_EQUAL(e1, e2);
+	}
 	printf("ptau ok : %s\n", path);
 }
 
@@ -149,9 +193,15 @@ CYBOZU_TEST_AUTO(ptau)
 #include <mnova/spartan/ipa.hpp>
 #include <cybozu/benchmark.hpp>
 
-void testHyperKZG(size_t ell, bool timing)
+inline mcl::G1& getW(HyperKZG<BnEngine>::Proof& proof, size_t k) { return proof.w[k]; }
+inline mcl::G1& getW(HyperKZGc1<BnEngine>::Proof& proof, size_t) { return proof.w; }
+inline mcl::G2& getLastG2(HyperKZG<BnEngine>::VerifierKey& vk) { return vk.tauH; }
+inline mcl::G2& getLastG2(HyperKZGc1<BnEngine>::VerifierKey& vk) { return vk.tau3H; }
+
+// numW : the number of the commitments of the opening
+template<class HK>
+void testHyperKZG(const char *name, size_t numW, size_t ell, bool timing)
 {
-	typedef HyperKZG<BnEngine> HK;
 	const size_t n = size_t(1) << ell;
 	KZGSRS srs;
 	srs.setupInsecure(n);
@@ -159,10 +209,10 @@ void testHyperKZG(size_t ell, bool timing)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, n, "hk"));
-	HK::ProverKey pk;
-	HK::VerifierKey vk;
+	typename HK::ProverKey pk;
+	typename HK::VerifierKey vk;
 	CYBOZU_TEST_ASSERT(HK::setup(pk, vk, ck));
-	CYBOZU_TEST_EQUAL(vk.tauH, srs.tauG2);
+	CYBOZU_TEST_EQUAL(getLastG2(vk), numW == 2 ? srs.tauG2 : srs.tau3G2);
 	std::vector<F> poly(n), point(ell);
 	for (size_t i = 0; i < n; i++) setRand(poly[i]);
 	for (size_t i = 0; i < ell; i++) setRand(point[i]);
@@ -171,7 +221,7 @@ void testHyperKZG(size_t ell, bool timing)
 	mcl::G1 comm;
 	CYBOZU_TEST_ASSERT(ck.commit(comm, poly, zero));
 	F eval = MultilinearPoly<F>(poly).evaluate(point);
-	HK::Proof proof;
+	typename HK::Proof proof;
 	cybozu::CpuClock clk;
 	clk.begin();
 	Transcript<F> tp("hk");
@@ -189,7 +239,9 @@ void testHyperKZG(size_t ell, bool timing)
 	local::Writer w(0, 0);
 	proof.save(w);
 	if (timing) {
-		printf("HyperKZG ell=%zu prove %.1f msec verify %.2f msec proof %zu bytes\n", ell, tProve, tVerify, w.pos);
+		printf("%-9s ell=%zu prove %.1f msec verify %.2f msec proof %zu bytes\n", name, ell, tProve, tVerify, w.pos);
+	}
+	if (timing && numW == 2) {
 		// IPA for comparison (Pedersen key of the same size)
 		CommitmentKey<mcl::G1> ckp;
 		ckp.setup("ipa", n);
@@ -228,14 +280,13 @@ void testHyperKZG(size_t ell, bool timing)
 		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t, comm + ck.h, point, eval, proof));
 	}
 	{
-		HK::Proof bad = proof;
-		bad.w[1] += ck.h;
-		Transcript<F> t("hk");
-		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t, comm, point, eval, bad));
-		bad = proof;
-		bad.w[0] += ck.h;
-		Transcript<F> t0("hk");
-		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t0, comm, point, eval, bad));
+		typename HK::Proof bad = proof;
+		for (size_t k = 0; k < numW; k++) {
+			bad = proof;
+			getW(bad, k) += ck.h;
+			Transcript<F> t("hk");
+			CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t, comm, point, eval, bad));
+		}
 		for (size_t i = 0; i < proof.v.size(); i++) {
 			bad = proof;
 			bad.v[i] += 1;
@@ -253,9 +304,10 @@ void testHyperKZG(size_t ell, bool timing)
 			CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, t3, comm, point, eval, bad));
 		}
 	}
-	{
-		HK::VerifierKey badVk = vk;
-		mcl::G2::dbl(badVk.tauH, badVk.tauH);
+	// (n <= 3 with one commitment : B = R and W = 0, so the pairing check does not depend on the key)
+	if (numW == 2 || n > 3) {
+		typename HK::VerifierKey badVk = vk;
+		mcl::G2::dbl(getLastG2(badVk), getLastG2(badVk));
 		Transcript<F> t("hk");
 		CYBOZU_TEST_ASSERT(!HK::verify(badVk, ck, t, comm, point, eval, proof));
 	}
@@ -265,7 +317,7 @@ void testHyperKZG(size_t ell, bool timing)
 		local::Writer w2(buf.data(), buf.size());
 		proof.save(w2);
 		local::Reader r(buf.data(), buf.size());
-		HK::Proof p2;
+		typename HK::Proof p2;
 		p2.load(r);
 		CYBOZU_TEST_ASSERT(r.ok);
 		CYBOZU_TEST_ASSERT(p2 == proof);
@@ -274,9 +326,92 @@ void testHyperKZG(size_t ell, bool timing)
 	{
 		CommitmentKey<mcl::G1> ped;
 		ped.setup("x", n);
-		HK::ProverKey pk2;
-		HK::VerifierKey vk2;
+		typename HK::ProverKey pk2;
+		typename HK::VerifierKey vk2;
 		CYBOZU_TEST_ASSERT(!HK::setup(pk2, vk2, ped));
+	}
+	// a key of the old form (H, tau H only) is accepted only by the opening by two commitments
+	{
+		CommitmentKey<mcl::G1> old = ck;
+		old.kzgG2.resize(2 * mcl::G2::getSerializedByteSize());
+		typename HK::ProverKey pk2;
+		typename HK::VerifierKey vk2;
+		CYBOZU_TEST_EQUAL(HK::setup(pk2, vk2, old), numW == 2);
+		if (numW == 2) {
+			Transcript<F> t("hk");
+			CYBOZU_TEST_ASSERT(HK::verify(vk2, old, t, comm, point, eval, proof));
+		}
+	}
+}
+
+// the two openings make the same com and v, and the proof of one is not accepted as the other
+CYBOZU_TEST_AUTO(hyperkzgCommon)
+{
+	typedef HyperKZG<BnEngine> HK2;
+	typedef HyperKZGc1<BnEngine> HK1;
+	const size_t ell = 5;
+	const size_t n = size_t(1) << ell;
+	KZGSRS srs;
+	srs.setupInsecure(n);
+	std::vector<uint8_t> g2;
+	srs.getG2Bytes(g2);
+	CommitmentKey<mcl::G1> ck;
+	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, n, "hk"));
+	HK2::ProverKey pk2;
+	HK2::VerifierKey vk2;
+	HK1::ProverKey pk1;
+	HK1::VerifierKey vk1;
+	CYBOZU_TEST_ASSERT(HK2::setup(pk2, vk2, ck));
+	CYBOZU_TEST_ASSERT(HK1::setup(pk1, vk1, ck));
+	mcl::G2 S;
+	mcl::G2::add(S, srs.tauG2, srs.tau2G2);
+	CYBOZU_TEST_EQUAL(vk1.S, S);
+	for (int k = 0; k < 3; k++) CYBOZU_TEST_EQUAL(vk1.tauG[k], srs.tauG1[k]);
+	std::vector<F> poly(n), point(ell);
+	for (size_t i = 0; i < n; i++) setRand(poly[i]);
+	for (size_t i = 0; i < ell; i++) setRand(point[i]);
+	F zero;
+	zero.clear();
+	mcl::G1 comm;
+	CYBOZU_TEST_ASSERT(ck.commit(comm, poly, zero));
+	F eval = MultilinearPoly<F>(poly).evaluate(point);
+	HK2::Proof p2;
+	HK1::Proof p1;
+	{
+		Transcript<F> t("hk");
+		CYBOZU_TEST_ASSERT(HK2::prove(p2, ck, pk2, t, comm, poly, point, eval));
+	}
+	{
+		Transcript<F> t("hk");
+		CYBOZU_TEST_ASSERT(HK1::prove(p1, ck, pk1, t, comm, poly, point, eval));
+	}
+	CYBOZU_TEST_ASSERT(p1.com == p2.com);
+	CYBOZU_TEST_ASSERT(p1.v == p2.v);
+	// w of HyperKZGc1 is w[0] of HyperKZG (the commitment of (B - R) / Z)
+	CYBOZU_TEST_EQUAL(p1.w, p2.w[0]);
+	// the transcripts after the proofs differ
+	{
+		Transcript<F> ta("hk"), tb("hk");
+		CYBOZU_TEST_ASSERT(HK2::verify(vk2, ck, ta, comm, point, eval, p2));
+		CYBOZU_TEST_ASSERT(HK1::verify(vk1, ck, tb, comm, point, eval, p1));
+		F a, b;
+		ta.squeeze("x", a);
+		tb.squeeze("x", b);
+		CYBOZU_TEST_ASSERT(a != b);
+	}
+	// the polynomial with one more generator than the size (the key is larger than the polynomial)
+	{
+		const size_t ell2 = 3;
+		std::vector<F> q(size_t(1) << ell2), pt(ell2);
+		for (size_t i = 0; i < q.size(); i++) setRand(q[i]);
+		for (size_t i = 0; i < ell2; i++) setRand(pt[i]);
+		mcl::G1 c;
+		CYBOZU_TEST_ASSERT(ck.commit(c, q, zero));
+		F e = MultilinearPoly<F>(q).evaluate(pt);
+		HK1::Proof p;
+		Transcript<F> t("hk"), tv("hk");
+		CYBOZU_TEST_ASSERT(HK1::prove(p, ck, pk1, t, c, q, pt, e));
+		CYBOZU_TEST_ASSERT(HK1::verify(vk1, ck, tv, c, pt, e, p));
 	}
 }
 
@@ -327,9 +462,12 @@ CYBOZU_TEST_AUTO(divideByLinear)
 
 CYBOZU_TEST_AUTO(hyperkzg)
 {
-	testHyperKZG(1, false);
-	testHyperKZG(2, false);
-	testHyperKZG(3, false);
-	testHyperKZG(4, false);
-	testHyperKZG(14, true);
+	typedef HyperKZG<BnEngine> HK2;
+	typedef HyperKZGc1<BnEngine> HK1;
+	for (size_t ell = 1; ell <= 4; ell++) {
+		testHyperKZG<HK2>("HyperKZG", 2, ell, false);
+		testHyperKZG<HK1>("HyperKZGc1", 1, ell, false);
+	}
+	testHyperKZG<HK2>("HyperKZG", 2, 14, true);
+	testHyperKZG<HK1>("HyperKZGc1", 1, 14, true);
 }

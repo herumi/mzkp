@@ -13,32 +13,42 @@
 namespace mnova {
 
 /*
-	tauG1[i] = tau^i G (i < n), g2 = H (the generator of G2), tauG2 = tau H
+	tauG1[i] = tau^i G (i < n), g2 = H (the generator of G2), tauG2 = tau H, tau2G2 = tau^2 H, tau3G2 = tau^3 H
+	(tau^2 H and tau^3 H are used only by HyperKZGc1)
 	The commitment key of the BN254 side uses tauG1 as the Pedersen generators, so the Pedersen commitments are KZG commitments.
 */
 struct KZGSRS {
 	std::vector<mcl::G1> tauG1;
 	mcl::G2 g2;
 	mcl::G2 tauG2;
+	mcl::G2 tau2G2;
+	mcl::G2 tau3G2;
+	static const size_t G2_NUM = 4;
 
 	size_t size() const { return tauG1.size(); }
-	// H || tau H (compressed) for CommitmentKey::kzgG2
+	// H || tau H || tau^2 H || tau^3 H (compressed) for CommitmentKey::kzgG2
 	void getG2Bytes(std::vector<uint8_t>& out) const
 	{
 		const size_t n = mcl::G2::getSerializedByteSize();
-		out.resize(2 * n);
-		size_t m = g2.serialize(out.data(), n);
-		assert(m == n);
-		m = tauG2.serialize(out.data() + n, n);
-		assert(m == n); (void)m;
+		const mcl::G2 *Qs[G2_NUM] = { &g2, &tauG2, &tau2G2, &tau3G2 };
+		out.resize(G2_NUM * n);
+		for (size_t k = 0; k < G2_NUM; k++) {
+			size_t m = Qs[k]->serialize(out.data() + k * n, n);
+			assert(m == n); (void)m;
+		}
 	}
-	static bool parseG2Bytes(mcl::G2& g2, mcl::G2& tauG2, const std::vector<uint8_t>& in)
+	/*
+		out[k] = tau^k H for k < num (num <= 4)
+		in has four points. A key made before tau^2 H, tau^3 H were added has two points, and it is accepted if num <= 2.
+	*/
+	static bool parseG2Bytes(mcl::G2 *out, size_t num, const std::vector<uint8_t>& in)
 	{
 		const size_t n = mcl::G2::getSerializedByteSize();
-		if (in.size() != 2 * n) return false;
-		if (g2.deserialize(in.data(), n) != n) return false;
-		if (tauG2.deserialize(in.data() + n, n) != n) return false;
-		return !g2.isZero() && !tauG2.isZero();
+		if (num > G2_NUM || (in.size() != G2_NUM * n && in.size() != 2 * n) || in.size() < num * n) return false;
+		for (size_t k = 0; k < num; k++) {
+			if (out[k].deserialize(in.data() + k * n, n) != n || out[k].isZero()) return false;
+		}
+		return true;
 	}
 	/*
 		INSECURE setup for tests : tau is a random (or given) scalar known to this process
@@ -68,21 +78,31 @@ struct KZGSRS {
 		mcl::hashAndMapToG2(g2, "mnova.kzg.H", 11);
 		mcl::G2::mul(tauG2, g2, tau);
 		tauG2.normalize();
+		mcl::G2::mul(tau2G2, tauG2, tau);
+		tau2G2.normalize();
+		mcl::G2::mul(tau3G2, tau2G2, tau);
+		tau3G2.normalize();
 	}
-	// e(tauG1[1], H) = e(G, tau H) and the first points are consistent (cheap sanity check)
+	// e(tau G, tau^k H) = e(G, tau^(k+1) H) for k = 0, 1, 2 : the first points are consistent (cheap sanity check)
 	bool isValid() const
 	{
 		if (tauG1.size() < 2) return false;
-		if (!g2.isValid() || !tauG2.isValid() || g2.isZero() || tauG2.isZero()) return false;
-		mcl::Fp12 e1, e2;
-		mcl::pairing(e1, tauG1[1], g2);
-		mcl::pairing(e2, tauG1[0], tauG2);
-		return e1 == e2;
+		const mcl::G2 *Qs[G2_NUM] = { &g2, &tauG2, &tau2G2, &tau3G2 };
+		for (size_t k = 0; k < G2_NUM; k++) {
+			if (!Qs[k]->isValid() || Qs[k]->isZero()) return false;
+		}
+		for (size_t k = 0; k + 1 < G2_NUM; k++) {
+			mcl::Fp12 e1, e2;
+			mcl::pairing(e1, tauG1[1], *Qs[k]);
+			mcl::pairing(e2, tauG1[0], *Qs[k + 1]);
+			if (e1 != e2) return false;
+		}
+		return true;
 	}
 	/*
-		load from a snarkjs .ptau file (Powers of Tau of Hermez / Perpetual Powers of Tau) the first n G1 points and H, tau H
+		load from a snarkjs .ptau file (Powers of Tau of Hermez / Perpetual Powers of Tau) the first n G1 points and H, tau H, tau^2 H, tau^3 H
 		The points are stored as Montgomery form little endian (32 bytes per Fp, G1 = x || y, G2 = x.a || x.b || y.a || y.b).
-		return false if the file is not a ptau of BN254, or the power is not enough for n, or a point is invalid
+		return false if the file is not a ptau of BN254, or the power is not enough for n (or less than 2 : the file has 2^power points of G2), or a point is invalid
 	*/
 	bool loadPtau(const char *path, size_t n)
 	{
@@ -130,7 +150,7 @@ struct KZGSRS {
 		}
 		if (!readU32(power, fp)) return false;
 		(void)sizeHeader;
-		if (power >= 32 || n > ((size_t(1) << (power + 1)) - 1)) return false;
+		if (power < 2 || power >= 32 || n > ((size_t(1) << (power + 1)) - 1)) return false;
 		// Montgomery R = 2^256 mod p
 		mcl::Fp R = 1;
 		for (int i = 0; i < 256; i++) R += R;
@@ -146,10 +166,10 @@ struct KZGSRS {
 			tauG1[i].set(&ok, x, y, true);
 			if (!ok) return false;
 		}
-		// G2 : H and tau H
+		// G2 : tau^k H
 		if (fseek(fp, posG2, SEEK_SET) != 0) return false;
-		mcl::G2 *Qs[2] = { &g2, &tauG2 };
-		for (int k = 0; k < 2; k++) {
+		mcl::G2 *Qs[G2_NUM] = { &g2, &tauG2, &tau2G2, &tau3G2 };
+		for (size_t k = 0; k < G2_NUM; k++) {
 			mcl::Fp2 x, y;
 			if (!readFp(x.a, fp, Rinv) || !readFp(x.b, fp, Rinv) || !readFp(y.a, fp, Rinv) || !readFp(y.b, fp, Rinv)) return false;
 			bool ok;
@@ -172,7 +192,7 @@ struct KZGSRS {
 	}
 	bool savePtau(FILE *fp, uint32_t power) const
 	{
-		if (tauG1.size() < 2) return false;
+		if (tauG1.size() < 2 || power < 2 || power >= 32) return false;
 		const size_t nG1 = (size_t(1) << (power + 1)) - 1;
 		const size_t nG2 = size_t(1) << power;
 		mcl::Fp R = 1;
@@ -201,11 +221,11 @@ struct KZGSRS {
 			P.normalize();
 			if (!writeFp(P.x, fp, R) || !writeFp(P.y, fp, R)) return false;
 		}
-		// section 3 : tauG2 (H, tau H, then repeated)
+		// section 3 : tauG2 (H, tau H, tau^2 H, tau^3 H, then repeated)
 		writeU32(3, fp);
 		writeU64(uint64_t(nG2) * 128, fp);
 		for (size_t i = 0; i < nG2; i++) {
-			mcl::G2 Q = i == 0 ? g2 : tauG2;
+			mcl::G2 Q = i == 0 ? g2 : i == 1 ? tauG2 : i == 2 ? tau2G2 : tau3G2;
 			Q.normalize();
 			if (!writeFp(Q.x.a, fp, R) || !writeFp(Q.x.b, fp, R) || !writeFp(Q.y.a, fp, R) || !writeFp(Q.y.b, fp, R)) return false;
 		}

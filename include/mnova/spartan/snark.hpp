@@ -92,6 +92,24 @@ struct RelaxedR1CSSNARK {
 		pk.S = vk.S;
 		return EE::setup(pk.ee, vk.ee, ck);
 	}
+	/*
+		make the keys from those of the SNARK with another evaluation argument (pkFrom, vkFrom are moved and become unusable)
+		Only the part of the evaluation argument is set up. If it returns false, nothing is changed.
+	*/
+	template<class PK, class VK>
+	static bool convertKeys(ProverKey& pk, VerifierKey& vk, PK& pkFrom, VK& vkFrom, const CommitmentKey<G>& ck)
+	{
+		typename EE::ProverKey pkEE;
+		typename EE::VerifierKey vkEE;
+		if (!EE::setup(pkEE, vkEE, ck)) return false;
+		pk.vkDigest = pkFrom.vkDigest;
+		pk.S = std::move(pkFrom.S);
+		pk.ee = pkEE;
+		vk.S = std::move(vkFrom.S);
+		vk.digest = vkFrom.digest;
+		vk.ee = vkEE;
+		return true;
+	}
 	// L0(a) = prod (1 - a_j)
 	static F L0(const F *a, size_t n)
 	{

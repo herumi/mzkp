@@ -66,6 +66,19 @@ struct CompressedSNARKT {
 		return true;
 	}
 	/*
+		make the keys from those of the compressed SNARK whose primary SNARK differs only in the evaluation argument
+		(e.g. CompressedSNARKPPc1::convertKeys(pk1, vk1, pk, vk, pp) with the keys of CompressedSNARKPP).
+		pkFrom, vkFrom are moved and become unusable. If it returns false, nothing is changed.
+	*/
+	template<class PK, class VK>
+	static bool convertKeys(ProverKey& pk, VerifierKey& vk, PK& pkFrom, VK& vkFrom, const PP& pp)
+	{
+		if (!S1::convertKeys(pk.pk1, vk.vk1, pkFrom.pk1, vkFrom.vk1, pp.ck1)) return false;
+		pk.pk2 = std::move(pkFrom.pk2);
+		vk.vk2 = std::move(vkFrom.vk2);
+		return true;
+	}
+	/*
 		the part of prove which does not depend on the IVC proof (the random relaxed pairs of both curves).
 		precompute() can be called while the IVC steps are running, and prove(..., &pre) uses it and clears it (a pair is used only once).
 		prove with pre = null or with a used pre samples the pairs by itself.
@@ -231,8 +244,13 @@ struct CompressedSNARKT {
 // Pedersen + IPA on both curves
 typedef CompressedSNARKT<BnEngine, GrumpkinEngine> CompressedSNARK;
 // HyperKZG on the BN254 side (the primary commitment key must be a KZG key : PublicParams::setupKZG), IPA on the Grumpkin side
-typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZG<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKKZG;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKKZGc2;
+typedef CompressedSNARKKZGc2 CompressedSNARKKZG;
 // the preprocessing SNARK with HyperKZG on the BN254 side (PublicParams::setupKZG with preprocessing = true), IPA on the Grumpkin side
-typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZG<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKPP;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKPPc2;
+typedef CompressedSNARKPPc2 CompressedSNARKPP;
+// the same with HyperKZGc1 (the opening by one commitment)
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKKZGc1;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKPPc1;
 
 } // mnova
