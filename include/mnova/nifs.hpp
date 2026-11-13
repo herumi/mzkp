@@ -31,6 +31,14 @@ inline void toLE32B(uint8_t buf[32], const F& x)
 	mcl::bint::clearN(buf + n, 32 - n);
 }
 
+// 32 bytes little endian of a non-negative integer x (x < 2^256)
+inline void vintToLE32B(uint8_t buf[32], const mcl::Vint& x)
+{
+	assert(!x.isNegative());
+	bool b = mcl::fp::convertArrayAsLE(buf, 32, x.getUnit(), x.getUnitSize());
+	assert(b); (void)b;
+}
+
 /*
 	y = x as an element of the other field
 	The value must be less than the modulus of G (e.g. a 250-bit digest or a small u).

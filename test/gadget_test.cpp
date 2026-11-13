@@ -252,7 +252,7 @@ void testLimbs()
 	typedef LimbsGadget<F> LG;
 	typedef typename LG::Limbs Limbs;
 	typedef typename LG::Chunks Chunks;
-	const mpz_class& q = S::getOp().mp;
+	const mcl::Vint& q = S::getOp().mp;
 	for (int cases = 0; cases < 6; cases++) {
 		ConstraintSystem<F> cs(true);
 		S X, x, r;
@@ -302,8 +302,8 @@ void testLimbs()
 		LG::toLin(v, lx);
 		F expect;
 		{
-			mpz_class t;
-			LG::toMpz(t, lx);
+			mcl::Vint t;
+			LG::toVint(t, lx);
 			t %= F::getOp().mp;
 			bool b;
 			expect.setMpz(&b, t);

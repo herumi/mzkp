@@ -185,11 +185,11 @@ CYBOZU_TEST_AUTO(strictBits)
 	// make a witness for the bits of p + 5 (as an integer) : the same x but the bits of p + 5
 	// The layout of W : x, bits[0..n), eq chain... so rebuild by running the gadget on the integer bits is not possible through the API.
 	// Instead, set the bits manually : W[1 + i] = bit i of (p + 5), and the AND chain values must be recomputed, so just check that the constraints fail.
-	mpz_class p = F::getOp().mp;
-	mpz_class v = p + 5;
+	mcl::Vint p = F::getOp().mp;
+	mcl::Vint v = p + 5;
 	const size_t n = F::getBitSize();
 	for (size_t i = 0; i < n; i++) {
-		W[1 + i] = mcl::gmp::testBit(v, i) ? 1 : 0;
+		W[1 + i] = v.testBit(i) ? 1 : 0;
 	}
 	CYBOZU_TEST_ASSERT(!S.isSatZ(W.data(), F(1), X.data(), 0));
 }

@@ -16,9 +16,6 @@ CFLAGS+=-DMCL_FP_BIT=$(MCL_FP_BIT) -DMCL_FR_BIT=$(MCL_FR_BIT) -DMCL_USE_GRUMPKIN
 CFLAGS+=-I ./include -I $(MCL_DIR)/include
 CFLAGS+=$(CFLAGS_OPT_USER)
 LDFLAGS+=-lpthread
-ifeq ($(MCL_USE_GMP),1)
-  LDFLAGS+=-lgmp -lgmpxx
-endif
 
 MNOVA_LIB=$(LIB_DIR)/libmnova.a
 MNOVA_OBJ=$(OBJ_DIR)/mnova.o

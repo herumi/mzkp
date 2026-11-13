@@ -353,19 +353,10 @@ struct LimbsGadget {
 		for (size_t i = 0; i < bits; i++) t += t;
 		return t;
 	}
-	static void mpzToLE32B(uint8_t buf[32], const mpz_class& v)
-	{
-		memset(buf, 0, 32);
-		if (v.isZero()) return;
-		assert(!mcl::gmp::isNegative(v));
-		bool b;
-		mcl::gmp::getArray(&b, buf, 32, v);
-		assert(b); (void)b;
-	}
-	static void le32BToMpz(mpz_class& v, const uint8_t buf[32])
+	static void le32BToVint(mcl::Vint& v, const uint8_t buf[32])
 	{
 		bool b;
-		mcl::gmp::setArray(&b, v, buf, 32);
+		v.setArray(&b, buf, 32);
 		assert(b); (void)b;
 	}
 	static void setLE(F& v, const uint8_t *buf, size_t n)
@@ -391,10 +382,10 @@ struct LimbsGadget {
 		local::toLE32B(buf, v);
 		allocLE32B(cs, x, buf);
 	}
-	static void allocMpz(CS& cs, Limbs& x, const mpz_class& v)
+	static void allocVint(CS& cs, Limbs& x, const mcl::Vint& v)
 	{
 		uint8_t buf[32];
-		mpzToLE32B(buf, v);
+		local::vintToLE32B(buf, v);
 		allocLE32B(cs, x, buf);
 	}
 	/*
@@ -418,10 +409,10 @@ struct LimbsGadget {
 		local::toLE32B(buf, v);
 		allocChunksLE32B(cs, x, buf, rangeCheck);
 	}
-	static void allocChunksMpz(CS& cs, Chunks& x, const mpz_class& v, bool rangeCheck)
+	static void allocChunksVint(CS& cs, Chunks& x, const mcl::Vint& v, bool rangeCheck)
 	{
 		uint8_t buf[32];
-		mpzToLE32B(buf, v);
+		local::vintToLE32B(buf, v);
 		allocChunksLE32B(cs, x, buf, rangeCheck);
 	}
 	// the limbs of the value of v (range checked) with the constraint sum 2^(B i) l[i] = v (N_LIMBS (B + 1) + 1 constraints)
@@ -481,23 +472,23 @@ struct LimbsGadget {
 		}
 	}
 	// the integer of the values of the limbs (each value must be less than 2^B)
-	static void toMpz(mpz_class& v, const Limbs& x)
+	static void toVint(mcl::Vint& v, const Limbs& x)
 	{
 		uint8_t buf[32];
 		toLE32B(buf, x);
-		le32BToMpz(v, buf);
+		le32BToVint(v, buf);
 	}
-	static void toMpz(mpz_class& v, const Chunks& x)
+	static void toVint(mcl::Vint& v, const Chunks& x)
 	{
 		uint8_t buf[32];
 		chunksToLE32B(buf, x);
-		le32BToMpz(v, buf);
+		le32BToVint(v, buf);
 	}
 	template<class S, class T>
 	static void toNative(S& v, const T& x)
 	{
-		mpz_class t;
-		toMpz(t, x);
+		mcl::Vint t;
+		toVint(t, x);
 		bool b;
 		v.setMpz(&b, t);
 		assert(b); (void)b;
@@ -559,29 +550,29 @@ struct LimbsGadget {
 		Xnew is range checked to be less than 2^256 but is not forced to be the canonical residue (an honest prover gives the canonical one, and a non-canonical one only changes the hash of the instance, which the native verifier recomputes canonically).
 		about N_CHUNKS (CB + 1) + (CHALLENGE_BITS + 4) + 2 (CB + 10) + 10 constraints
 	*/
-	static void foldMod(CS& cs, Chunks& Xnew, const Chunks& X, const Limbs& x, const L *rBits, const mpz_class& q)
+	static void foldMod(CS& cs, Chunks& Xnew, const Chunks& X, const Limbs& x, const L *rBits, const mcl::Vint& q)
 	{
 		assert(CHALLENGE_BITS == 2 * B);
 		assert(N_LIMBS == 4);
 		assert(N_CHUNKS == 2);
 		assert(CB == 2 * B);
 		// native values
-		mpz_class Xi, xi, ri, A, k, N;
-		toMpz(Xi, X);
-		toMpz(xi, x);
+		mcl::Vint Xi, xi, ri, A, k, N;
+		toVint(Xi, X);
+		toVint(xi, x);
 		{
 			uint8_t buf[32];
 			memset(buf, 0, 32);
 			for (size_t i = 0; i < CHALLENGE_BITS; i++) {
 				if (!rBits[i].value.isZero()) buf[i / 8] |= uint8_t(1 << (i % 8));
 			}
-			le32BToMpz(ri, buf);
+			le32BToVint(ri, buf);
 		}
 		A = Xi + ri * xi;
-		mcl::gmp::divmod(k, N, A, q);
+		mcl::Vint::divMod(&k, N, A, q);
 		// allocate Xnew (range checked) and k (as bits)
 		Chunks Xn;
-		allocChunksMpz(cs, Xn, N, true);
+		allocChunksVint(cs, Xn, N, true);
 		const size_t K_BITS = CHALLENGE_BITS + 3;
 		F kF;
 		{
@@ -602,11 +593,11 @@ struct LimbsGadget {
 		CS::fromBits(rLin, rBits, CHALLENGE_BITS);
 		// q as limbs and mod p
 		uint8_t qbuf[32];
-		mpzToLE32B(qbuf, q);
+		local::vintToLE32B(qbuf, q);
 		F qL[N_LIMBS], qModP;
 		for (size_t i = 0; i < N_LIMBS; i++) setLE(qL[i], qbuf + i * (B / 8), B / 8);
 		{
-			mpz_class qq = q % F::getOp().mp;
+			mcl::Vint qq = q % F::getOp().mp;
 			bool b;
 			qModP.setMpz(&b, qq);
 			assert(b); (void)b;
@@ -639,19 +630,19 @@ struct LimbsGadget {
 			const F off = pow2(OFF);
 			const F bCB = pow2(CB);
 			L c = CS::zero();
-			mpz_class cv = 0;
+			mcl::Vint cv = 0;
 			for (size_t j = 0; j < 2; j++) {
 				// native carry
-				mpz_class lv, rv, d;
-				linValueAsMpz(lv, lhs[j]);
-				linValueAsMpz(rv, rhs[j]);
+				mcl::Vint lv, rv, d;
+				linValueAsVint(lv, lhs[j]);
+				linValueAsVint(rv, rhs[j]);
 				d = lv - rv + cv;
-				mpz_class cn, rem;
-				mpz_class bm = 1;
+				mcl::Vint cn, rem;
+				mcl::Vint bm = 1;
 				bm <<= CB;
-				mcl::gmp::divmod(cn, rem, d, bm);
-				// normalize to 0 <= rem < 2^CB whatever the rounding of divmod for a negative d is
-				while (mcl::gmp::isNegative(rem)) {
+				mcl::Vint::divMod(&cn, rem, d, bm);
+				// normalize to 0 <= rem < 2^CB whatever the rounding of divMod for a negative d is
+				while (rem.isNegative()) {
 					rem += bm;
 					cn -= 1;
 				}
@@ -660,8 +651,8 @@ struct LimbsGadget {
 					cn += 1;
 				}
 				if (!rem.isZero()) cs.ok = false; // the honest values satisfy the congruence
-				mpz_class shifted = cn;
-				shifted += (mpz_class(1) << OFF);
+				mcl::Vint shifted = cn;
+				shifted += (mcl::Vint(1) << OFF);
 				F cnF;
 				bool b;
 				cnF.setMpz(&b, shifted);
@@ -678,11 +669,11 @@ struct LimbsGadget {
 	}
 private:
 	// the value of a Lin as a non-negative integer (the values here are less than 2^200)
-	static void linValueAsMpz(mpz_class& v, const L& x)
+	static void linValueAsVint(mcl::Vint& v, const L& x)
 	{
 		uint8_t buf[32];
 		local::toLE32B(buf, x.value);
-		le32BToMpz(v, buf);
+		le32BToVint(v, buf);
 	}
 };
 
@@ -756,7 +747,7 @@ struct InstanceGadget {
 		Point W;
 		std::vector<Limbs> X;
 	};
-	static const mpz_class& getQ() { return S::getOp().mp; }
+	static const mcl::Vint& getQ() { return S::getOp().mp; }
 	static void setDefault(Relaxed& U, size_t numIO)
 	{
 		PG::setInfinity(U.W);
@@ -955,9 +946,9 @@ struct ScalarInstanceGadget {
 	}
 	static void toNative(G& v, const PointC& P)
 	{
-		mpz_class x, y;
-		LG::toMpz(x, P.x);
-		LG::toMpz(y, P.y);
+		mcl::Vint x, y;
+		LG::toVint(x, P.x);
+		LG::toVint(y, P.y);
 		if (x.isZero() && y.isZero()) {
 			v.clear();
 			return;

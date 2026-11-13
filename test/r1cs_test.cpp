@@ -358,7 +358,7 @@ void testPad()
 /*
 	the reference of fillRandomWithSeed : the first n elements of the segment seg
 	The candidates are generated one by one (32 bytes of the keystream of AES-256-CTR whose counter block is seg 2^64 + block),
-	masked to the bit size of r and compared with r by mpz.
+	masked to the bit size of r and compared with r by Vint.
 	An accepted candidate c is the Montgomery representation of the element, i.e., the element is c 2^-256 mod r.
 */
 template<class F>
@@ -370,20 +370,20 @@ void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t
 	const std::string key(reinterpret_cast<const char*>(seed), 32);
 	const std::string ivs(reinterpret_cast<const char*>(iv), 16);
 	aes.setup(cybozu::crypto::Cipher::Encoding, key, ivs);
-	const mpz_class& r = F::getOp().mp;
+	const mcl::Vint& r = F::getOp().mp;
 	const size_t bitSize = F::getBitSize();
-	mpz_class invR;
-	mcl::gmp::invMod(invR, (mpz_class(1) << 256) % r, r);
+	mcl::Vint invR;
+	mcl::Vint::invMod(invR, (mcl::Vint(1) << 256) % r, r);
 	out.clear();
 	size_t rejected = 0;
 	while (out.size() < n) {
 		char buf[32 + 16] = {};
 		CYBOZU_TEST_EQUAL(aes.update(buf, buf, 32), 32);
-		mpz_class v;
+		mcl::Vint v;
 		bool b;
-		mcl::gmp::setArray(&b, v, reinterpret_cast<const uint8_t*>(buf), 32);
+		v.setArray(&b, reinterpret_cast<const uint8_t*>(buf), 32);
 		CYBOZU_TEST_ASSERT(b);
-		v &= (mpz_class(1) << bitSize) - 1;
+		v &= (mcl::Vint(1) << bitSize) - 1;
 		if (v >= r) {
 			rejected++;
 			continue;

@@ -143,10 +143,8 @@ struct KZGSRS {
 		if (fread(mod, 1, 32, fp) != 32) return false;
 		{
 			uint8_t pbuf[32];
-			memset(pbuf, 0, 32);
-			bool ok;
-			mcl::gmp::getArray(&ok, pbuf, 32, mcl::Fp::getOp().mp);
-			if (!ok || memcmp(mod, pbuf, 32) != 0) return false; // not BN254
+			const mcl::Vint& p = mcl::Fp::getOp().mp;
+			if (!mcl::fp::convertArrayAsLE(pbuf, 32, p.getUnit(), p.getUnitSize()) || memcmp(mod, pbuf, 32) != 0) return false; // not BN254
 		}
 		if (!readU32(power, fp)) return false;
 		(void)sizeHeader;
@@ -206,10 +204,8 @@ struct KZGSRS {
 		writeU32(32, fp);
 		{
 			uint8_t pbuf[32];
-			memset(pbuf, 0, 32);
-			bool ok;
-			mcl::gmp::getArray(&ok, pbuf, 32, mcl::Fp::getOp().mp);
-			if (!ok || fwrite(pbuf, 1, 32, fp) != 32) return false;
+			const mcl::Vint& p = mcl::Fp::getOp().mp;
+			if (!mcl::fp::convertArrayAsLE(pbuf, 32, p.getUnit(), p.getUnitSize()) || fwrite(pbuf, 1, 32, fp) != 32) return false;
 		}
 		writeU32(power, fp);
 		writeU32(power, fp); // ceremony power
