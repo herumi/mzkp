@@ -353,7 +353,7 @@ struct LimbsGadget {
 		for (size_t i = 0; i < bits; i++) t += t;
 		return t;
 	}
-	static void mpzToLE32(uint8_t buf[32], const mpz_class& v)
+	static void mpzToLE32B(uint8_t buf[32], const mpz_class& v)
 	{
 		memset(buf, 0, 32);
 		if (v.isZero()) return;
@@ -362,24 +362,24 @@ struct LimbsGadget {
 		mcl::gmp::getArray(&b, buf, 32, v);
 		assert(b); (void)b;
 	}
-	static void le32ToMpz(mpz_class& v, const uint8_t buf[32])
+	static void le32BToMpz(mpz_class& v, const uint8_t buf[32])
 	{
 		bool b;
 		mcl::gmp::setArray(&b, v, buf, 32);
 		assert(b); (void)b;
 	}
-	static void setLE32(F& v, const uint8_t *buf, size_t n)
+	static void setLE(F& v, const uint8_t *buf, size_t n)
 	{
 		bool b;
 		v.setArray(&b, buf, n);
 		assert(b); (void)b;
 	}
 	// allocate the limbs of the 32-byte little endian value with the range checks (N_LIMBS (B + 1) constraints)
-	static void allocLE32(CS& cs, Limbs& x, const uint8_t le32[32])
+	static void allocLE32B(CS& cs, Limbs& x, const uint8_t le32B[32])
 	{
 		for (size_t i = 0; i < N_LIMBS; i++) {
 			F v;
-			setLE32(v, le32 + i * (B / 8), B / 8);
+			setLE(v, le32B + i * (B / 8), B / 8);
 			x.l[i] = cs.allocLin(v);
 			cs.assertRange(x.l[i], B);
 		}
@@ -388,25 +388,25 @@ struct LimbsGadget {
 	static void alloc(CS& cs, Limbs& x, const S& v)
 	{
 		uint8_t buf[32];
-		local::toLE32(buf, v);
-		allocLE32(cs, x, buf);
+		local::toLE32B(buf, v);
+		allocLE32B(cs, x, buf);
 	}
 	static void allocMpz(CS& cs, Limbs& x, const mpz_class& v)
 	{
 		uint8_t buf[32];
-		mpzToLE32(buf, v);
-		allocLE32(cs, x, buf);
+		mpzToLE32B(buf, v);
+		allocLE32B(cs, x, buf);
 	}
 	/*
 		allocate the chunks of the 32-byte little endian value
 		rangeCheck = false : the chunks are not range checked (for the values bound by a hash to range checked ones)
 		N_CHUNKS (CB + 1) constraints if rangeCheck
 	*/
-	static void allocChunksLE32(CS& cs, Chunks& x, const uint8_t le32[32], bool rangeCheck)
+	static void allocChunksLE32B(CS& cs, Chunks& x, const uint8_t le32B[32], bool rangeCheck)
 	{
 		for (size_t i = 0; i < N_CHUNKS; i++) {
 			F v;
-			setLE32(v, le32 + i * (CB / 8), CB / 8);
+			setLE(v, le32B + i * (CB / 8), CB / 8);
 			x.c[i] = cs.allocLin(v);
 			if (rangeCheck) cs.assertRange(x.c[i], CB);
 		}
@@ -415,22 +415,22 @@ struct LimbsGadget {
 	static void allocChunks(CS& cs, Chunks& x, const S& v, bool rangeCheck)
 	{
 		uint8_t buf[32];
-		local::toLE32(buf, v);
-		allocChunksLE32(cs, x, buf, rangeCheck);
+		local::toLE32B(buf, v);
+		allocChunksLE32B(cs, x, buf, rangeCheck);
 	}
 	static void allocChunksMpz(CS& cs, Chunks& x, const mpz_class& v, bool rangeCheck)
 	{
 		uint8_t buf[32];
-		mpzToLE32(buf, v);
-		allocChunksLE32(cs, x, buf, rangeCheck);
+		mpzToLE32B(buf, v);
+		allocChunksLE32B(cs, x, buf, rangeCheck);
 	}
 	// the limbs of the value of v (range checked) with the constraint sum 2^(B i) l[i] = v (N_LIMBS (B + 1) + 1 constraints)
 	static void fromLin(CS& cs, Limbs& x, const L& v)
 	{
 		uint8_t buf[32];
-		local::toLE32(buf, v.value);
+		local::toLE32B(buf, v.value);
 		Limbs t;
-		allocLE32(cs, t, buf);
+		allocLE32B(cs, t, buf);
 		L sum;
 		toLin(sum, t);
 		cs.assertEqual(sum, v);
@@ -440,9 +440,9 @@ struct LimbsGadget {
 	static void limbsFromChunks(CS& cs, Limbs& x, const Chunks& c)
 	{
 		uint8_t buf[32];
-		chunksToLE32(buf, c);
+		chunksToLE32B(buf, c);
 		Limbs t;
-		allocLE32(cs, t, buf);
+		allocLE32B(cs, t, buf);
 		const size_t K = N_LIMBS / N_CHUNKS; // limbs per chunk
 		for (size_t i = 0; i < N_CHUNKS; i++) {
 			L sum;
@@ -462,21 +462,21 @@ struct LimbsGadget {
 		}
 	}
 	// the 32-byte little endian of the values (each limb value must be less than 2^B)
-	static void toLE32(uint8_t buf[32], const Limbs& x)
+	static void toLE32B(uint8_t buf[32], const Limbs& x)
 	{
 		memset(buf, 0, 32);
 		for (size_t i = 0; i < N_LIMBS; i++) {
 			uint8_t t[32];
-			local::toLE32(t, x.l[i].value);
+			local::toLE32B(t, x.l[i].value);
 			memcpy(buf + i * (B / 8), t, B / 8);
 		}
 	}
-	static void chunksToLE32(uint8_t buf[32], const Chunks& x)
+	static void chunksToLE32B(uint8_t buf[32], const Chunks& x)
 	{
 		memset(buf, 0, 32);
 		for (size_t i = 0; i < N_CHUNKS; i++) {
 			uint8_t t[32];
-			local::toLE32(t, x.c[i].value);
+			local::toLE32B(t, x.c[i].value);
 			memcpy(buf + i * (CB / 8), t, CB / 8);
 		}
 	}
@@ -484,14 +484,14 @@ struct LimbsGadget {
 	static void toMpz(mpz_class& v, const Limbs& x)
 	{
 		uint8_t buf[32];
-		toLE32(buf, x);
-		le32ToMpz(v, buf);
+		toLE32B(buf, x);
+		le32BToMpz(v, buf);
 	}
 	static void toMpz(mpz_class& v, const Chunks& x)
 	{
 		uint8_t buf[32];
-		chunksToLE32(buf, x);
-		le32ToMpz(v, buf);
+		chunksToLE32B(buf, x);
+		le32BToMpz(v, buf);
 	}
 	template<class S, class T>
 	static void toNative(S& v, const T& x)
@@ -575,7 +575,7 @@ struct LimbsGadget {
 			for (size_t i = 0; i < CHALLENGE_BITS; i++) {
 				if (!rBits[i].value.isZero()) buf[i / 8] |= uint8_t(1 << (i % 8));
 			}
-			le32ToMpz(ri, buf);
+			le32BToMpz(ri, buf);
 		}
 		A = Xi + ri * xi;
 		mcl::gmp::divmod(k, N, A, q);
@@ -602,9 +602,9 @@ struct LimbsGadget {
 		CS::fromBits(rLin, rBits, CHALLENGE_BITS);
 		// q as limbs and mod p
 		uint8_t qbuf[32];
-		mpzToLE32(qbuf, q);
+		mpzToLE32B(qbuf, q);
 		F qL[N_LIMBS], qModP;
-		for (size_t i = 0; i < N_LIMBS; i++) setLE32(qL[i], qbuf + i * (B / 8), B / 8);
+		for (size_t i = 0; i < N_LIMBS; i++) setLE(qL[i], qbuf + i * (B / 8), B / 8);
 		{
 			mpz_class qq = q % F::getOp().mp;
 			bool b;
@@ -681,8 +681,8 @@ private:
 	static void linValueAsMpz(mpz_class& v, const L& x)
 	{
 		uint8_t buf[32];
-		local::toLE32(buf, x.value);
-		le32ToMpz(v, buf);
+		local::toLE32B(buf, x.value);
+		le32BToMpz(v, buf);
 	}
 };
 

@@ -59,7 +59,7 @@ template<class F>
 inline void truncateHash(F& out, const F& h)
 {
 	uint8_t buf[32];
-	toLE32(buf, h);
+	toLE32B(buf, h);
 	setDigest(out, buf); // clears the top 6 bits
 }
 

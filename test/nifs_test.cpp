@@ -151,7 +151,7 @@ void testNIFS()
 		F r;
 		N::computeChallenge(r, ppDigest, U, u, commT);
 		uint8_t buf[32];
-		mnova::local::toLE32(buf, r);
+		mnova::local::toLE32B(buf, r);
 		for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
 		CYBOZU_TEST_ASSERT(!r.isZero());
 	}

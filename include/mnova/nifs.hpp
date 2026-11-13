@@ -24,11 +24,11 @@ namespace local {
 
 // 32 bytes little endian of x (zero padded)
 template<class F>
-inline void toLE32(uint8_t buf[32], const F& x)
+inline void toLE32B(uint8_t buf[32], const F& x)
 {
-	memset(buf, 0, 32);
 	size_t n = x.getLittleEndian(buf, 32);
-	assert(n > 0); (void)n;
+	assert(n > 0);
+	mcl::bint::clearN(buf + n, 32 - n);
 }
 
 /*
@@ -40,7 +40,7 @@ template<class G, class F>
 inline bool convertField(G& y, const F& x)
 {
 	uint8_t buf[32];
-	toLE32(buf, x);
+	toLE32B(buf, x);
 	bool b;
 	y.setArray(&b, buf, 32);
 	return b;
@@ -51,7 +51,7 @@ template<class G, class F>
 inline void toLimbs(G *limbs, const F& x)
 {
 	uint8_t buf[32];
-	toLE32(buf, x);
+	toLE32B(buf, x);
 	for (size_t i = 0; i < N_LIMBS; i++) {
 		// setArray instead of the assignment (FpT(int64_t) treats values >= 2^63 as negative)
 		bool b;
@@ -65,7 +65,7 @@ template<class G, class F>
 inline void toChunks(G *chunks, const F& x)
 {
 	uint8_t buf[32];
-	toLE32(buf, x);
+	toLE32B(buf, x);
 	for (size_t i = 0; i < N_CHUNKS; i++) {
 		bool b;
 		chunks[i].setArray(&b, buf + i * (CHUNK_BITS / 8), CHUNK_BITS / 8);
@@ -95,7 +95,7 @@ template<class G, class F>
 inline void toChallenge(G& r, const F& h)
 {
 	uint8_t buf[32];
-	toLE32(buf, h);
+	toLE32B(buf, h);
 	bool b;
 	r.setArray(&b, buf, CHALLENGE_BITS / 8);
 	assert(b); (void)b;
@@ -115,7 +115,7 @@ inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar
 	typedef typename E::Scalar F;
 	assert(CHALLENGE_BITS == 128);
 	uint8_t buf[32];
-	toLE32(buf, c);
+	toLE32B(buf, c);
 	for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) assert(buf[i] == 0);
 	F k1, k2;
 	bool b;
