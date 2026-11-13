@@ -116,7 +116,7 @@ bin/hashchain.exe verify -n 1000 -k 100 -x 123 -o proof.bin
 bin/hashchain.exe -h
 ```
 
-`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 66k constraints, a step takes about 0.13 s with one thread (37 ms with 64 threads) and the IVC proof is 6.5 MB. The verification time is independent of the number of steps. `-kzg` (an insecure fixed SRS) or `-ptau file.ptau` (a snarkjs powers of tau file) switches the BN254 side to HyperKZG, and `-pp` (with one of them) to the preprocessing SNARK.
+`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 66k constraints, a step takes about 0.13 s with one thread (37 ms with 64 threads) and the IVC proof is 6.5 MB. The verification time is independent of the number of steps. `-kzg` (an insecure fixed SRS) or `-ptau file.ptau` (a snarkjs powers of tau file) switches the BN254 side to HyperKZG, and `-pp` (with one of them) to the preprocessing SNARK. `-c1` (with `-kzg` or `-ptau`) uses HyperKZGc1 (the opening by one commitment).
 
 ## Files
 

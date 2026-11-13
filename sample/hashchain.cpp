@@ -1,14 +1,16 @@
 /*
 	demo of the IVC : a hash chain z_{i+1} = Poseidon^k(z_i)
 
-	hashchain prove  [-n numSteps] [-k hashes] [-x x0] [-o proof.bin] [-kzg | -ptau file.ptau] [-pp]
-	hashchain verify [-n numSteps] [-k hashes] [-x x0] [-o proof.bin] [-kzg | -ptau file.ptau] [-pp]
+	hashchain prove  [-n numSteps] [-k hashes] [-x x0] [-o proof.bin] [-kzg | -ptau file.ptau] [-pp] [-c1]
+	hashchain verify [-n numSteps] [-k hashes] [-x x0] [-o proof.bin] [-kzg | -ptau file.ptau] [-pp] [-c1]
 
 	The prover computes n = numSteps steps (n k Poseidon hashes) and writes the IVC proof (proof.bin) and the compressed SNARK (proof.bin.z).
 	The verifier regenerates the (deterministic) public parameters, reads the proofs and verifies them in a time independent of numSteps.
 	-kzg or -ptau makes the BN254 commitment key a KZG one and the compressed proof a HyperKZG one :
 	-kzg uses an INSECURE SRS with a fixed tau (for the demo), -ptau loads the snarkjs .ptau file.
 	-pp (with -kzg or -ptau) uses the preprocessing SNARK (MicroSpartan) : the SRS needs sparkSize points (2^18 for k = 1, more for a larger k).
+	-c1 (with -kzg or -ptau) uses HyperKZGc1 : the evaluation argument is opened by one commitment instead of two
+	(the proof is 32 bytes shorter and the prover is faster ; the verifier computes three pairings instead of two).
 	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct (about 10 KB) and zero-knowledge.
 */
 #include <mnova/mnova.hpp>
@@ -91,6 +93,13 @@ bool setup(PublicParams& pp, const HashChainCircuit& step, const char *kzgArg, b
 	return true;
 }
 
+static const char *kindName(const PublicParams& pp, bool preprocessing, bool c1)
+{
+	if (preprocessing) return c1 ? "preprocessing + HyperKZGc1" : "preprocessing + HyperKZG";
+	if (pp.isKZG()) return c1 ? "HyperKZGc1" : "HyperKZG";
+	return "IPA";
+}
+
 template<class CS>
 bool compress(std::vector<uint8_t>& cbuf, const PublicParams& pp, const RecursiveSNARK& snark)
 {
@@ -135,7 +144,7 @@ bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const std::
 	return ok;
 }
 
-int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg, bool preprocessing)
+int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg, bool preprocessing, bool c1)
 {
 	HashChainCircuit step(k);
 	PublicParams pp;
@@ -186,7 +195,14 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char
 	printf("IVC proof       : %s (%zu bytes, contains the witnesses : not zero-knowledge)\n", file, buf.size());
 	// compressed SNARK
 	std::vector<uint8_t> cbuf;
-	bool okc = preprocessing ? compress<CompressedSNARKPP>(cbuf, pp, snark) : pp.isKZG() ? compress<CompressedSNARKKZG>(cbuf, pp, snark) : compress<CompressedSNARK>(cbuf, pp, snark);
+	bool okc = false;
+	if (preprocessing) {
+		okc = c1 ? compress<CompressedSNARKPPc1>(cbuf, pp, snark) : compress<CompressedSNARKPP>(cbuf, pp, snark);
+	} else if (pp.isKZG()) {
+		okc = c1 ? compress<CompressedSNARKKZGc1>(cbuf, pp, snark) : compress<CompressedSNARKKZG>(cbuf, pp, snark);
+	} else {
+		okc = compress<CompressedSNARK>(cbuf, pp, snark);
+	}
 	if (!okc) return 1;
 	std::string cfile = std::string(file) + ".z";
 	std::ofstream cofs(cfile.c_str(), std::ios::binary);
@@ -195,7 +211,7 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char
 		fprintf(stderr, "can't write %s\n", cfile.c_str());
 		return 1;
 	}
-	printf("compressed proof: %s (%zu bytes, zero-knowledge, %s)\n", cfile.c_str(), cbuf.size(), preprocessing ? "preprocessing + HyperKZG" : pp.isKZG() ? "HyperKZG" : "IPA");
+	printf("compressed proof: %s (%zu bytes, zero-knowledge, %s)\n", cfile.c_str(), cbuf.size(), kindName(pp, preprocessing, c1));
 	return 0;
 }
 
@@ -207,7 +223,7 @@ static bool readFile(std::vector<uint8_t>& buf, const std::string& file)
 	return true;
 }
 
-int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg, bool preprocessing)
+int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg, bool preprocessing, bool c1)
 {
 	HashChainCircuit step(k);
 	PublicParams pp;
@@ -234,9 +250,16 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const cha
 	std::string cfile = std::string(file) + ".z";
 	std::vector<uint8_t> cbuf;
 	if (readFile(cbuf, cfile)) {
-		printf("compressed proof: %s (%zu bytes, %s)\n", cfile.c_str(), cbuf.size(), preprocessing ? "preprocessing + HyperKZG" : pp.isKZG() ? "HyperKZG" : "IPA");
+		printf("compressed proof: %s (%zu bytes, %s)\n", cfile.c_str(), cbuf.size(), kindName(pp, preprocessing, c1));
 		std::vector<F> zOut2;
-		bool ok2 = preprocessing ? verifyCompressed<CompressedSNARKPP>(zOut2, pp, cbuf, numSteps, z0) : pp.isKZG() ? verifyCompressed<CompressedSNARKKZG>(zOut2, pp, cbuf, numSteps, z0) : verifyCompressed<CompressedSNARK>(zOut2, pp, cbuf, numSteps, z0);
+		bool ok2 = false;
+		if (preprocessing) {
+			ok2 = c1 ? verifyCompressed<CompressedSNARKPPc1>(zOut2, pp, cbuf, numSteps, z0) : verifyCompressed<CompressedSNARKPP>(zOut2, pp, cbuf, numSteps, z0);
+		} else if (pp.isKZG()) {
+			ok2 = c1 ? verifyCompressed<CompressedSNARKKZGc1>(zOut2, pp, cbuf, numSteps, z0) : verifyCompressed<CompressedSNARKKZG>(zOut2, pp, cbuf, numSteps, z0);
+		} else {
+			ok2 = verifyCompressed<CompressedSNARK>(zOut2, pp, cbuf, numSteps, z0);
+		}
 		if (!ok2 || zOut2 != zOut) return 1;
 	}
 	printf("z_n (proved)    : %s\n", zOut[0].getStr(16).c_str());
@@ -256,7 +279,7 @@ int main(int argc, char *argv[])
 	std::string cmd, x0Str, file, ptau;
 	uint64_t numSteps;
 	size_t k;
-	bool kzg, preprocessing;
+	bool kzg, preprocessing, c1;
 	cybozu::Option opt;
 	opt.appendParam(&cmd, "cmd", ": prove or verify");
 	opt.appendOpt(&numSteps, 10, "n", ": the number of IVC steps");
@@ -266,8 +289,9 @@ int main(int argc, char *argv[])
 	opt.appendBoolOpt(&kzg, "kzg", ": HyperKZG with an INSECURE fixed SRS (demo only)");
 	opt.appendOpt(&ptau, "", "ptau", ": HyperKZG with the snarkjs .ptau file");
 	opt.appendBoolOpt(&preprocessing, "pp", ": the preprocessing SNARK (MicroSpartan, with -kzg or -ptau)");
+	opt.appendBoolOpt(&c1, "c1", ": HyperKZGc1 (the opening by one commitment, with -kzg or -ptau)");
 	opt.appendHelp("h", ": show this message");
-	if (!opt.parse(argc, argv) || (cmd != "prove" && cmd != "verify") || numSteps == 0 || k == 0 || (kzg && !ptau.empty()) || (preprocessing && !kzg && ptau.empty())) {
+	if (!opt.parse(argc, argv) || (cmd != "prove" && cmd != "verify") || numSteps == 0 || k == 0 || (kzg && !ptau.empty()) || ((preprocessing || c1) && !kzg && ptau.empty())) {
 		opt.usage();
 		return 1;
 	}
@@ -283,6 +307,6 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	const char *kzgArg = kzg ? "kzg" : ptau.empty() ? 0 : ptau.c_str();
-	if (cmd == "prove") return prove(numSteps, k, x0, file.c_str(), kzgArg, preprocessing);
-	return verify(numSteps, k, x0, file.c_str(), kzgArg, preprocessing);
+	if (cmd == "prove") return prove(numSteps, k, x0, file.c_str(), kzgArg, preprocessing, c1);
+	return verify(numSteps, k, x0, file.c_str(), kzgArg, preprocessing, c1);
 }
