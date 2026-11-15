@@ -431,7 +431,7 @@ struct LimbsGadget {
 	static void limbsFromChunks(CS& cs, Limbs& x, const Chunks& c)
 	{
 		uint8_t buf[32];
-		chunksToLE32B(buf, c);
+		toLE32B(buf, c);
 		Limbs t;
 		allocLE32B(cs, t, buf);
 		const size_t K = N_LIMBS / N_CHUNKS; // limbs per chunk
@@ -462,7 +462,7 @@ struct LimbsGadget {
 			memcpy(buf + i * (B / 8), t, B / 8);
 		}
 	}
-	static void chunksToLE32B(uint8_t buf[32], const Chunks& x)
+	static void toLE32B(uint8_t buf[32], const Chunks& x)
 	{
 		memset(buf, 0, 32);
 		for (size_t i = 0; i < N_CHUNKS; i++) {
@@ -481,16 +481,16 @@ struct LimbsGadget {
 	static void toVint(mcl::Vint& v, const Chunks& x)
 	{
 		uint8_t buf[32];
-		chunksToLE32B(buf, x);
+		toLE32B(buf, x);
 		le32BToVint(v, buf);
 	}
 	template<class S, class T>
 	static void toNative(S& v, const T& x)
 	{
-		mcl::Vint t;
-		toVint(t, x);
+		uint8_t buf[32];
+		toLE32B(buf, x);
 		bool b;
-		v.setMpz(&b, t);
+		v.setArray(&b, buf, 32);
 		assert(b); (void)b;
 	}
 	// sum 2^(B i) l[i] (free)
@@ -946,17 +946,14 @@ struct ScalarInstanceGadget {
 	}
 	static void toNative(G& v, const PointC& P)
 	{
-		mcl::Vint x, y;
-		LG::toVint(x, P.x);
-		LG::toVint(y, P.y);
-		if (x.isZero() && y.isZero()) {
+		B bx, by;
+		LG::toNative(bx, P.x);
+		LG::toNative(by, P.y);
+		if (bx.isZero() && by.isZero()) {
 			v.clear();
 			return;
 		}
-		B bx, by;
 		bool b;
-		bx.setMpz(&b, x); assert(b);
-		by.setMpz(&b, y); assert(b);
 		v.set(&b, bx, by, false);
 		assert(b); (void)b;
 	}
