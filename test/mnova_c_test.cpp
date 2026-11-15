@@ -107,6 +107,16 @@ CYBOZU_TEST_AUTO(cubic)
 		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
 	}
 	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps, &z0), 1);
+	// the result does not depend on the number of threads (0 : back to the default)
+	{
+		const uint32_t tbl[] = { 1, 3, 0 };
+		for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+			mnovaSetNumThreads(tbl[i]);
+			mclBnFr z;
+			CYBOZU_TEST_EQUAL(mnovaVerify(&z, s, pp, numSteps, &z0), 1);
+			CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zOut));
+		}
+	}
 	CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
 	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps + 1, &z0), 0);
 	mclBnFr badZ0;

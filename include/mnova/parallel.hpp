@@ -18,6 +18,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <vector>
+#include <memory>
 #include <functional>
 #include <stdlib.h>
 #include <stdint.h>
@@ -27,18 +28,15 @@ namespace mnova {
 
 namespace local {
 
-static const size_t MAX_THREADS = 64;
-
 inline size_t defaultNumThreads()
 {
 	const char *e = getenv("MNOVA_NUM_THREADS");
 	if (e) {
 		long v = atol(e);
-		if (v > 0) return size_t(v) > MAX_THREADS ? MAX_THREADS : size_t(v);
+		if (v > 0) return size_t(v);
 	}
 	size_t n = std::thread::hardware_concurrency();
 	if (n == 0) n = 1;
-	if (n > MAX_THREADS) n = MAX_THREADS;
 	return n;
 }
 
@@ -63,14 +61,15 @@ class ThreadPool {
 	std::vector<std::thread> th_;
 	std::mutex callerMutex_;
 	std::mutex m_;
-	std::condition_variable cvStart_[MAX_THREADS]; // cvStart_[tid] for the worker tid
+	// cvStart_[tid] for the worker tid (a condition variable can not be moved, so the vector holds pointers and the worker keeps a reference to its own one)
+	std::vector<std::unique_ptr<std::condition_variable> > cvStart_;
 	std::condition_variable cvDone_;
 	const std::function<void(size_t)> *task_;
 	size_t numActive_; // the number of chunks of the current task (the workers with tid < numActive_ - 1 run ; the caller runs the last one)
 	size_t remaining_;
 	uint64_t gen_;
 	bool stop_;
-	void worker(size_t tid)
+	void worker(size_t tid, std::condition_variable& cvStart)
 	{
 		inParallelFlag() = true;
 		uint64_t seen = 0;
@@ -79,7 +78,7 @@ class ThreadPool {
 			{
 				std::unique_lock<std::mutex> lk(m_);
 				// gen_ and numActive_ do not change while the task is running, so a worker runs a task at most once
-				cvStart_[tid].wait(lk, [&]{ return stop_ || (gen_ != seen && tid + 1 < numActive_); });
+				cvStart.wait(lk, [&]{ return stop_ || (gen_ != seen && tid + 1 < numActive_); });
 				if (stop_) return;
 				seen = gen_;
 				task = task_;
@@ -100,7 +99,7 @@ public:
 			std::lock_guard<std::mutex> lk(m_);
 			stop_ = true;
 		}
-		for (size_t i = 0; i < th_.size(); i++) cvStart_[i].notify_one();
+		for (size_t i = 0; i < th_.size(); i++) cvStart_[i]->notify_one();
 		for (size_t i = 0; i < th_.size(); i++) th_[i].join();
 	}
 	size_t numWorkers() const { return th_.size(); }
@@ -109,7 +108,9 @@ public:
 		std::lock_guard<std::mutex> callerLock(callerMutex_);
 		while (th_.size() < n) {
 			size_t tid = th_.size();
-			th_.push_back(std::thread([this, tid]{ worker(tid); }));
+			cvStart_.push_back(std::unique_ptr<std::condition_variable>(new std::condition_variable()));
+			std::condition_variable *cv = cvStart_.back().get();
+			th_.push_back(std::thread([this, tid, cv]{ worker(tid, *cv); }));
 		}
 	}
 	// run task(tid) for tid < numChunks : the workers take tid < numChunks - 1 and the caller takes numChunks - 1
@@ -124,7 +125,7 @@ public:
 			remaining_ = numChunks - 1;
 			gen_++;
 		}
-		for (size_t i = 0; i + 1 < numChunks; i++) cvStart_[i].notify_one();
+		for (size_t i = 0; i + 1 < numChunks; i++) cvStart_[i]->notify_one();
 		{
 			// a nested parallelFor in the caller's chunk runs serially
 			bool& flag = inParallelFlag();
@@ -242,7 +243,7 @@ inline void registerMclParallelFor()
 // the number of threads used by parallelFor (0 : the default)
 inline void setNumThreads(size_t n)
 {
-	local::numThreadsStorage() = n > local::MAX_THREADS ? local::MAX_THREADS : n;
+	local::numThreadsStorage() = n;
 	registerMclParallelFor();
 }
 
