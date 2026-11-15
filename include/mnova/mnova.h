@@ -53,6 +53,14 @@ typedef struct {
 */
 MCL_DLL_API int mnovaInit(int compiledTimeVar);
 
+/*
+	set the number of threads used by the prover and the verifier (the thread pool of mnova, which the MSM of mcl also uses)
+	n = 0 : the default (the environment variable MNOVA_NUM_THREADS if it is set, otherwise the hardware concurrency)
+	The results do not depend on the number of threads.
+	This function is not thread safe. Do not call it while other functions are running.
+*/
+MCL_DLL_API void mnovaSetNumThreads(uint32_t n);
+
 // return NULL if the circuit is invalid (an index out of range)
 MCL_DLL_API mnovaStepCircuit *mnovaStepCircuitCreate(const mnovaStepCircuitR1CS *c);
 MCL_DLL_API void mnovaStepCircuitDestroy(mnovaStepCircuit *c);

@@ -9,7 +9,7 @@
 	parallelFor(n, minChunk, f) calls f(begin, end, tid) on at most getNumThreads() chunks of [0, n) of at least minChunk elements.
 	The chunks are run by a persistent pool of worker threads (lazily created) and the calling thread.
 	A parallelFor called from a worker (nested) runs serially on the caller.
-	The number of threads is MNOVA_NUM_THREADS (environment variable) or the hardware concurrency (at most MAX_THREADS) ; setNumThreads() overrides it.
+	The number of threads is MNOVA_NUM_THREADS (environment variable) or the hardware concurrency ; setNumThreads() overrides it.
 	The pool is also registered to mcl (mcl::ec::setParallelFor by registerMclParallelFor, called by initAll and setNumThreads),
 	so the MSM of mcl (mulVec) runs its windows and point chunks on the pool (the tasks of mcl are taken dynamically, see mclParallelFor).
 */
