@@ -14,7 +14,6 @@
 	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct (about 10 KB) and zero-knowledge.
 */
 #include <mnova/mnova.hpp>
-#include <cybozu/benchmark.hpp>
 #include <cybozu/option.hpp>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +22,7 @@
 #include <vector>
 #include <fstream>
 #include <iterator>
+#include <chrono>
 
 using namespace mnova;
 typedef mcl::Fr F;
@@ -54,13 +54,24 @@ struct HashChainCircuit : StepCircuit<F> {
 	}
 };
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+// wall-clock timer
+struct Clock {
+	typedef std::chrono::steady_clock::time_point Time;
+	Time begin_;
+	double msec_;
+	Clock() : msec_(0) {}
+	void begin() { begin_ = std::chrono::steady_clock::now(); }
+	void end() { msec_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin_).count(); }
+	void clear() { msec_ = 0; }
+};
+
+double msec(const Clock& clk) { return clk.msec_; }
 
 
 // kzgArg : 0 (Pedersen), "kzg" (insecure SRS) or a ptau file. preprocessing : the preprocessing SNARK (needs kzgArg)
 bool setup(PublicParams& pp, const HashChainCircuit& step, const char *kzgArg, bool preprocessing)
 {
-	cybozu::CpuClock clk;
+	Clock clk;
 	clk.begin();
 	if (!pp.setup(step)) {
 		fprintf(stderr, "setup failed\n");
@@ -110,7 +121,7 @@ bool compress(std::vector<uint8_t>& cbuf, const PublicParams& pp, const Recursiv
 		return false;
 	}
 	CS cs;
-	cybozu::CpuClock clk;
+	Clock clk;
 	clk.begin();
 	if (!cs.prove(pp, pk, snark)) {
 		fprintf(stderr, "compressed prove failed\n");
@@ -136,7 +147,7 @@ bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const std::
 		fprintf(stderr, "deserialize failed (broken compressed proof)\n");
 		return false;
 	}
-	cybozu::CpuClock clk;
+	Clock clk;
 	clk.begin();
 	bool ok = cs.verify(zOut2, vk, pp, numSteps, z0);
 	clk.end();
@@ -151,7 +162,7 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char
 	if (!setup(pp, step, kzgArg, preprocessing)) return 1;
 	std::vector<F> z0(1, x0);
 	RecursiveSNARK snark;
-	cybozu::CpuClock clk;
+	Clock clk;
 	clk.begin();
 	if (!snark.init(pp, step, z0)) {
 		fprintf(stderr, "init failed\n");
@@ -240,7 +251,7 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const cha
 	}
 	printf("IVC proof       : %s (%zu bytes, %llu steps)\n", file, buf.size(), (unsigned long long)snark.numSteps());
 	std::vector<F> z0(1, x0), zOut;
-	cybozu::CpuClock clk;
+	Clock clk;
 	clk.begin();
 	bool ok = snark.verify(zOut, pp, numSteps, z0);
 	clk.end();
