@@ -59,17 +59,30 @@ struct IPA {
 		T.squeeze("r", rq);
 		G Q;
 		G::mul(Q, ck.h, rq);
-		std::vector<F> a = poly, b;
+		std::vector<F> a, b;
+		local::PoolGuard<F> ga(a), gb(b);
+		local::poolCopy(a, poly);
 		EqPoly<F>::evals(b, point);
 		// weight[k] : the coefficient of the original generator G_k in the current folded generator at index idx[k]
-		std::vector<F> weight(n, F(1));
-		std::vector<uint32_t> idx(n);
-		for (size_t k = 0; k < n; k++) idx[k] = uint32_t(k);
+		std::vector<F> weight;
+		std::vector<uint32_t> idx;
+		local::PoolGuard<F> gw(weight);
+		local::PoolGuard<uint32_t> gi(idx);
+		local::poolTake(weight, n);
+		local::poolTake(idx, n);
+		for (size_t k = 0; k < n; k++) {
+			weight[k] = 1;
+			idx[k] = uint32_t(k);
+		}
 		const size_t rounds = point.size();
 		proof.L.resize(rounds);
 		proof.R.resize(rounds);
 		std::vector<G> pts;
 		std::vector<F> sc;
+		local::PoolGuard<G> gp(pts);
+		local::PoolGuard<F> gs(sc);
+		local::poolTake(pts, n);
+		local::poolTake(sc, n);
 		size_t m = n;
 		for (size_t j = 0; j < rounds; j++) {
 			const size_t half = m / 2;
@@ -171,7 +184,9 @@ struct IPA {
 			F::inv(rInv[j], r[j]);
 		}
 		// s[k] = prod_j (bit_j(k) ? r_j : rInv_j), bits MSB first
-		std::vector<F> s(n);
+		std::vector<F> s;
+		local::PoolGuard<F> gs(s);
+		local::poolTake(s, n);
 		s[0] = 1;
 		for (size_t j = 0; j < rounds; j++) s[0] *= rInv[j];
 		for (size_t k = 1; k < n; k++) {
@@ -187,6 +202,7 @@ struct IPA {
 		G gHat;
 		local::msm(gHat, ck.gen.data(), s.data(), n);
 		std::vector<F> b;
+		local::PoolGuard<F> gb(b);
 		EqPoly<F>::evals(b, point);
 		F bHat;
 		innerProduct(bHat, b.data(), s.data(), n);

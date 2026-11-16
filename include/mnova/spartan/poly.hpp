@@ -84,7 +84,7 @@ struct EqPoly {
 	static void evals(std::vector<F>& out, const F *r, size_t n)
 	{
 		const size_t N = size_t(1) << n;
-		out.resize(N);
+		local::poolTake(out, N);
 		const size_t numChunks = local::numChunks(N, local::EQ_PAR_MIN_CHUNK);
 		size_t a = 0;
 		while ((size_t(1) << a) < numChunks) a++;
@@ -137,8 +137,25 @@ template<class F>
 struct MultilinearPoly {
 	std::vector<F> Z;
 	MultilinearPoly() {}
-	explicit MultilinearPoly(const std::vector<F>& _Z) : Z(_Z) { assert(local::nextPow2(Z.size()) == Z.size()); }
+	explicit MultilinearPoly(const std::vector<F>& _Z) { local::poolCopy(Z, _Z); assert(local::nextPow2(Z.size()) == Z.size()); }
 	explicit MultilinearPoly(std::vector<F>&& _Z) : Z(std::move(_Z)) { assert(local::nextPow2(Z.size()) == Z.size()); }
+	// the buffer is returned to the pool (mnova/pool.hpp) and the copy takes it from the pool
+	~MultilinearPoly() { local::poolGive(Z); }
+	MultilinearPoly(const MultilinearPoly& rhs) { local::poolCopy(Z, rhs.Z); }
+	MultilinearPoly(MultilinearPoly&&) = default;
+	MultilinearPoly& operator=(const MultilinearPoly& rhs)
+	{
+		local::poolCopy(Z, rhs.Z);
+		return *this;
+	}
+	MultilinearPoly& operator=(MultilinearPoly&& rhs)
+	{
+		if (this != &rhs) {
+			local::poolGive(Z);
+			Z.swap(rhs.Z);
+		}
+		return *this;
+	}
 	size_t size() const { return Z.size(); }
 	size_t numVars() const { return log2ceil(Z.size()); }
 	// bind the top variable to r : Z[i] <- Z[i] + r (Z[n + i] - Z[i]) for i < n = size / 2
@@ -161,6 +178,7 @@ struct MultilinearPoly {
 	{
 		assert(n == (size_t(1) << numVars));
 		std::vector<F> e;
+		local::PoolGuard<F> ge(e);
 		EqPoly<F>::evals(e, r, numVars);
 		out = local::innerProduct(Z, e.data(), n);
 	}

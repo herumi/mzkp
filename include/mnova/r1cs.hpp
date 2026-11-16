@@ -10,6 +10,7 @@
 #include <cybozu/sha2.hpp>
 #include <mnova/parallel.hpp>
 #include <mnova/random.hpp>
+#include <mnova/pool.hpp>
 #include <vector>
 #include <algorithm>
 #include <string.h>
@@ -97,20 +98,6 @@ inline void setDigest(F& x, const uint8_t md[32])
 	bool b;
 	x.setArray(&b, buf, 32); // little endian
 	assert(b); (void)b;
-}
-
-/*
-	v.resize(n) with zero fill
-	The default constructor of mcl::Fp and mcl::EcT does not initialize the value, so std::vector<F>::resize leaves garbage.
-*/
-// the minimum size of a chunk of the element-wise loops over the vectors of a circuit (parallelFor)
-static const size_t VEC_PAR_MIN_CHUNK = 4096;
-
-template<class F>
-inline void resizeZero(std::vector<F>& v, size_t n)
-{
-	v.resize(n);
-	for (size_t i = 0; i < n; i++) v[i].clear();
 }
 
 // the serialized size of an element
@@ -557,13 +544,38 @@ private:
 template<class F>
 struct R1CSProducts {
 	std::vector<F> Az, Bz, Cz;
+	R1CSProducts() {}
+	// the buffers are returned to the pool (mnova/pool.hpp) and the copy takes them from the pool
+	~R1CSProducts() { clear(); }
+	R1CSProducts(const R1CSProducts& rhs) { *this = rhs; }
+	R1CSProducts(R1CSProducts&&) = default;
+	R1CSProducts& operator=(const R1CSProducts& rhs)
+	{
+		if (this != &rhs) {
+			local::poolCopy(Az, rhs.Az);
+			local::poolCopy(Bz, rhs.Bz);
+			local::poolCopy(Cz, rhs.Cz);
+		}
+		return *this;
+	}
+	R1CSProducts& operator=(R1CSProducts&& rhs)
+	{
+		if (this != &rhs) {
+			clear();
+			Az.swap(rhs.Az);
+			Bz.swap(rhs.Bz);
+			Cz.swap(rhs.Cz);
+		}
+		return *this;
+	}
 	bool empty() const { return Az.empty(); }
 	bool isSize(size_t n) const { return Az.size() == n && Bz.size() == n && Cz.size() == n; }
+	// empty (the buffers go back to the pool)
 	void clear()
 	{
-		Az.clear();
-		Bz.clear();
-		Cz.clear();
+		local::poolGive(Az);
+		local::poolGive(Bz);
+		local::poolGive(Cz);
 	}
 	// this += r rhs (the products of z1 + r z2)
 	void addMul(const R1CSProducts& rhs, const F& r)
@@ -626,7 +638,7 @@ struct R1CSShape {
 	// z = (W, u, X)
 	void makeZ(std::vector<F>& z, const F *W, const F& u, const F *X) const
 	{
-		z.resize(numCols());
+		local::poolTake(z, numCols());
 		for (uint32_t i = 0; i < numVars; i++) z[i] = W[i];
 		z[numVars] = u;
 		for (uint32_t i = 0; i < numIO; i++) z[numVars + 1 + i] = X[i];
@@ -635,9 +647,9 @@ struct R1CSShape {
 	void mulVec(std::vector<F>& Az, std::vector<F>& Bz, std::vector<F>& Cz, const std::vector<F>& z) const
 	{
 		assert(z.size() == numCols());
-		Az.resize(numCons);
-		Bz.resize(numCons);
-		Cz.resize(numCons);
+		local::poolTake(Az, numCons);
+		local::poolTake(Bz, numCons);
+		local::poolTake(Cz, numCons);
 		A.mulVec(Az.data(), z.data());
 		B.mulVec(Bz.data(), z.data());
 		C.mulVec(Cz.data(), z.data());
@@ -648,11 +660,12 @@ struct R1CSShape {
 	void mulVec(R1CSProducts<F>& out, const F *W, const F& u, const F *X) const
 	{
 		std::vector<F> z;
+		local::PoolGuard<F> gz(z);
 		makeZ(z, W, u, X);
 		const size_t cap = paddedNumCons();
-		out.Az.reserve(cap);
-		out.Bz.reserve(cap);
-		out.Cz.reserve(cap);
+		local::poolTake(out.Az, cap);
+		local::poolTake(out.Bz, cap);
+		local::poolTake(out.Cz, cap);
 		mulVec(out.Az, out.Bz, out.Cz, z);
 	}
 	/*
@@ -805,6 +818,28 @@ struct R1CSWitness {
 	typedef typename E::Point G;
 	std::vector<F> W;
 	F rW; // blinding factor of commW
+	R1CSWitness() {}
+	// the buffer of W is returned to the pool (mnova/pool.hpp) and the copy takes it from the pool
+	~R1CSWitness() { local::poolGive(W); }
+	R1CSWitness(const R1CSWitness& rhs) { *this = rhs; }
+	R1CSWitness(R1CSWitness&&) = default;
+	R1CSWitness& operator=(const R1CSWitness& rhs)
+	{
+		if (this != &rhs) {
+			local::poolCopy(W, rhs.W);
+			rW = rhs.rW;
+		}
+		return *this;
+	}
+	R1CSWitness& operator=(R1CSWitness&& rhs)
+	{
+		if (this != &rhs) {
+			local::poolGive(W);
+			W.swap(rhs.W);
+			rW = rhs.rW;
+		}
+		return *this;
+	}
 	void clear()
 	{
 		W.clear();
@@ -932,6 +967,37 @@ struct RelaxedR1CSWitness {
 	F rW;
 	std::vector<F> E_; // error vector (E is the template parameter)
 	F rE;
+	RelaxedR1CSWitness() {}
+	// the buffers are returned to the pool (mnova/pool.hpp) and the copy takes them from the pool
+	~RelaxedR1CSWitness()
+	{
+		local::poolGive(W);
+		local::poolGive(E_);
+	}
+	RelaxedR1CSWitness(const RelaxedR1CSWitness& rhs) { *this = rhs; }
+	RelaxedR1CSWitness(RelaxedR1CSWitness&&) = default;
+	RelaxedR1CSWitness& operator=(const RelaxedR1CSWitness& rhs)
+	{
+		if (this != &rhs) {
+			local::poolCopy(W, rhs.W);
+			rW = rhs.rW;
+			local::poolCopy(E_, rhs.E_);
+			rE = rhs.rE;
+		}
+		return *this;
+	}
+	RelaxedR1CSWitness& operator=(RelaxedR1CSWitness&& rhs)
+	{
+		if (this != &rhs) {
+			local::poolGive(W);
+			W.swap(rhs.W);
+			rW = rhs.rW;
+			local::poolGive(E_);
+			E_.swap(rhs.E_);
+			rE = rhs.rE;
+		}
+		return *this;
+	}
 	// the witness of the trivially satisfiable instance
 	void setDefault(const R1CSShape<F>& S)
 	{
@@ -942,7 +1008,7 @@ struct RelaxedR1CSWitness {
 	}
 	void setFromR1CS(const R1CSShape<F>& S, const R1CSWitness<E>& w)
 	{
-		W = w.W;
+		local::poolCopy(W, w.W);
 		rW = w.rW;
 		local::resizeZero(E_, S.numCons);
 		rE.clear();
@@ -1121,7 +1187,7 @@ struct R1CS {
 	*/
 	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0)
 	{
-		w.W.resize(S.numVars);
+		local::poolTake(w.W, S.numVars);
 		// the size of the circuit : one seed of the OS expanded by AES-CTR (mnova/random.hpp)
 		if (!local::fillRandom(w.W.data(), w.W.size())) return false;
 		U.u.setByCSPRNG();
@@ -1131,7 +1197,7 @@ struct R1CS {
 		if (abc == 0) abc = &tmp;
 		abc->clear();
 		S.mulVec(*abc, w.W.data(), U.u, U.X.data());
-		w.E_.resize(S.numCons);
+		local::poolTake(w.E_, S.numCons);
 		{
 			const F *Az = abc->Az.data();
 			const F *Bz = abc->Bz.data();
@@ -1184,7 +1250,7 @@ private:
 		const F *Az2 = abc2->Az.data();
 		const F *Bz2 = abc2->Bz.data();
 		const F *Cz2 = abc2->Cz.data();
-		T.resize(S.numCons);
+		local::poolTake(T, S.numCons);
 		F *pT = T.data();
 		parallelFor(S.numCons, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 			F t, s;

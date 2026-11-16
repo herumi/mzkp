@@ -462,7 +462,7 @@ public:
 	// W = aux, X = inputs
 	void getWitness(std::vector<F>& W, std::vector<F>& X) const
 	{
-		W = aux_;
+		local::poolCopy(W, aux_);
 		X = inputs_;
 	}
 };

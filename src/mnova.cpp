@@ -138,6 +138,11 @@ void mnovaSetNumThreads(uint32_t n)
 	mnova::setNumThreads(n);
 }
 
+void mnovaFreeBuffers(void)
+{
+	mnova::freeBuffers();
+}
+
 mnovaStepCircuit *mnovaStepCircuitCreate(const mnovaStepCircuitR1CS *c)
 {
 	if (c == 0 || c->arity == 0) return 0;

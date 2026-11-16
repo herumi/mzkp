@@ -173,11 +173,11 @@ struct HyperKZGBase {
 		zero.clear();
 		// fold
 		std::vector<std::vector<F> > P(ell);
-		P[0] = poly;
+		local::poolCopy(P[0], poly);
 		for (size_t i = 0; i + 1 < ell; i++) {
 			const std::vector<F>& src = P[i];
 			std::vector<F>& dst = P[i + 1];
-			dst.resize(src.size() / 2);
+			local::poolTake(dst, src.size() / 2);
 			const F& x = point[ell - 1 - i];
 			const F *ps = src.data();
 			F *pd = dst.data();
@@ -230,8 +230,7 @@ struct HyperKZGBase {
 		F q;
 		T.squeeze("r", q);
 		// B = sum q^i P_i
-		B.resize(n);
-		for (size_t j = 0; j < n; j++) B[j] = P[0][j];
+		local::poolCopy(B, P[0]);
 		F qi = q;
 		for (size_t i = 1; i < ell; i++) {
 			const F *pi = P[i].data();
@@ -245,6 +244,7 @@ struct HyperKZGBase {
 			});
 			qi *= q;
 		}
+		for (size_t i = 0; i < ell; i++) local::poolGive(P[i]);
 		return true;
 	}
 	/*
@@ -384,6 +384,7 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& /*comm*/, const std::vector<F>& poly, const std::vector<F>& point, const F& /*eval*/)
 	{
 		std::vector<F> B;
+		local::PoolGuard<F> gB(B);
 		F u[3];
 		if (!Base::proveBatch(proof.com, proof.v, B, u, ck, T, poly, point)) return false;
 		const size_t n = B.size();
@@ -391,7 +392,9 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 		zero.clear();
 		F c[3];
 		{
-			std::vector<F> D(B);
+			std::vector<F> D;
+			local::PoolGuard<F> gD(D);
+			local::poolCopy(D, B);
 			Base::divideByZ(c, D.data(), n, u);
 			const size_t hn = n > 3 ? n - 3 : 0;
 			if (!ck.commit(proof.w[0], D.data() + (hn ? 3 : 0), hn, zero)) return false;
@@ -517,6 +520,7 @@ struct HyperKZGc1 : local::HyperKZGBase<E> {
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& /*comm*/, const std::vector<F>& poly, const std::vector<F>& point, const F& /*eval*/)
 	{
 		std::vector<F> B;
+		local::PoolGuard<F> gB(B);
 		F u[3];
 		if (!Base::proveBatch(proof.com, proof.v, B, u, ck, T, poly, point)) return false;
 		const size_t n = B.size();

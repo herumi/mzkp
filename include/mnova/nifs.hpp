@@ -308,6 +308,7 @@ struct NIFS {
 	{
 		if (w1.W.size() != S.numVars || w2.W.size() != S.numVars || U1.X.size() != S.numIO || U2.X.size() != S.numIO || w1.E_.size() != S.numCons) return false;
 		std::vector<F> T;
+		local::PoolGuard<F> gT(T);
 		R1CSProducts<F> tmp2;
 		if (abc1 && abc2 == 0) abc2 = &tmp2; // needed to fold abc1
 		if (!R::commitT(T, commT, S, ck, U1, w1, U2, w2, rT, abc1, abc2)) return false;
@@ -369,6 +370,7 @@ struct NIFSRelaxed {
 	{
 		if (w1.W.size() != S.numVars || w2.W.size() != S.numVars || U1.X.size() != S.numIO || U2.X.size() != S.numIO || w1.E_.size() != S.numCons || w2.E_.size() != S.numCons) return false;
 		std::vector<F> T;
+		local::PoolGuard<F> gT(T);
 		R1CSProducts<F> tmp2;
 		if (abc1 && abc2 == 0) abc2 = &tmp2; // needed to fold abc1
 		if (!R::commitTrelaxed(T, commT, S, ck, U1, w1, U2, w2, rT, abc1, abc2)) return false;

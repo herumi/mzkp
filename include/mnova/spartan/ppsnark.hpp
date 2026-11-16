@@ -475,13 +475,17 @@ struct PreprocessedR1CSSNARK {
 		T.absorb("vk", pk.vkDigest);
 		T.absorb("U", U);
 		std::vector<F> z;
+		local::PoolGuard<F> gz(z);
 		S.makeZ(z, W.W.data(), U.u, U.X.data());
 		std::vector<F> tau(nx);
 		T.squeeze("t", tau.data(), nx);
 		// outer sum-check
 		std::vector<F> Az, Bz, Cz;
+		local::PoolGuard<F> gA(Az), gB(Bz), gC(Cz);
 		S.mulVec(Az, Bz, Cz, z);
-		std::vector<F> uCzE(S.numCons);
+		std::vector<F> uCzE;
+		local::PoolGuard<F> gU(uCzE);
+		local::poolTake(uCzE, S.numCons);
 		parallelFor(S.numCons, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 			for (size_t i = begin; i < end; i++) {
 				F::mul(uCzE[i], U.u, Cz[i]);

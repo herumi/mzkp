@@ -60,6 +60,11 @@ MCL_DLL_API int mnovaInit(int compiledTimeVar);
 	This function is not thread safe. Do not call it while other functions are running.
 */
 MCL_DLL_API void mnovaSetNumThreads(uint32_t n);
+/*
+	free the buffers kept for the reuse across the proofs (the pool of the work vectors of mnova and the slots of the MSM of mcl).
+	The next proof allocates them again. This function is not thread safe as mnovaSetNumThreads.
+*/
+MCL_DLL_API void mnovaFreeBuffers(void);
 
 // return NULL if the circuit is invalid (an index out of range)
 MCL_DLL_API mnovaStepCircuit *mnovaStepCircuitCreate(const mnovaStepCircuitR1CS *c);

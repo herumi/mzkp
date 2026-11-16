@@ -117,6 +117,13 @@ CYBOZU_TEST_AUTO(cubic)
 			CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zOut));
 		}
 	}
+	// the kept buffers may be freed at any time between the calls
+	mnovaFreeBuffers();
+	{
+		mclBnFr z;
+		CYBOZU_TEST_EQUAL(mnovaVerify(&z, s, pp, numSteps, &z0), 1);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zOut));
+	}
 	CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
 	CYBOZU_TEST_EQUAL(mnovaVerify(&zOut, s, pp, numSteps + 1, &z0), 0);
 	mclBnFr badZ0;

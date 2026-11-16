@@ -252,7 +252,7 @@ struct DirectSNARKT {
 		if (!pp.shape.isSatZ(W.data(), F(1), X.data(), 0, &abc)) return false;
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
-		w.W = W;
+		local::poolCopy(w.W, W);
 		u.X = X;
 		return proveStrict(pp, pk, u, w, pre, &abc);
 	}

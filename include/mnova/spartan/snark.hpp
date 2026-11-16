@@ -122,7 +122,7 @@ struct RelaxedR1CSSNARK {
 	static void copyPad(std::vector<F>& out, const std::vector<F>& in, size_t n)
 	{
 		assert(in.size() <= n);
-		out.resize(n);
+		local::poolTake(out, n);
 		const size_t n0 = in.size();
 		const F *src = in.data();
 		F *dst = out.data();
@@ -177,12 +177,13 @@ struct RelaxedR1CSSNARK {
 		T.absorb("U", U);
 		// z = (W, u, X)
 		std::vector<F> z;
-		z.reserve(2 * numVars); // extended for the inner sum-check
+		local::poolTake(z, 2 * numVars); // the capacity for the inner sum-check (makeZ shrinks the size)
 		S.makeZ(z, padW, U.u, U.X.data());
 		std::vector<F> tau(nx);
 		T.squeeze("t", tau.data(), nx);
 		// Az, Bz, Cz, uCzE
 		std::vector<F> Az, Bz, Cz;
+		local::PoolGuard<F> gCz(Cz); // Az and Bz are moved into the polynomials
 		if (abc && abc->isSize(S0.numCons)) {
 			// the rows added by the padding are empty and the moved columns hold the same values of z
 			Az = std::move(abc->Az);
@@ -195,7 +196,8 @@ struct RelaxedR1CSSNARK {
 		} else {
 			S.mulVec(Az, Bz, Cz, z);
 		}
-		std::vector<F> uCzE(numCons);
+		std::vector<F> uCzE;
+		local::poolTake(uCzE, numCons);
 		{
 			const F& u = U.u;
 			F *dst = uCzE.data();
@@ -217,6 +219,7 @@ struct RelaxedR1CSSNARK {
 		proof.claimAz = evalsOuter[0];
 		proof.claimBz = evalsOuter[1];
 		std::vector<F> eqRx;
+		local::PoolGuard<F> gEq(eqRx);
 		EqPoly<F>::evals(eqRx, rx);
 		proof.claimCz = local::innerProduct(Cz.data(), eqRx.data(), numCons);
 		proof.evalE = local::innerProduct(padE, eqRx.data(), numCons);
@@ -264,6 +267,7 @@ struct RelaxedR1CSSNARK {
 		G::mul(comm, U.commE, c);
 		comm += U.commW;
 		std::vector<F> poly;
+		local::PoolGuard<F> gPoly(poly);
 		local::resizeZero(poly, size_t(1) << n);
 		{
 			// P is consumed, so W and E are read from the unpadded W0
@@ -426,6 +430,7 @@ private:
 				for (size_t i = begin; i < end; i++) dst[i] += src[i];
 			}
 		});
+		for (size_t t = 0; t + 1 < nt; t++) local::poolGive(part[t]);
 	}
 	/*
 		M~(rx, ry) = sum_row eq(rx)[row] sum_(col, val) eq(ry)[col] val for M = A, B, C
@@ -434,6 +439,7 @@ private:
 	static void evaluateMatrices(F& evA, F& evB, F& evC, const R1CSShape<F>& S, const std::vector<F>& rx, const std::vector<F>& ry)
 	{
 		std::vector<F> Tx, Ty;
+		local::PoolGuard<F> gx(Tx), gy(Ty);
 		EqPoly<F>::evals(Tx, rx);
 		EqPoly<F>::evals(Ty, ry);
 		assert(Tx.size() == S.numCons && Ty.size() == 2 * S.numVars);
