@@ -114,36 +114,44 @@ struct CompressedSNARKT {
 		// 1. fold the latest primary pair
 		rU1 = rs.rU1;
 		lu1 = rs.lu1;
-		RelaxedR1CSInstance<E1> Uf1;
-		RelaxedR1CSWitness<E1> Wf1;
-		{
-			F1 rT;
-			rT.setByCSPRNG();
-			if (!NIFS1::prove(T1, Uf1, Wf1, pp.ck1, pp.digest1, pp.shape1, rs.rU1, rs.rW1, rs.lu1, rs.lw1, rT)) return false;
-		}
-		// 2. fold random relaxed pairs
+		/*
+			Az, Bz, Cz are linear in z, so they are computed once for each pair (the running one, the latest one and the random one),
+			those of the folded pairs are their linear combinations and the SNARKs take them (abc1, abc2).
+			(Un1, Wn1) is the folded pair of step 1 and then that of step 2 (folded in place).
+		*/
+		R1CSProducts<F1> abc1;
 		RelaxedR1CSInstance<E1> Un1;
 		RelaxedR1CSWitness<E1> Wn1;
 		{
+			R1CSProducts<F1> abcL;
+			F1 rT;
+			rT.setByCSPRNG();
+			if (!NIFS1::prove(T1, Un1, Wn1, pp.ck1, pp.digest1, pp.shape1, rs.rU1, rs.rW1, rs.lu1, rs.lw1, rT, &abc1, &abcL)) return false;
+		}
+		// 2. fold random relaxed pairs
+		{
 			RelaxedR1CSWitness<E1> lwr1;
+			R1CSProducts<F1> abcR; // empty if the pair is a precomputed one (then it is computed by the folding)
 			if (!(pre && pre->pair1.take(lur1, lwr1, pp.shape1))) {
-				if (!R1CS<E1>::sampleRandomInstanceWitness(lur1, lwr1, pp.shape1, pp.ck1)) return false;
+				if (!R1CS<E1>::sampleRandomInstanceWitness(lur1, lwr1, pp.shape1, pp.ck1, &abcR)) return false;
 			}
 			F1 rT;
 			rT.setByCSPRNG();
-			if (!NIFSRelaxed1::prove(Tn1, Un1, Wn1, pp.ck1, pp.digest1, pp.shape1, Uf1, Wf1, lur1, lwr1, rT)) return false;
+			if (!NIFSRelaxed1::prove(Tn1, Un1, Wn1, pp.ck1, pp.digest1, pp.shape1, Un1, Wn1, lur1, lwr1, rT, &abc1, &abcR)) return false;
 		}
 		rU2 = rs.rU2;
+		R1CSProducts<F2> abc2;
 		RelaxedR1CSInstance<E2> Un2;
 		RelaxedR1CSWitness<E2> Wn2;
 		{
 			RelaxedR1CSWitness<E2> lwr2;
+			R1CSProducts<F2> abcR;
 			if (!(pre && pre->pair2.take(lur2, lwr2, pp.shape2))) {
-				if (!R1CS<E2>::sampleRandomInstanceWitness(lur2, lwr2, pp.shape2, pp.ck2)) return false;
+				if (!R1CS<E2>::sampleRandomInstanceWitness(lur2, lwr2, pp.shape2, pp.ck2, &abcR)) return false;
 			}
 			F2 rT;
 			rT.setByCSPRNG();
-			if (!NIFSRelaxed2::prove(Tn2, Un2, Wn2, pp.ck2, pp.digest2, pp.shape2, rs.rU2, rs.rW2, lur2, lwr2, rT)) return false;
+			if (!NIFSRelaxed2::prove(Tn2, Un2, Wn2, pp.ck2, pp.digest2, pp.shape2, rs.rU2, rs.rW2, lur2, lwr2, rT, &abc2, &abcR)) return false;
 		}
 		// 3. derandomize
 		Wn1.derandomize(blindW1, blindE1);
@@ -151,8 +159,8 @@ struct CompressedSNARKT {
 		Wn2.derandomize(blindW2, blindE2);
 		Un2.derandomize(pp.ck2.h, blindW2, blindE2);
 		// 4. the SNARKs
-		if (!S1::prove(snark1, pp.ck1, pk.pk1, pp.shape1, Un1, Wn1)) return false;
-		if (!S2::prove(snark2, pp.ck2, pk.pk2, pp.shape2, Un2, Wn2)) return false;
+		if (!S1::prove(snark1, pp.ck1, pk.pk1, pp.shape1, Un1, Wn1, &abc1)) return false;
+		if (!S2::prove(snark2, pp.ck2, pk.pk2, pp.shape2, Un2, Wn2, &abc2)) return false;
 		zn = rs.zi;
 		return true;
 	}

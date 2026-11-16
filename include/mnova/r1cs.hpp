@@ -1105,13 +1105,15 @@ struct R1CS {
 		cross term of (U1, w1) (relaxed) and (U2, w2) (strict, u2 = 1)
 		T = A z1 o B z2 + A z2 o B z1 - u1 C z2 - C z1
 		commT = Com(T, rT)
+		abc1, abc2 (optional) : Az, Bz, Cz of the pairs (see commitTrelaxed)
 	*/
 	static bool commitT(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
-		const R1CSInstance<E>& U2, const R1CSWitness<E>& w2, const F& rT)
+		const R1CSInstance<E>& U2, const R1CSWitness<E>& w2, const F& rT,
+		R1CSProducts<F> *abc1 = 0, R1CSProducts<F> *abc2 = 0)
 	{
 		F one = 1;
-		return commitTgeneric(T, commT, S, ck, w1.W.data(), U1.u, U1.X.data(), w2.W.data(), one, U2.X.data(), rT);
+		return commitTgeneric(T, commT, S, ck, w1.W.data(), U1.u, U1.X.data(), w2.W.data(), one, U2.X.data(), rT, abc1, abc2);
 	}
 	/*
 		a uniformly random satisfying relaxed pair : Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)

@@ -109,6 +109,25 @@ void testNIFS()
 		RelaxedR1CSWitness<E> w2;
 		CYBOZU_TEST_ASSERT(N::prove(commT, U2, w2, ck, ppDigest, S, U, w, u, wi, rT));
 		CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, U2, w2));
+		// with Az, Bz, Cz of the pairs : the same result, and abc1 becomes that of the folded pair
+		{
+			R1CSProducts<F> ref;
+			S.mulVec(ref, w2.W.data(), U2.u, U2.X.data());
+			// both are empty (computed by prove), only abc1 is given, both are given
+			for (int mode = 0; mode < 3; mode++) {
+				R1CSProducts<F> abc1, abc2;
+				if (mode >= 1) S.mulVec(abc1, w.W.data(), U.u, U.X.data());
+				if (mode == 2) CYBOZU_TEST_ASSERT(S.isSatZ(wi.W.data(), F(1), u.X.data(), 0, &abc2));
+				G commTa;
+				RelaxedR1CSInstance<E> Ua;
+				RelaxedR1CSWitness<E> wa;
+				CYBOZU_TEST_ASSERT(N::prove(commTa, Ua, wa, ck, ppDigest, S, U, w, u, wi, rT, &abc1, mode == 1 ? 0 : &abc2));
+				CYBOZU_TEST_EQUAL(commTa, commT);
+				CYBOZU_TEST_ASSERT(Ua == U2);
+				CYBOZU_TEST_ASSERT(wa.W == w2.W && wa.E_ == w2.E_);
+				CYBOZU_TEST_ASSERT(abc1.Az == ref.Az && abc1.Bz == ref.Bz && abc1.Cz == ref.Cz);
+			}
+		}
 		// the verifier gets the same instance
 		RelaxedR1CSInstance<E> U3;
 		N::verify(U3, ppDigest, U, u, commT);

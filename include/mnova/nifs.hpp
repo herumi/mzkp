@@ -297,21 +297,27 @@ struct NIFS {
 		prover : (U1, w1) relaxed, (U2, w2) strict -> (U, w) relaxed and the proof commT
 		rT : the blinding factor of commT (random for zk, 0 otherwise)
 		return false if the sizes do not match S
+		abc1, abc2 (optional) : Az, Bz, Cz of the two pairs (see R1CS::commitTrelaxed).
+		If abc1 is given, it holds those of the folded pair (U, w) on return (abc1 += r abc2).
 	*/
 	static bool prove(G& commT, RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w,
 		const CommitmentKey<G>& ck, const F& ppDigest, const R1CSShape<F>& S,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
-		const R1CSInstance<E>& U2, const R1CSWitness<E>& w2, const F& rT)
+		const R1CSInstance<E>& U2, const R1CSWitness<E>& w2, const F& rT,
+		R1CSProducts<F> *abc1 = 0, R1CSProducts<F> *abc2 = 0)
 	{
 		if (w1.W.size() != S.numVars || w2.W.size() != S.numVars || U1.X.size() != S.numIO || U2.X.size() != S.numIO || w1.E_.size() != S.numCons) return false;
 		std::vector<F> T;
-		if (!R::commitT(T, commT, S, ck, U1, w1, U2, w2, rT)) return false;
+		R1CSProducts<F> tmp2;
+		if (abc1 && abc2 == 0) abc2 = &tmp2; // needed to fold abc1
+		if (!R::commitT(T, commT, S, ck, U1, w1, U2, w2, rT, abc1, abc2)) return false;
 		F r;
 		computeScalar(r, ppDigest, U1, U2, commT);
 		U = U1;
 		U.fold(U2, commT, r);
 		w = w1;
 		w.fold(w2, T, rT, r);
+		if (abc1) abc1->addMul(*abc2, r);
 		return true;
 	}
 	// verifier : U = fold(U1, U2) with the proof commT
