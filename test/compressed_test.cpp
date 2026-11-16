@@ -153,8 +153,32 @@ CYBOZU_TEST_AUTO(compressed)
 		CYBOZU_TEST_ASSERT(!cs5.verify(zOut, vk, pp, numSteps, z0));
 		badIVC = snark;
 		badIVC.rW1.W[0] += 1;
+		// with the stale cache of Az, Bz, Cz (copied from snark), and without it
+		CYBOZU_TEST_ASSERT(!badIVC.rABC1.empty());
 		CYBOZU_TEST_ASSERT(cs5.prove(pp, pk, badIVC));
 		CYBOZU_TEST_ASSERT(!cs5.verify(zOut, vk, pp, numSteps, z0));
+		badIVC.clearCache();
+		CYBOZU_TEST_ASSERT(cs5.prove(pp, pk, badIVC));
+		CYBOZU_TEST_ASSERT(!cs5.verify(zOut, vk, pp, numSteps, z0));
+		badIVC = snark;
+		badIVC.rW2.W[0] += 1;
+		CYBOZU_TEST_ASSERT(!badIVC.rABC2.empty());
+		CYBOZU_TEST_ASSERT(cs5.prove(pp, pk, badIVC));
+		CYBOZU_TEST_ASSERT(!cs5.verify(zOut, vk, pp, numSteps, z0));
+		badIVC.clearCache();
+		CYBOZU_TEST_ASSERT(cs5.prove(pp, pk, badIVC));
+		CYBOZU_TEST_ASSERT(!cs5.verify(zOut, vk, pp, numSteps, z0));
+	}
+	// the cache of rs is optional : a proof from an IVC proof without it is accepted
+	{
+		CYBOZU_TEST_ASSERT(!snark.rABC1.empty() && !snark.rABC2.empty());
+		RecursiveSNARK noCache = snark;
+		noCache.clearCache();
+		CompressedSNARK cs6;
+		CYBOZU_TEST_ASSERT(cs6.prove(pp, pk, noCache));
+		std::vector<F> z6;
+		CYBOZU_TEST_ASSERT(cs6.verify(z6, vk, pp, numSteps, z0));
+		CYBOZU_TEST_ASSERT(z6 == zIVC);
 	}
 }
 

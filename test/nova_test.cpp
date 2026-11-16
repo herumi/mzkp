@@ -185,6 +185,62 @@ CYBOZU_TEST_AUTO(serialize)
 	}
 }
 
+// Az, Bz, Cz of the running pairs carried over the steps are those of the pairs, and the proof does not depend on the cache
+template<class E, class FF>
+void checkCache(const R1CSProducts<FF>& abc, const R1CSShape<FF>& S, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W)
+{
+	R1CSProducts<FF> ok;
+	S.mulVec(ok, W.W.data(), U.u, U.X.data());
+	CYBOZU_TEST_ASSERT(abc.isSize(S.numCons));
+	CYBOZU_TEST_ASSERT(abc.Az == ok.Az);
+	CYBOZU_TEST_ASSERT(abc.Bz == ok.Bz);
+	CYBOZU_TEST_ASSERT(abc.Cz == ok.Cz);
+}
+
+CYBOZU_TEST_AUTO(cache)
+{
+	TwoArityCircuit step(3);
+	PublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(step));
+	std::vector<F> z0(2);
+	z0[0] = 2;
+	z0[1] = 7;
+	RecursiveSNARK a, b; // a : with the cache, b : the cache is cleared before each step
+	CYBOZU_TEST_ASSERT(a.init(pp, step, z0));
+	CYBOZU_TEST_ASSERT(b.init(pp, step, z0));
+	CYBOZU_TEST_ASSERT(a.rABC1.empty() && a.rABC2.empty());
+	const size_t N = 5;
+	for (size_t i = 0; i < N; i++) {
+		CYBOZU_TEST_ASSERT(a.proveStep(pp, step));
+		b.clearCache();
+		CYBOZU_TEST_ASSERT(b.proveStep(pp, step));
+		CYBOZU_TEST_ASSERT(a == b);
+		if (i == 0) {
+			CYBOZU_TEST_ASSERT(a.rABC1.empty() && a.rABC2.empty()); // the first call does not fold
+			continue;
+		}
+		checkCache(a.rABC1, pp.shape1, a.rU1, a.rW1);
+		checkCache(a.rABC2, pp.shape2, a.rU2, a.rW2);
+	}
+	std::vector<F> zOut;
+	CYBOZU_TEST_ASSERT(a.verify(zOut, pp, N, z0));
+	// a failed step drops the cache and keeps the proof
+	{
+		struct Bad : StepCircuit<F> {
+			size_t arity() const override { return 2; }
+			bool synthesize(ConstraintSystem<F>&, const L *, L *) const override { return false; }
+		} bad;
+		RecursiveSNARK c = a;
+		CYBOZU_TEST_ASSERT(!c.proveStep(pp, bad));
+		CYBOZU_TEST_ASSERT(c == a);
+		CYBOZU_TEST_ASSERT(c.rABC1.empty() && c.rABC2.empty());
+		CYBOZU_TEST_ASSERT(c.proveStep(pp, step));
+		CYBOZU_TEST_ASSERT(a.proveStep(pp, step));
+		CYBOZU_TEST_ASSERT(c == a);
+		CYBOZU_TEST_ASSERT(c.verify(zOut, pp, N + 1, z0));
+	}
+}
+
 CYBOZU_TEST_AUTO(twoArity)
 {
 	const size_t n = 1000;

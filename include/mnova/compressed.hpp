@@ -118,8 +118,11 @@ struct CompressedSNARKT {
 			Az, Bz, Cz are linear in z, so they are computed once for each pair (the running one, the latest one and the random one),
 			those of the folded pairs are their linear combinations and the SNARKs take them (abc1, abc2).
 			(Un1, Wn1) is the folded pair of step 1 and then that of step 2 (folded in place).
+			Those of the running pairs are taken from the cache of rs if it has them (rs.rABC1, rs.rABC2 ;
+			the caller guarantees that they are those of the running pairs : see RecursiveSNARKT::clearCache).
 		*/
 		R1CSProducts<F1> abc1;
+		if (rs.rABC1.isSize(pp.shape1.numCons)) abc1 = rs.rABC1;
 		RelaxedR1CSInstance<E1> Un1;
 		RelaxedR1CSWitness<E1> Wn1;
 		{
@@ -141,6 +144,7 @@ struct CompressedSNARKT {
 		}
 		rU2 = rs.rU2;
 		R1CSProducts<F2> abc2;
+		if (rs.rABC2.isSize(pp.shape2.numCons)) abc2 = rs.rABC2;
 		RelaxedR1CSInstance<E2> Un2;
 		RelaxedR1CSWitness<E2> Wn2;
 		{

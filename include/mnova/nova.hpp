@@ -560,8 +560,22 @@ struct RecursiveSNARKT {
 	uint64_t i;
 	std::vector<F1> z0;
 	std::vector<F1> zi;
+	/*
+		cache : Az, Bz, Cz of the running pairs (rU1, rW1) and (rU2, rW2), carried over the steps by proveStep
+		(they are linear in z, so those of the folded pair are the linear combination).
+		empty means "not computed" (after init, deserialize, or a failed proveStep) ; then the next proveStep computes them.
+		CompressedSNARK::prove also uses them if they are set.
+		They are not serialized and not compared. Call clearCache() after modifying rU1, rW1, rU2 or rW2 directly.
+	*/
+	R1CSProducts<F1> rABC1;
+	R1CSProducts<F2> rABC2;
 
 	RecursiveSNARKT() : i(0) {}
+	void clearCache()
+	{
+		rABC1.clear();
+		rABC2.clear();
+	}
 	const std::vector<F1>& outputs() const { return zi; }
 	uint64_t numSteps() const { return i; }
 	bool operator==(const RecursiveSNARKT& rhs) const
@@ -650,6 +664,7 @@ public:
 		rW1.setDefault(pp.shape1);
 		rU2.setDefault(pp.shape2);
 		rW2.setDefault(pp.shape2);
+		clearCache();
 		i = 0;
 		return true;
 	}
@@ -660,6 +675,14 @@ public:
 			i = 1;
 			return true;
 		}
+		/*
+			take the cache out : it is put back only if the step succeeds
+			(NIFS::prove updates it in place, so it is dropped on failure and computed again by the next call)
+		*/
+		R1CSProducts<F1> abc1;
+		R1CSProducts<F2> abc2;
+		std::swap(abc1, rABC1);
+		std::swap(abc2, rABC2);
 		// fold the latest primary pair into the running primary pair
 		G1 T1;
 		RelaxedR1CSInstance<E1> rU1new;
@@ -668,7 +691,7 @@ public:
 		{
 			F1 rT;
 			rT.clear();
-			if (!NIFS1::prove(T1, rU1new, rW1new, pp.ck1, pp.digest1, pp.shape1, rU1, rW1, lu1, lw1, rT)) return false;
+			if (!NIFS1::prove(T1, rU1new, rW1new, pp.ck1, pp.digest1, pp.shape1, rU1, rW1, lu1, lw1, rT, &abc1)) return false;
 			NIFS1::computeChallenge(c, pp.digest1, rU1, lu1, T1);
 		}
 		// the EC circuit computes the folded commitments
@@ -692,7 +715,7 @@ public:
 		{
 			F2 rT;
 			rT.clear();
-			if (!NIFS2::prove(T2, rU2new, rW2new, pp.ck2, pp.digest2, pp.shape2, rU2, rW2, lu2, lw2, rT)) return false;
+			if (!NIFS2::prove(T2, rU2new, rW2new, pp.ck2, pp.digest2, pp.shape2, rU2, rW2, lu2, lw2, rT, &abc2)) return false;
 		}
 		// the primary circuit verifies both foldings and runs the step
 		Circuit1 c1(&step);
@@ -712,13 +735,15 @@ public:
 		std::vector<F1> ziNew;
 		if (!tracePrimary(lu1new, lw1new, ziNew, c1, in1, pp)) return false;
 		// update
-		zi = ziNew;
-		rU1 = rU1new;
-		rW1 = rW1new;
-		lu1 = lu1new;
-		lw1 = lw1new;
-		rU2 = rU2new;
-		rW2 = rW2new;
+		zi.swap(ziNew);
+		rU1 = std::move(rU1new);
+		rW1 = std::move(rW1new);
+		lu1 = std::move(lu1new);
+		lw1 = std::move(lw1new);
+		rU2 = std::move(rU2new);
+		rW2 = std::move(rW2new);
+		rABC1 = std::move(abc1);
+		rABC2 = std::move(abc2);
 		i++;
 		return true;
 	}
