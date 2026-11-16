@@ -35,6 +35,31 @@ struct Sum3 {
 	}
 };
 
+/*
+	the minimum chunk of the parallel loops of the rounds
+	An element costs 50 to 150 nsec (several multiplications), so this is smaller than PAR_MIN_CHUNK :
+	the rounds of half < 4096 * numThreads get more chunks (128k constraints, 64 threads : the three sum-checks of Spartan 25 -> 10 msec with the one-pass binding).
+*/
+static const size_t SC_MIN_CHUNK = 256;
+
+/*
+	bind the top variable of a table z of size 4 h to r, only for the entries i and h + i (i < h) :
+	z[k] <- z[k] + r (z[2 h + k] - z[k]) for k = i, h + i
+	The loop of a round calls this for all i < h and then reads z[i] and z[h + i] of the bound table (size 2 h),
+	so that the binding of the previous round and the sums of the current round are done by one pass.
+*/
+template<class F>
+inline void bindPair(F *z, size_t i, size_t h, const F& r)
+{
+	F t;
+	F::sub(t, z[2 * h + i], z[i]);
+	t *= r;
+	z[i] += t;
+	F::sub(t, z[3 * h + i], z[h + i]);
+	t *= r;
+	z[h + i] += t;
+}
+
 } // mnova::local
 
 template<class F>
@@ -127,27 +152,43 @@ public:
 		MP Eq(std::move(eqZ));
 		F cur = claim;
 		r.resize(n);
+		/*
+			The tables are bound to r[j - 1] by the loop of the round j (see local::bindPair), not at the end of the round j - 1 :
+			one parallel loop for a round instead of five.
+		*/
 		for (size_t j = 0; j < n; j++) {
-			const size_t half = A.size() / 2;
+			const size_t half = size_t(1) << (n - 1 - j);
+			const bool bind = j > 0;
+			const F *rPrev = bind ? &r[j - 1] : 0;
+			F *az = A.Z.data();
+			F *bz = B.Z.data();
+			F *cz = C.Z.data();
+			F *ez = Eq.Z.data();
 			// s(0), s(-1) and the leading coefficient ; s(1) = cur - s(0)
-			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 				F t, dA, dB, dC, dE, am, bm, cm, em;
 				for (size_t i = begin; i < end; i++) {
+					if (bind) {
+						local::bindPair(az, i, half, *rPrev);
+						local::bindPair(bz, i, half, *rPrev);
+						local::bindPair(cz, i, half, *rPrev);
+						local::bindPair(ez, i, half, *rPrev);
+					}
 					// at X = 0
-					F::mul(t, A.Z[i], B.Z[i]);
-					t -= C.Z[i];
-					t *= Eq.Z[i];
+					F::mul(t, az[i], bz[i]);
+					t -= cz[i];
+					t *= ez[i];
 					s.v[0] += t;
 					// differences
-					F::sub(dA, A.Z[half + i], A.Z[i]);
-					F::sub(dB, B.Z[half + i], B.Z[i]);
-					F::sub(dC, C.Z[half + i], C.Z[i]);
-					F::sub(dE, Eq.Z[half + i], Eq.Z[i]);
+					F::sub(dA, az[half + i], az[i]);
+					F::sub(dB, bz[half + i], bz[i]);
+					F::sub(dC, cz[half + i], cz[i]);
+					F::sub(dE, ez[half + i], ez[i]);
 					// at X = -1 : v(-1) = v(0) - d
-					F::sub(am, A.Z[i], dA);
-					F::sub(bm, B.Z[i], dB);
-					F::sub(cm, C.Z[i], dC);
-					F::sub(em, Eq.Z[i], dE);
+					F::sub(am, az[i], dA);
+					F::sub(bm, bz[i], dB);
+					F::sub(cm, cz[i], dC);
+					F::sub(em, ez[i], dE);
 					F::mul(t, am, bm);
 					t -= cm;
 					t *= em;
@@ -164,11 +205,18 @@ public:
 			F e1;
 			F::sub(e1, cur, e0);
 			UniPoly<F> p = UniPoly<F>::fromEvalsDeg3(e0, e1, a3, em1);
+			if (bind) {
+				A.Z.resize(2 * half);
+				B.Z.resize(2 * half);
+				C.Z.resize(2 * half);
+				Eq.Z.resize(2 * half);
+			}
 			round(cur, r[j], p, T);
-			A.bindTop(r[j]);
-			B.bindTop(r[j]);
-			C.bindTop(r[j]);
-			Eq.bindTop(r[j]);
+		}
+		if (n > 0) {
+			A.bindTop(r[n - 1]);
+			B.bindTop(r[n - 1]);
+			C.bindTop(r[n - 1]);
 		}
 		evals[0] = A.Z[0];
 		evals[1] = B.Z[0];
@@ -185,15 +233,25 @@ public:
 		polys.clear();
 		F cur = claim;
 		r.resize(n);
+		if (A.size() != (size_t(1) << n)) return false;
+		// the tables are bound to r[j - 1] by the loop of the round j as proveCubicWithEq
 		for (size_t j = 0; j < n; j++) {
-			const size_t half = A.size() / 2;
-			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+			const size_t half = size_t(1) << (n - 1 - j);
+			const bool bind = j > 0;
+			const F *rPrev = bind ? &r[j - 1] : 0;
+			F *az = A.Z.data();
+			F *bz = B.Z.data();
+			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 				F t, dA, dB;
 				for (size_t i = begin; i < end; i++) {
-					F::mul(t, A.Z[i], B.Z[i]);
+					if (bind) {
+						local::bindPair(az, i, half, *rPrev);
+						local::bindPair(bz, i, half, *rPrev);
+					}
+					F::mul(t, az[i], bz[i]);
 					s.v[0] += t;
-					F::sub(dA, A.Z[half + i], A.Z[i]);
-					F::sub(dB, B.Z[half + i], B.Z[i]);
+					F::sub(dA, az[half + i], az[i]);
+					F::sub(dB, bz[half + i], bz[i]);
 					F::mul(t, dA, dB);
 					s.v[1] += t;
 				}
@@ -203,9 +261,15 @@ public:
 			F e1;
 			F::sub(e1, cur, e0);
 			UniPoly<F> p = UniPoly<F>::fromEvalsDeg2(e0, e1, a2);
+			if (bind) {
+				A.Z.resize(2 * half);
+				B.Z.resize(2 * half);
+			}
 			round(cur, r[j], p, T);
-			A.bindTop(r[j]);
-			B.bindTop(r[j]);
+		}
+		if (n > 0) {
+			A.bindTop(r[n - 1]);
+			B.bindTop(r[n - 1]);
 		}
 		evals[0] = A.Z[0];
 		evals[1] = B.Z[0];
@@ -264,7 +328,7 @@ public:
 		std::vector<size_t> nv(m);
 		for (size_t i = 0; i < m; i++) {
 			nv[i] = P[i].numVars();
-			if (points[i].size() != nv[i]) return false;
+			if (points[i].size() != nv[i] || P[i].size() != (size_t(1) << nv[i])) return false;
 			n = std::max(n, nv[i]);
 			EqPoly<F>::evals(Eq[i].Z, points[i]);
 		}
@@ -290,12 +354,19 @@ public:
 					e0 += t;
 					// s(1) gets the same constant : handled by e1 = cur - e0, and a2 += 0
 				} else {
-					const size_t half = P[i].size() / 2;
-					const F *pz = P[i].Z.data();
-					const F *ez = Eq[i].Z.data();
-					local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+					// the instance joined at the round n - nv[i] ; after that its tables are bound to r[j - 1] by this loop as proveCubicWithEq
+					const size_t half = size_t(1) << (remain - 1);
+					const bool bind = remain < nv[i];
+					const F *rPrev = bind ? &r[j - 1] : 0;
+					F *pz = P[i].Z.data();
+					F *ez = Eq[i].Z.data();
+					local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 						F t2, dA2, dB2;
 						for (size_t k = begin; k < end; k++) {
+							if (bind) {
+								local::bindPair(pz, k, half, *rPrev);
+								local::bindPair(ez, k, half, *rPrev);
+							}
 							F::mul(t2, pz[k], ez[k]);
 							s.v[0] += t2;
 							F::sub(dA2, pz[half + k], pz[k]);
@@ -304,6 +375,10 @@ public:
 							s.v[1] += t2;
 						}
 					});
+					if (bind) {
+						P[i].Z.resize(2 * half);
+						Eq[i].Z.resize(2 * half);
+					}
 					F s0 = acc.v[0], sa = acc.v[1];
 					s0 *= coeffs[i];
 					sa *= coeffs[i];
@@ -315,12 +390,9 @@ public:
 			F::sub(e1, cur, e0);
 			UniPoly<F> p = UniPoly<F>::fromEvalsDeg2(e0, e1, a2);
 			round(cur, r[j], p, T);
-			for (size_t i = 0; i < m; i++) {
-				if (n - j <= nv[i]) {
-					P[i].bindTop(r[j]);
-					Eq[i].bindTop(r[j]);
-				}
-			}
+		}
+		for (size_t i = 0; i < m; i++) {
+			if (nv[i] > 0) P[i].bindTop(r[n - 1]);
 		}
 		evals.resize(m);
 		for (size_t i = 0; i < m; i++) evals[i] = P[i].Z[0];
