@@ -359,15 +359,19 @@ void testMLP(const char *name, const CommitmentKey<G>& ck, size_t numIn, const L
 		G bad = pm.comm;
 		bad += ck.gen[0];
 		CYBOZU_TEST_ASSERT(!MA::verify(proof, vk, ck, model, bad, input, output));
+		// the layer l with another activation or another shift
 		for (size_t l = 0; l < n; l++) {
-			MLPModel<F> m2 = model;
-			const DenseLayer<F> L = m2.layers[l];
-			CYBOZU_TEST_ASSERT(m2.layers[l].init(L.numOut, L.numIn, L.shift, !L.relu, L.bits));
-			CYBOZU_TEST_ASSERT(m2.finalize());
-			CYBOZU_TEST_ASSERT(!MA::verify(proof, vk, ck, m2, pm.comm, input, output));
-			CYBOZU_TEST_ASSERT(m2.layers[l].init(L.numOut, L.numIn, L.shift + 1, L.relu, L.bits));
-			CYBOZU_TEST_ASSERT(m2.finalize());
-			CYBOZU_TEST_ASSERT(!MA::verify(proof, vk, ck, m2, pm.comm, input, output));
+			for (int mode = 0; mode < 2; mode++) {
+				MLPModel<F> m2;
+				for (size_t i = 0; i < n; i++) {
+					const CNNLayer& L = model.layers[i];
+					const bool relu = (i == l && mode == 0) ? !L.relu : L.relu;
+					const uint32_t shift = (i == l && mode == 1) ? L.shift + 1 : L.shift;
+					CYBOZU_TEST_ASSERT(m2.addLayer(L.out.c, L.in.c, shift, relu, model.bits));
+				}
+				CYBOZU_TEST_ASSERT(m2.finalize());
+				CYBOZU_TEST_ASSERT(!MA::verify(proof, vk, ck, m2, pm.comm, input, output));
+			}
 		}
 	}
 	// the parts of the proof are bound
@@ -396,23 +400,18 @@ void testMLP(const char *name, const CommitmentKey<G>& ck, size_t numIn, const L
 		bad.open.open.sc.polys[0][0] += 1;
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		for (size_t l = 0; l < n; l++) {
-			bad = proof;
-			bad.layer[l].evalQ += 1;
-			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
-			bad = proof;
-			bad.layer[l].evalOut += 1;
-			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
-			bad = proof;
-			bad.layer[l].evalBias += 1;
-			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
+			// q, out, bias and the limbs
+			CYBOZU_TEST_EQUAL(proof.layer[l].ev.size(), 3 + model.layers[l].numLimbs());
+			for (size_t i = 0; i < proof.layer[l].ev.size(); i++) {
+				bad = proof;
+				bad.layer[l].ev[i] += 1;
+				CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
+			}
 			bad = proof;
 			bad.layer[l].mm.evalA += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 			bad = proof;
 			bad.layer[l].mm.evalB += 1;
-			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
-			bad = proof;
-			bad.layer[l].evalLo[0] += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
 		bad = proof;
@@ -447,7 +446,7 @@ void testMLP(const char *name, const CommitmentKey<G>& ck, size_t numIn, const L
 		bad.push_back(0);
 		CYBOZU_TEST_ASSERT(!MA::prove(p2, out2, ck, pk, model, pm, bad));
 		bad = input;
-		bad[0] = int64_t(1) << 60;
+		bad[0] = int64_t(1) << 50;
 		CYBOZU_TEST_ASSERT(!MA::prove(p2, out2, ck, pk, model, pm, bad));
 		CommitmentKey<G> small = ck;
 		small.gen.resize(model.keySize() - 1);
@@ -488,6 +487,8 @@ CYBOZU_TEST_AUTO(model)
 	CYBOZU_TEST_ASSERT(model.isValid());
 	CYBOZU_TEST_EQUAL(model.numIn(), size_t(3));
 	CYBOZU_TEST_EQUAL(model.numOut(), size_t(2));
+	// the table does not depend on the activations
+	CYBOZU_TEST_EQUAL(model.table[0].size(), size_t(2) << 12);
 }
 
 CYBOZU_TEST_AUTO(argumentIPA)
