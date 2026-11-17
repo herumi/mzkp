@@ -139,6 +139,94 @@ private:
 	}
 public:
 	/*
+		a layer of the fractional sum-check (the GKR of LogUp, spartan/logup.hpp) :
+		sum_x eq~(tau, x) (p0(x) q1(x) + p1(x) q0(x) + lambda q0(x) q1(x)) = claim (degree 3)
+		p = (p0 | p1) and q = (q0 | q1) are tables of size 2^(n + 1) for n = tau.size() >= 1, and they are consumed.
+		evals = (p0(r), p1(r), q0(r), q1(r)).
+	*/
+	bool proveFracLayer(std::vector<F>& r, F evals[4], const F& claim, const std::vector<F>& tau, const F& lambda, F *p, F *q, Transcript<F>& T)
+	{
+		const size_t n = tau.size();
+		if (n == 0) return false;
+		const size_t N = size_t(1) << n;
+		polys.clear();
+		std::vector<F> eqZ;
+		local::PoolGuard<F> gEq(eqZ);
+		EqPoly<F>::evals(eqZ, tau);
+		F *p0 = p;
+		F *p1 = p + N;
+		F *q0 = q;
+		F *q1 = q + N;
+		F *ez = eqZ.data();
+		F cur = claim;
+		r.resize(n);
+		// the tables are bound to r[j - 1] by the loop of the round j as proveCubicWithEq
+		for (size_t j = 0; j < n; j++) {
+			const size_t half = size_t(1) << (n - 1 - j);
+			const bool bind = j > 0;
+			const F *rPrev = bind ? &r[j - 1] : 0;
+			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+				F t, u, dP0, dP1, dQ0, dQ1, dE, a0, a1, b0, b1, em;
+				for (size_t i = begin; i < end; i++) {
+					if (bind) {
+						local::bindPair(p0, i, half, *rPrev);
+						local::bindPair(p1, i, half, *rPrev);
+						local::bindPair(q0, i, half, *rPrev);
+						local::bindPair(q1, i, half, *rPrev);
+						local::bindPair(ez, i, half, *rPrev);
+					}
+					// g = p0 q1 + q0 (p1 + lambda q1) at X = 0
+					F::mul(t, lambda, q1[i]);
+					t += p1[i];
+					t *= q0[i];
+					F::mul(u, p0[i], q1[i]);
+					t += u;
+					t *= ez[i];
+					s.v[0] += t;
+					F::sub(dP0, p0[half + i], p0[i]);
+					F::sub(dP1, p1[half + i], p1[i]);
+					F::sub(dQ0, q0[half + i], q0[i]);
+					F::sub(dQ1, q1[half + i], q1[i]);
+					F::sub(dE, ez[half + i], ez[i]);
+					// at X = -1 : v(-1) = v(0) - d
+					F::sub(a0, p0[i], dP0);
+					F::sub(a1, p1[i], dP1);
+					F::sub(b0, q0[i], dQ0);
+					F::sub(b1, q1[i], dQ1);
+					F::sub(em, ez[i], dE);
+					F::mul(t, lambda, b1);
+					t += a1;
+					t *= b0;
+					F::mul(u, a0, b1);
+					t += u;
+					t *= em;
+					s.v[1] += t;
+					// the leading coefficient
+					F::mul(t, lambda, dQ1);
+					t += dP1;
+					t *= dQ0;
+					F::mul(u, dP0, dQ1);
+					t += u;
+					t *= dE;
+					s.v[2] += t;
+				}
+			});
+			F e1;
+			F::sub(e1, cur, acc.v[0]);
+			UniPoly<F> up = UniPoly<F>::fromEvalsDeg3(acc.v[0], e1, acc.v[2], acc.v[1]);
+			round(cur, r[j], up, T);
+		}
+		// the last binding : the tables of size 2
+		F *tbl[4] = { p0, p1, q0, q1 };
+		for (size_t k = 0; k < 4; k++) {
+			F t;
+			F::sub(t, tbl[k][1], tbl[k][0]);
+			t *= r[n - 1];
+			F::add(evals[k], tbl[k][0], t);
+		}
+		return true;
+	}
+	/*
 		outer sum-check of Spartan : sum_x eq~(tau, x) (A(x) B(x) - C(x)) = claim (degree 3)
 		A, B, C are consumed (bound to r). evals = (A(r), B(r), C(r)).
 	*/

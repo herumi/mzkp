@@ -15,7 +15,7 @@ if "%USE_CLANG%"=="2" (
 )
 set LOCAL_CFLAGS=%LOCAL_CFLAGS% /DMCL_DONT_EXPORT
 set LIBS=lib\mnova.lib "%MCL_DIR%\lib\mcl256.lib"
-set TEST_SRC=r1cs_test poseidon_test nifs_test cs_test gadget_test nova_test mnova_c_test spartan_test compressed_test hyperkzg_test ppsnark_test direct_test circom_test
+set TEST_SRC=r1cs_test poseidon_test nifs_test cs_test gadget_test nova_test mnova_c_test spartan_test compressed_test hyperkzg_test ppsnark_test direct_test circom_test logup_test
 set SAMPLE_SRC=hashchain
 if not exist bin mkdir bin
 if not exist obj mkdir obj
