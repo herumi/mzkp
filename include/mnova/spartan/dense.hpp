@@ -17,7 +17,7 @@
 	    The lookup gives the claims at rw = (rb, ri), which are the combinations by eq~(rb, k) of the claims of q, lo_k and out at ri.
 	(2) (W x)~(ri) = 2^shift q~(ri) + sum_k 2^(bits k) lo_k~(ri) - bias~(ri) by the sum-check of spartan/matmul.hpp,
 	    which gives the claims W~(ri, rj) and x~(rj). ri of the lookup is used because all its elements are challenges after the commitments.
-	The openings are four : the random linear combination of q, lo_k, out and bias at ri, x at rj, W at (ri, rj) and the multiplicities at rt.
+	DenseLayerProof is this interactive part, and DenseLayerArgumentT adds the commitments and the openings for one layer.
 
 	It is not zero-knowledge. numOut >= 2 and numIn >= 2.
 	The order of the variables is that of spartan/poly.hpp (the first variable is the most significant bit of the index).
@@ -159,7 +159,173 @@ struct DenseLayerWitness {
 };
 
 /*
-	the argument : commW (the table of W, DenseMatrix::getTable), commBias, commX and commOut are the commitments (blind 0)
+	the interactive part of a layer : the lookup and the sum-check of the product.
+	It leaves the claims
+	  q~(ri) = evalQ, lo_k~(ri) = evalLo[k], out~(ri) = evalOut, bias~(ri) = evalBias,
+	  W~(ri, rj) = mm.evalA, x~(rj) = mm.evalB, m~(rt) = logup.evalM
+	to the caller, where m is the multiplicities of the lookup.
+	The caller must absorb the commitments of all of them to the transcript before prove / verify.
+*/
+template<class F>
+struct DenseLayerProof {
+	typedef DenseLayer<F> Layer;
+	typedef DenseLayerWitness<F> Witness;
+	typedef typename LogUpProof<F>::Cols Cols;
+	LogUpProof<F> logup;
+	F evalQ, evalOut, evalBias;
+	std::vector<F> evalLo;
+	MatMulProof<F> mm;
+
+	void save(local::Writer& w) const
+	{
+		logup.save(w);
+		w.writeElem(evalQ);
+		w.writeElem(evalOut);
+		w.writeElem(evalBias);
+		w.writeVec(evalLo);
+		mm.save(w);
+	}
+	void load(local::Reader& r)
+	{
+		logup.load(r);
+		r.readElem(evalQ);
+		r.readElem(evalOut);
+		r.readElem(evalBias);
+		r.readVec(evalLo);
+		mm.load(r);
+	}
+	static bool isValidWitness(const Layer& L, const Witness& w)
+	{
+		if (!L.isValid()) return false;
+		const size_t a = L.numOut;
+		const size_t b = L.numIn;
+		if (!w.W.isValid() || w.W.rows != a || w.W.cols != b || w.bias.size() != a || w.x.size() != b || w.out.size() != a || w.q.size() != a || w.lo.size() != L.numLimbs()) return false;
+		for (size_t k = 0; k < w.lo.size(); k++) {
+			if (w.lo[k].size() != a) return false;
+		}
+		return true;
+	}
+	// the witness of the lookup : the blocks (0, q, out) and (tag_k, lo_k, 0) of 2^outVars rows
+	static void makeLookupWitness(Cols& wc, const Layer& L, const Witness& w)
+	{
+		const size_t a = L.numOut;
+		const size_t P = size_t(1) << L.outVars();
+		const size_t B = L.numBlocks();
+		wc.resize(3);
+		for (size_t c = 0; c < 3; c++) {
+			wc[c].resize(B * P);
+			for (size_t i = 0; i < wc[c].size(); i++) wc[c][i].clear();
+		}
+		for (size_t i = 0; i < a; i++) {
+			wc[1][i] = w.q[i];
+			wc[2][i] = w.out[i];
+		}
+		for (size_t k = 0; k < L.numLimbs(); k++) {
+			const F tag = F(int64_t(L.limbTag(k)));
+			F *p0 = &wc[0][(1 + k) * P];
+			F *p1 = &wc[1][(1 + k) * P];
+			for (size_t i = 0; i < P; i++) p0[i] = tag;
+			for (size_t i = 0; i < a; i++) p1[i] = w.lo[k][i];
+		}
+	}
+	// the multiplicities of the lookup. return false if a row is not in the table
+	static bool makeMultiplicities(std::vector<F>& m, const Layer& L, const Witness& w)
+	{
+		if (!isValidWitness(L, w)) return false;
+		Cols wc;
+		makeLookupWitness(wc, L, w);
+		return LogUpProof<F>::computeMultiplicities(m, wc, L.table);
+	}
+private:
+	void absorbEvals(Transcript<F>& T) const
+	{
+		const F v[3] = { evalQ, evalOut, evalBias };
+		T.absorb("y", v, 3);
+		T.absorb("y", evalLo);
+	}
+	// the claim of (W x)~(ri)
+	F claimOfProduct(const Layer& L) const
+	{
+		F c = evalQ;
+		for (uint32_t i = 0; i < L.shift; i++) c += c;
+		F pw = 1;
+		for (size_t k = 0; k < evalLo.size(); k++) {
+			c += evalLo[k] * pw;
+			for (uint32_t i = 0; i < L.bits; i++) pw += pw;
+		}
+		c -= evalBias;
+		return c;
+	}
+public:
+	/*
+		prover : m is makeMultiplicities(m, L, w)
+		ri (outVars elements), rj (inVars elements), rt (log2ceil of the size of the table elements)
+	*/
+	bool prove(std::vector<F>& ri, std::vector<F>& rj, std::vector<F>& rt, const Layer& L, const Witness& w, const std::vector<F>& m, Transcript<F>& T)
+	{
+		if (!isValidWitness(L, w)) return false;
+		const size_t a = L.numOut;
+		const size_t kB = log2ceil(L.numBlocks());
+		{
+			Cols wc;
+			makeLookupWitness(wc, L, w);
+			std::vector<F> rw;
+			if (!logup.prove(rw, rt, wc, L.table, m, T)) return false;
+			ri.assign(rw.begin() + kB, rw.end());
+		}
+		{
+			std::vector<F> e;
+			local::PoolGuard<F> ge(e);
+			EqPoly<F>::evals(e, ri);
+			evalQ = local::matDot(w.q.data(), e.data(), a);
+			evalOut = local::matDot(w.out.data(), e.data(), a);
+			evalBias = local::matDot(w.bias.data(), e.data(), a);
+			evalLo.resize(w.lo.size());
+			for (size_t k = 0; k < w.lo.size(); k++) evalLo[k] = local::matDot(w.lo[k].data(), e.data(), a);
+		}
+		absorbEvals(T);
+		DenseMatrix<F> X;
+		X.rows = L.numIn;
+		X.cols = 1;
+		X.v = w.x;
+		const std::vector<F> rk;
+		F claim;
+		return mm.prove(rj, claim, w.W, X, ri, rk, T);
+	}
+	bool verify(std::vector<F>& ri, std::vector<F>& rj, std::vector<F>& rt, const Layer& L, Transcript<F>& T) const
+	{
+		if (!L.isValid()) return false;
+		const size_t nLimb = L.numLimbs();
+		if (evalLo.size() != nLimb || logup.evalW.size() != 3) return false;
+		const size_t ka = L.outVars();
+		const size_t B = L.numBlocks();
+		const size_t kB = log2ceil(B);
+		std::vector<F> rw;
+		if (!logup.verify(rw, rt, B << ka, L.table, T)) return false;
+		if (rw.size() != kB + ka) return false;
+		const std::vector<F> rb(rw.begin(), rw.begin() + kB);
+		ri.assign(rw.begin() + kB, rw.end());
+		// the columns of the witness of the lookup are the blocks
+		std::vector<F> eb;
+		EqPoly<F>::evals(eb, rb);
+		F tag, val;
+		tag.clear();
+		val = eb[0] * evalQ;
+		for (size_t k = 0; k < nLimb; k++) {
+			tag += eb[1 + k] * F(int64_t(L.limbTag(k)));
+			val += eb[1 + k] * evalLo[k];
+		}
+		if (logup.evalW[0] != tag) return false;
+		if (logup.evalW[1] != val) return false;
+		if (logup.evalW[2] != eb[0] * evalOut) return false;
+		absorbEvals(T);
+		return mm.verify(rj, claimOfProduct(L), L.inVars(), T);
+	}
+};
+
+/*
+	the argument for a layer : commW (the table of W, DenseMatrix::getTable), commBias, commX and commOut are the commitments (blind 0)
+	The openings are four : the random linear combination of q, lo_k, out and bias at ri, x at rj, W at (ri, rj) and the multiplicities at rt.
 	EE : the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= 2^(outVars + inVars) and the size of the table.
 */
 template<class E, class EE = IPA<typename E::Point> >
@@ -168,29 +334,20 @@ struct DenseLayerArgumentT {
 	typedef typename E::Point G;
 	typedef DenseLayer<F> Layer;
 	typedef DenseLayerWitness<F> Witness;
-	typedef typename LogUpProof<F>::Cols Cols;
 	typedef typename EE::ProverKey ProverKey;
 	typedef typename EE::VerifierKey VerifierKey;
 
 	struct Proof {
 		G commQ, commM;
 		std::vector<G> commLo;
-		LogUpProof<F> logup;
-		F evalQ, evalOut, evalBias;
-		std::vector<F> evalLo;
-		MatMulProof<F> mm;
+		DenseLayerProof<F> ip;
 		typename EE::Proof eeY, eeX, eeW, eeM;
 		void save(local::Writer& w) const
 		{
 			w.writeElem(commQ);
 			w.writeElem(commM);
 			w.writeVec(commLo);
-			logup.save(w);
-			w.writeElem(evalQ);
-			w.writeElem(evalOut);
-			w.writeElem(evalBias);
-			w.writeVec(evalLo);
-			mm.save(w);
+			ip.save(w);
 			eeY.save(w);
 			eeX.save(w);
 			eeW.save(w);
@@ -201,12 +358,7 @@ struct DenseLayerArgumentT {
 			r.readElem(commQ);
 			r.readElem(commM);
 			r.readVec(commLo);
-			logup.load(r);
-			r.readElem(evalQ);
-			r.readElem(evalOut);
-			r.readElem(evalBias);
-			r.readVec(evalLo);
-			mm.load(r);
+			ip.load(r);
 			eeY.load(r);
 			eeX.load(r);
 			eeW.load(r);
@@ -258,12 +410,6 @@ private:
 		for (size_t k = 0; k < proof.commLo.size(); k++) T.absorbPoint("l", proof.commLo[k]);
 		T.absorbPoint("M", proof.commM);
 	}
-	static void absorbEvals(Transcript<F>& T, const Proof& proof)
-	{
-		const F v[3] = { proof.evalQ, proof.evalOut, proof.evalBias };
-		T.absorb("y", v, 3);
-		T.absorb("y", proof.evalLo);
-	}
 	static void padCopy(std::vector<F>& out, const std::vector<F>& v, size_t size)
 	{
 		local::poolTake(out, size);
@@ -275,39 +421,27 @@ private:
 			}
 		}
 	}
-	// the claim of (W x)~(ri)
-	static F claimOfProduct(const Layer& L, const Proof& proof)
-	{
-		F c = proof.evalQ;
-		for (uint32_t i = 0; i < L.shift; i++) c += c;
-		F pw = 1;
-		for (size_t k = 0; k < proof.evalLo.size(); k++) {
-			c += proof.evalLo[k] * pw;
-			for (uint32_t i = 0; i < L.bits; i++) pw += pw;
-		}
-		c -= proof.evalBias;
-		return c;
-	}
 	// the commitment and the value of q + g lo_0 + ... + g^(n) out + g^(n+1) bias
 	static void combineY(G& comm, F& eval, const F& g, const Proof& proof, const G& commOut, const G& commBias)
 	{
+		const DenseLayerProof<F>& ip = proof.ip;
 		comm = proof.commQ;
-		eval = proof.evalQ;
+		eval = ip.evalQ;
 		F pw = g;
 		G P;
 		for (size_t k = 0; k < proof.commLo.size(); k++) {
 			G::mul(P, proof.commLo[k], pw);
 			comm += P;
-			eval += proof.evalLo[k] * pw;
+			eval += ip.evalLo[k] * pw;
 			pw *= g;
 		}
 		G::mul(P, commOut, pw);
 		comm += P;
-		eval += proof.evalOut * pw;
+		eval += ip.evalOut * pw;
 		pw *= g;
 		G::mul(P, commBias, pw);
 		comm += P;
-		eval += proof.evalBias * pw;
+		eval += ip.evalBias * pw;
 	}
 public:
 	/*
@@ -316,74 +450,24 @@ public:
 	*/
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const Layer& L, const G& commW, const G& commBias, const G& commX, const G& commOut, const Witness& w)
 	{
-		if (!L.isValid()) return false;
-		const size_t a = L.numOut;
-		const size_t b = L.numIn;
-		const size_t nLimb = L.numLimbs();
-		if (!w.W.isValid() || w.W.rows != a || w.W.cols != b || w.bias.size() != a || w.x.size() != b || w.out.size() != a || w.q.size() != a || w.lo.size() != nLimb) return false;
-		for (size_t k = 0; k < nLimb; k++) {
-			if (w.lo[k].size() != a) return false;
-		}
+		if (!DenseLayerProof<F>::isValidWitness(L, w)) return false;
 		if (ck.size() < keySize(L)) return false;
-		const size_t ka = L.outVars();
-		const size_t P = size_t(1) << ka;
-		const size_t B = L.numBlocks();
-		const size_t kB = log2ceil(B);
-		const size_t N = L.table[0].size();
+		const size_t a = L.numOut;
+		const size_t nLimb = L.numLimbs();
+		const size_t P = size_t(1) << L.outVars();
 		if (!commit(proof.commQ, ck, w.q)) return false;
 		proof.commLo.resize(nLimb);
 		for (size_t k = 0; k < nLimb; k++) {
 			if (!commit(proof.commLo[k], ck, w.lo[k])) return false;
 		}
-		// the witness of the lookup
-		Cols wc(3);
-		for (size_t c = 0; c < 3; c++) {
-			wc[c].resize(B * P);
-			for (size_t i = 0; i < wc[c].size(); i++) wc[c][i].clear();
-		}
-		for (size_t i = 0; i < a; i++) {
-			wc[1][i] = w.q[i];
-			wc[2][i] = w.out[i];
-		}
-		for (size_t k = 0; k < nLimb; k++) {
-			const F tag = F(int64_t(L.limbTag(k)));
-			F *p0 = &wc[0][(1 + k) * P];
-			F *p1 = &wc[1][(1 + k) * P];
-			for (size_t i = 0; i < P; i++) p0[i] = tag;
-			for (size_t i = 0; i < a; i++) p1[i] = w.lo[k][i];
-		}
 		std::vector<F> m;
-		if (!LogUpProof<F>::computeMultiplicities(m, wc, L.table)) return false;
+		if (!DenseLayerProof<F>::makeMultiplicities(m, L, w)) return false;
 		if (!commit(proof.commM, ck, m)) return false;
 		Transcript<F> T("DenseLayerArgument");
 		absorbStatement(T, L, commW, commBias, commX, commOut);
 		absorbAux(T, proof);
-		std::vector<F> rw, rt;
-		if (!proof.logup.prove(rw, rt, wc, L.table, m, T)) return false;
-		const std::vector<F> ri(rw.begin() + kB, rw.end());
-		// the claims at ri
-		{
-			std::vector<F> e;
-			local::PoolGuard<F> ge(e);
-			EqPoly<F>::evals(e, ri);
-			proof.evalQ = local::matDot(w.q.data(), e.data(), a);
-			proof.evalOut = local::matDot(w.out.data(), e.data(), a);
-			proof.evalBias = local::matDot(w.bias.data(), e.data(), a);
-			proof.evalLo.resize(nLimb);
-			for (size_t k = 0; k < nLimb; k++) proof.evalLo[k] = local::matDot(w.lo[k].data(), e.data(), a);
-		}
-		absorbEvals(T, proof);
-		// W x
-		std::vector<F> rj;
-		{
-			DenseMatrix<F> X;
-			X.rows = b;
-			X.cols = 1;
-			X.v = w.x;
-			const std::vector<F> rk;
-			F claim;
-			if (!proof.mm.prove(rj, claim, w.W, X, ri, rk, T)) return false;
-		}
+		std::vector<F> ri, rj, rt;
+		if (!proof.ip.prove(ri, rj, rt, L, w, m, T)) return false;
 		// the openings
 		F g;
 		T.squeeze("g", g);
@@ -417,55 +501,30 @@ public:
 			if (!EE::prove(proof.eeY, ck, pk, T, commY, poly, ri, evalY)) return false;
 		}
 		padCopy(poly, w.x, size_t(1) << L.inVars());
-		if (!EE::prove(proof.eeX, ck, pk, T, commX, poly, rj, proof.mm.evalB)) return false;
+		if (!EE::prove(proof.eeX, ck, pk, T, commX, poly, rj, proof.ip.mm.evalB)) return false;
 		{
 			w.W.getTable(poly);
 			std::vector<F> point = ri;
 			point.insert(point.end(), rj.begin(), rj.end());
-			if (!EE::prove(proof.eeW, ck, pk, T, commW, poly, point, proof.mm.evalA)) return false;
+			if (!EE::prove(proof.eeW, ck, pk, T, commW, poly, point, proof.ip.mm.evalA)) return false;
 		}
-		padCopy(poly, m, local::nextPow2(N));
-		return EE::prove(proof.eeM, ck, pk, T, proof.commM, poly, rt, proof.logup.evalM);
+		padCopy(poly, m, local::nextPow2(L.table[0].size()));
+		return EE::prove(proof.eeM, ck, pk, T, proof.commM, poly, rt, proof.ip.logup.evalM);
 	}
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const Layer& L, const G& commW, const G& commBias, const G& commX, const G& commOut)
 	{
 		if (!L.isValid()) return false;
 		const size_t nLimb = L.numLimbs();
-		if (proof.commLo.size() != nLimb || proof.evalLo.size() != nLimb || proof.logup.evalW.size() != 3) return false;
+		if (proof.commLo.size() != nLimb) return false;
 		if (!commW.isValid() || !commBias.isValid() || !commX.isValid() || !commOut.isValid() || !proof.commQ.isValid() || !proof.commM.isValid()) return false;
 		for (size_t k = 0; k < nLimb; k++) {
 			if (!proof.commLo[k].isValid()) return false;
 		}
-		const size_t ka = L.outVars();
-		const size_t P = size_t(1) << ka;
-		const size_t B = L.numBlocks();
-		const size_t kB = log2ceil(B);
 		Transcript<F> T("DenseLayerArgument");
 		absorbStatement(T, L, commW, commBias, commX, commOut);
 		absorbAux(T, proof);
-		std::vector<F> rw, rt;
-		if (!proof.logup.verify(rw, rt, B * P, L.table, T)) return false;
-		if (rw.size() != kB + ka) return false;
-		const std::vector<F> rb(rw.begin(), rw.begin() + kB);
-		const std::vector<F> ri(rw.begin() + kB, rw.end());
-		// the columns of the witness of the lookup are the blocks
-		{
-			std::vector<F> eb;
-			EqPoly<F>::evals(eb, rb);
-			F tag, val;
-			tag.clear();
-			val = eb[0] * proof.evalQ;
-			for (size_t k = 0; k < nLimb; k++) {
-				tag += eb[1 + k] * F(int64_t(L.limbTag(k)));
-				val += eb[1 + k] * proof.evalLo[k];
-			}
-			if (proof.logup.evalW[0] != tag) return false;
-			if (proof.logup.evalW[1] != val) return false;
-			if (proof.logup.evalW[2] != eb[0] * proof.evalOut) return false;
-		}
-		absorbEvals(T, proof);
-		std::vector<F> rj;
-		if (!proof.mm.verify(rj, claimOfProduct(L, proof), L.inVars(), T)) return false;
+		std::vector<F> ri, rj, rt;
+		if (!proof.ip.verify(ri, rj, rt, L, T)) return false;
 		F g;
 		T.squeeze("g", g);
 		{
@@ -474,13 +533,13 @@ public:
 			combineY(commY, evalY, g, proof, commOut, commBias);
 			if (!EE::verify(vk, ck, T, commY, ri, evalY, proof.eeY)) return false;
 		}
-		if (!EE::verify(vk, ck, T, commX, rj, proof.mm.evalB, proof.eeX)) return false;
+		if (!EE::verify(vk, ck, T, commX, rj, proof.ip.mm.evalB, proof.eeX)) return false;
 		{
 			std::vector<F> point = ri;
 			point.insert(point.end(), rj.begin(), rj.end());
-			if (!EE::verify(vk, ck, T, commW, point, proof.mm.evalA, proof.eeW)) return false;
+			if (!EE::verify(vk, ck, T, commW, point, proof.ip.mm.evalA, proof.eeW)) return false;
 		}
-		return EE::verify(vk, ck, T, proof.commM, rt, proof.logup.evalM, proof.eeM);
+		return EE::verify(vk, ck, T, proof.commM, rt, proof.ip.logup.evalM, proof.eeM);
 	}
 };
 

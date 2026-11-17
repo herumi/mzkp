@@ -197,26 +197,26 @@ void testArgument(const char *name, const CommitmentKey<G>& ck, size_t numOut, s
 		bad.commM += ck.gen[0];
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		bad = proof;
-		bad.evalQ += 1;
+		bad.ip.evalQ += 1;
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		bad = proof;
-		bad.evalOut += 1;
+		bad.ip.evalOut += 1;
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		bad = proof;
-		bad.evalBias += 1;
+		bad.ip.evalBias += 1;
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		bad = proof;
-		bad.mm.evalA += 1;
+		bad.ip.mm.evalA += 1;
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		bad = proof;
-		bad.mm.evalB += 1;
+		bad.ip.mm.evalB += 1;
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		bad = proof;
-		bad.logup.evalM += 1;
+		bad.ip.logup.evalM += 1;
 		CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		for (size_t c = 0; c < 3; c++) {
 			bad = proof;
-			bad.logup.evalW[c] += 1;
+			bad.ip.logup.evalW[c] += 1;
 			CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		}
 		if (L.numLimbs() > 0) {
@@ -224,13 +224,13 @@ void testArgument(const char *name, const CommitmentKey<G>& ck, size_t numOut, s
 			bad.commLo[0] += ck.gen[0];
 			CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 			bad = proof;
-			bad.evalLo[L.numLimbs() - 1] += 1;
+			bad.ip.evalLo[L.numLimbs() - 1] += 1;
 			CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 			bad = proof;
 			bad.commLo.pop_back();
 			CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 			bad = proof;
-			bad.evalLo.push_back(F(0));
+			bad.ip.evalLo.push_back(F(0));
 			CYBOZU_TEST_ASSERT(!DA::verify(bad, vk, ck, L, commW, commBias, commX, commOut));
 		}
 	}
