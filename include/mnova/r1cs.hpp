@@ -1184,15 +1184,22 @@ struct R1CS {
 	/*
 		a uniformly random satisfying relaxed pair : Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
 		abc (optional) receives AZ, BZ, CZ
+		zeroX : X = 0 instead of random (W and u are still random ; see DirectSNARK)
 	*/
-	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0)
+	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0, bool zeroX = false)
 	{
 		local::poolTake(w.W, S.numVars);
 		// the size of the circuit : one seed of the OS expanded by AES-CTR (mnova/random.hpp)
 		if (!local::fillRandom(w.W.data(), w.W.size())) return false;
 		U.u.setByCSPRNG();
 		U.X.resize(S.numIO);
-		for (size_t i = 0; i < U.X.size(); i++) U.X[i].setByCSPRNG();
+		for (size_t i = 0; i < U.X.size(); i++) {
+			if (zeroX) {
+				U.X[i].clear();
+			} else {
+				U.X[i].setByCSPRNG();
+			}
+		}
 		R1CSProducts<F> tmp;
 		if (abc == 0) abc = &tmp;
 		abc->clear();
@@ -1287,9 +1294,9 @@ struct RandomRelaxedPair {
 		W = RelaxedR1CSWitness<E>();
 		ready = false;
 	}
-	bool make(const R1CSShape<F>& S, const CommitmentKey<G>& ck)
+	bool make(const R1CSShape<F>& S, const CommitmentKey<G>& ck, bool zeroX = false)
 	{
-		ready = R1CS<E>::sampleRandomInstanceWitness(U, W, S, ck);
+		ready = R1CS<E>::sampleRandomInstanceWitness(U, W, S, ck, 0, zeroX);
 		if (!ready) clear();
 		return ready;
 	}

@@ -105,11 +105,43 @@ void testCubic()
 		CYBOZU_TEST_ASSERT(!pre.isReady());
 		CYBOZU_TEST_ASSERT(DS::precompute(pre, pp));
 		CYBOZU_TEST_ASSERT(pre.isReady());
-		const RelaxedR1CSInstance<E> Ur = pre.pair.U;
+		RelaxedR1CSInstance<E> Ur = pre.pair.U;
+		// the public inputs of the random pair are zero and they are not in the proof
+		CYBOZU_TEST_EQUAL(Ur.X.size(), pp.numIO());
+		for (size_t i = 0; i < Ur.X.size(); i++) CYBOZU_TEST_ASSERT(Ur.X[i].isZero());
+		CYBOZU_TEST_ASSERT(!Ur.u.isZero());
+		Ur.X.clear();
 		DS d1;
 		CYBOZU_TEST_ASSERT(d1.prove(pp, pk, c, 0, &pre));
 		CYBOZU_TEST_ASSERT(d1.verify(vk, pp, X));
 		CYBOZU_TEST_ASSERT(d1.Ur == Ur); // the pair was used
+		CYBOZU_TEST_ASSERT(ds.Ur.X.empty());
+		{
+			// a proof with X of the random instance is rejected even if it is zero
+			DS bad = d1;
+			bad.Ur.X.resize(pp.numIO());
+			for (size_t i = 0; i < bad.Ur.X.size(); i++) bad.Ur.X[i].clear();
+			CYBOZU_TEST_ASSERT(!bad.verify(vk, pp, X));
+			// the other parts of the random instance are bound
+			bad = d1;
+			bad.Ur.u += 1;
+			CYBOZU_TEST_ASSERT(!bad.verify(vk, pp, X));
+			bad = d1;
+			bad.Ur.commW += bad.Ur.commW;
+			CYBOZU_TEST_ASSERT(!bad.verify(vk, pp, X));
+			bad = d1;
+			bad.Ur.commE += bad.Ur.commW;
+			CYBOZU_TEST_ASSERT(!bad.verify(vk, pp, X));
+		}
+		{
+			// a pair with random X (not made by precompute) is rejected and it is not used
+			typename DS::Precomputed pre2;
+			memcpy(pre2.digest, pp.digest, 32);
+			CYBOZU_TEST_ASSERT(pre2.pair.make(pp.shape, pp.ck));
+			DS d4;
+			CYBOZU_TEST_ASSERT(!d4.prove(pp, pk, c, 0, &pre2));
+			CYBOZU_TEST_ASSERT(pre2.isReady());
+		}
 		CYBOZU_TEST_ASSERT(!pre.isReady()); // only once
 		CYBOZU_TEST_ASSERT(pre.pair.W.W.empty());
 		// a used pair : prove samples a new one

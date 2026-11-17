@@ -14,6 +14,13 @@
 	4. proves the derandomized relaxed pair by the SNARK S (RelaxedR1CSSNARK or PreprocessedR1CSSNARK).
 	The verifier replays the folding from the public input X, derandomizes and verifies the SNARK.
 	The proof is Com(W), the random instance, the cross term, the two blinding factors and the SNARK proof.
+
+	The public inputs X_r of the random pair are zero and they are not a part of the proof (microsoft/Nova takes random ones),
+	so the size of the proof does not depend on the number of the public inputs.
+	- soundness : the verifier never checked that X_r is random, so a prover of the original scheme can take X_r = 0 ;
+	  the verifier here is that of the original scheme with X_r = 0, and an accepted proof here is accepted there.
+	- zero knowledge : X_r hides nothing. X, X_r and the challenge r are public, so is the folded X + r X_r.
+	  The SNARK depends only on the folded pair (W + r W_r, E'), where W + r W_r is uniform because W_r is, and E' is determined by (W + r W_r, 1 + r u_r, X).
 */
 #include <mnova/cs.hpp>
 #include <mnova/nifs.hpp>
@@ -192,7 +199,7 @@ struct DirectSNARKT {
 
 	// the proof
 	G commW; // the commitment of the witness (blinded)
-	RelaxedR1CSInstance<E> Ur; // the random relaxed instance
+	RelaxedR1CSInstance<E> Ur; // the random relaxed instance (Ur.X is empty : X_r = 0)
 	G T; // the cross term of folding Ur into (commW, X)
 	F blindW, blindE; // the blinding factors taken out of the folded witness
 	typename S::Proof snark;
@@ -221,7 +228,7 @@ struct DirectSNARKT {
 	static bool precompute(Precomputed& pre, const PP& pp)
 	{
 		memcpy(pre.digest, pp.digest, 32);
-		return pre.pair.make(pp.shape, pp.ck);
+		return pre.pair.make(pp.shape, pp.ck, true);
 	}
 	/*
 		prove : the circuit c holds the values of the public inputs and the private witness
@@ -281,12 +288,20 @@ private:
 		// 2. fold a random relaxed pair (in place : (U1, W1) becomes the folded pair)
 		{
 			RelaxedR1CSWitness<E> Wr;
+			if (pre && pre->isReady()) {
+				// a pair with nonzero X (not made by precompute) is a misuse
+				const std::vector<F>& Xr = pre->pair.U.X;
+				for (size_t i = 0; i < Xr.size(); i++) {
+					if (!Xr[i].isZero()) return false;
+				}
+			}
 			if (!(pre && pre->pair.take(Ur, Wr, pp.shape))) {
-				if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck, &abcR)) return false;
+				if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck, &abcR, true)) return false;
 			}
 			F rT;
 			rT.setByCSPRNG();
 			if (!NIFS::prove(T, U1, W1, pp.ck, pp.digestF, pp.shape, U1, W1, Ur, Wr, rT, abc, &abcR)) return false;
+			Ur.X.clear(); // zero, not a part of the proof
 		}
 		// 3. derandomize
 		W1.derandomize(blindW, blindE);
@@ -298,7 +313,7 @@ public:
 	// verify the proof with the public inputs X
 	bool verify(const VerifierKey& vk, const PP& pp, const std::vector<F>& X) const
 	{
-		if (X.size() != pp.shape.numIO || Ur.X.size() != pp.shape.numIO) return false;
+		if (X.size() != pp.shape.numIO || !Ur.X.empty()) return false;
 		if (!commW.isValid() || !Ur.commW.isValid() || !Ur.commE.isValid() || !T.isValid()) return false;
 		RelaxedR1CSInstance<E> U1;
 		{
@@ -308,7 +323,14 @@ public:
 			U1.setFromR1CS(u);
 		}
 		RelaxedR1CSInstance<E> Un;
-		NIFS::verify(Un, pp.digestF, U1, Ur, T);
+		{
+			// the random instance with X_r = 0
+			RelaxedR1CSInstance<E> Uz = Ur;
+			F zero;
+			zero.clear();
+			Uz.X.assign(pp.shape.numIO, zero);
+			NIFS::verify(Un, pp.digestF, U1, Uz, T);
+		}
 		Un.derandomize(pp.ck.h, blindW, blindE);
 		return S::verify(snark, vk.vk, pp.ck, Un);
 	}
@@ -324,7 +346,10 @@ public:
 		w.writeU32(MAGIC);
 		w.writeU32(VERSION);
 		w.writeElem(commW);
-		Ur.save(w);
+		// Ur without X
+		w.writeElem(Ur.commW);
+		w.writeElem(Ur.commE);
+		w.writeElem(Ur.u);
 		w.writeElem(T);
 		w.writeElem(blindW);
 		w.writeElem(blindE);
@@ -339,7 +364,9 @@ public:
 		if (r.readU32() != MAGIC) return 0;
 		if (r.readU32() != VERSION) return 0;
 		r.readElem(t.commW);
-		t.Ur.load(r);
+		r.readElem(t.Ur.commW);
+		r.readElem(t.Ur.commE);
+		r.readElem(t.Ur.u);
 		r.readElem(t.T);
 		r.readElem(t.blindW);
 		r.readElem(t.blindE);
