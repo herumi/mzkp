@@ -33,6 +33,12 @@
 	zero knowledge : the commitments are perfectly hiding, S and P* are uniformly random, the sigma protocol is honest-verifier
 	zero-knowledge, and DirectSNARK is zero-knowledge.
 
+	The commitment of the model is hiding, so the verifier can not recompute it from the weights : as in CNNArgument, it is not checked that
+	the committed polynomial is a well-formed model (zero in the padded entries, small integers), and the function which is proved is that of
+	the committed polynomial. The commitment must come from a party the verifier trusts, or the well-formedness must be shown by another proof
+	(not implemented, see spartan/cnn.hpp).
+	The prover fails if a value of a hidden layer is out of the range of the quantization, which reveals this fact for the input.
+
 	The verifier key is that of CNNArgument. The prover key has the tables of the fixed bases for the commitments of the messages.
 	The model must be committed by ZKCNNArgumentT::setupModel.
 */

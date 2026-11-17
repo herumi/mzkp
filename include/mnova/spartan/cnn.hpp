@@ -33,6 +33,17 @@
 	  sum_i eq~(tau, i) prod_k (out - in_k)(i) = 0 by the sum-check of degree 5.
 
 	It is not zero-knowledge. All the layers use the same `bits`.
+
+	What the commitment of the model means : the verifier does not check that the committed polynomial is a well-formed model.
+	- The tables of the weights and the biases are padded to powers of two (the rows of the output channels, the columns of the input
+	  channels and of the offsets of the kernel), and nothing forces the padded entries to be zero.
+	- Nothing forces the weights to be small integers. They may be any elements of the field.
+	The output is still determined uniquely by the commitment and the input, so a prover can not choose the output of a proof.
+	But the function which is proved is that of the committed polynomial : if the padded entries are not zero, it is a model wider than
+	the declared one (the padded channels have values), and if the weights are not small, the integer relation z = W x + bias holds only mod p.
+	So the commitment must be made by a party the verifier trusts (ArgumentT::setupModel makes a well-formed one),
+	or the verifier must recompute it from the weights. A proof of the well-formedness for a commitment made by the prover is not implemented :
+	it would be, once for a model, a sum-check which shows that the padded entries are zero and a range lookup of all the weights.
 */
 #include <mnova/spartan/dense.hpp>
 #include <mnova/spartan/packed.hpp>

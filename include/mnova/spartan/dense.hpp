@@ -20,6 +20,9 @@
 	DenseLayerProof is this interactive part, and DenseLayerArgumentT adds the commitments and the openings for one layer.
 
 	It is not zero-knowledge. numOut >= 2 and numIn >= 2.
+	The relation z = W x + bias is proved in the field : the argument does not check that W, x and bias are small integers
+	nor that the padded rows of the committed tables are zero, so the commitments of W, bias and x must come from a trusted party
+	or from another proof (in a chain of layers, x is the output of the previous layer, which the lookup bounds).
 	The order of the variables is that of spartan/poly.hpp (the first variable is the most significant bit of the index).
 */
 #include <mnova/spartan/logup.hpp>
