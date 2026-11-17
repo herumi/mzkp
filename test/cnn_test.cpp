@@ -95,6 +95,23 @@ void testProd()
 			CYBOZU_TEST_ASSERT(sc.verify(e, r2, claim + F(1), n, K + 1, T));
 			CYBOZU_TEST_ASSERT(e != expect);
 		}
+		// an empty round polynomial is rejected (it would replace the claim by 0 without the check of p(0) + p(1))
+		for (size_t j = 0; j < n; j++) {
+			SumcheckProof<F> bad = sc;
+			bad.polys[j].clear();
+			Transcript<F> T("prod");
+			CYBOZU_TEST_ASSERT(!bad.verify(e, r2, claim, n, K + 1, T));
+		}
+		{
+			SumcheckProof<F> bad = sc;
+			for (size_t j = 0; j < n; j++) bad.polys[j].clear();
+			F zero;
+			zero.clear();
+			Transcript<F> T("prod");
+			CYBOZU_TEST_ASSERT(!bad.verify(e, r2, claim, n, K + 1, T));
+			Transcript<F> T2("prod");
+			CYBOZU_TEST_ASSERT(!bad.verify(e, r2, zero, n, K + 1, T2));
+		}
 	}
 }
 
@@ -382,10 +399,6 @@ void testCNN(const char *name, const CommitmentKey<G>& ck, const TensorShape& in
 	}
 }
 
-/*
-	a prover who commits a wrong output of the max pooling can not make a valid proof.
-	The API computes the witness by itself, so this checks that the honest outputs of the pooling are the maximums by the reference.
-*/
 template<class CA, class G, class F>
 void testAll(const char *name, const CommitmentKey<G>& ck)
 {

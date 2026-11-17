@@ -95,6 +95,8 @@ struct SumcheckProof {
 	/*
 		verifier : check the rounds and return the final claim e and the challenges r
 		return false if the number of rounds or a degree is wrong
+		A round polynomial must not be empty : decompress recovers the linear coefficient from p(0) + p(1) = e,
+		but it returns the zero polynomial for the empty one, which would replace the claim by 0 without this check.
 	*/
 	bool verify(F& e, std::vector<F>& r, const F& claim, size_t numRounds_, size_t degreeBound, Transcript<F>& T) const
 	{
@@ -102,8 +104,9 @@ struct SumcheckProof {
 		e = claim;
 		r.resize(numRounds_);
 		for (size_t j = 0; j < numRounds_; j++) {
+			// the degree is the size of the compressed polynomial (checked before decompress, which costs the size)
+			if (polys[j].empty() || polys[j].size() > degreeBound) return false;
 			UniPoly<F> p = UniPoly<F>::decompress(polys[j], e);
-			if (p.degree() > degreeBound) return false;
 			T.absorb("p", polys[j]);
 			T.squeeze("c", r[j]);
 			e = p.evaluate(r[j]);

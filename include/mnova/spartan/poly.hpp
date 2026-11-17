@@ -404,7 +404,7 @@ struct UniPoly {
 		out.push_back(c[0]);
 		for (size_t i = 2; i < c.size(); i++) out.push_back(c[i]);
 	}
-	// hint = p(0) + p(1)
+	// hint = p(0) + p(1). comp must not be empty (the result is the zero polynomial, which does not satisfy p(0) + p(1) = hint)
 	static UniPoly decompress(const std::vector<F>& comp, const F& hint)
 	{
 		UniPoly p;
