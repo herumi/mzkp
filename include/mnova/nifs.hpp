@@ -8,6 +8,7 @@
 */
 #include <mnova/r1cs.hpp>
 #include <mnova/poseidon.hpp>
+#include <mnova/transcript.hpp>
 
 namespace mnova {
 
@@ -264,11 +265,42 @@ struct ROScalar {
 };
 
 /*
+	random oracle for the engine E by SHA-256 (Transcript) for a folding which no circuit verifies (DirectSNARK)
+	Poseidon is needed only when the challenge is recomputed in a circuit. It absorbs X one element at a time
+	(about 9 usec for each), which costs 57 ms for 3082 public inputs on the prover and on the verifier ; SHA-256 takes 0.1 ms.
+	The challenge is the lowest CHALLENGE_BITS bits of the squeezed value and the folding scalar is the challenge itself.
+*/
+template<class E>
+struct ROTranscript {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	Transcript<F> T;
+
+	ROTranscript() : T("NIFS") {}
+	void absorbDigest(const F& x) { T.absorb("pp", x); }
+	void absorbPoint(const G& P) { T.absorbPoint("P", P); }
+	void absorb(const R1CSInstance<E>& U)
+	{
+		T.absorbPoint("u", U.commW);
+		T.absorb("u", U.X);
+	}
+	void absorb(const RelaxedR1CSInstance<E>& U) { T.absorb("U", U); }
+	void squeezeChallenge(F& r)
+	{
+		F h;
+		T.squeeze("c", h);
+		local::toChallenge(r, h);
+	}
+	static void toScalar(F& r, const F& c) { r = c; }
+};
+
+/*
 	NIFS : fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
 	The challenge c = RO_(ppDigest, U1, U2, commT) (CHALLENGE_BITS bits) and the folding scalar r = RO_::toScalar(c).
-	RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve, r = c)
-	or ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold,
-	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2 : local::challengeToGLVScalar).
+	RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve, r = c),
+	ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold,
+	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2 : local::challengeToGLVScalar)
+	or ROTranscript<E> (SHA-256 ; only for a folding which no circuit verifies, r = c).
 */
 template<class E, class RO_ = RO<E> >
 struct NIFS {

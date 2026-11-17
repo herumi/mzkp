@@ -182,13 +182,13 @@ CYBOZU_TEST_AUTO(nifs)
 	testNIFS<GrumpkinEngine>();
 }
 
-template<class E>
+template<class E, class RO_>
 void testNIFSRelaxed()
 {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef R1CS<E> R;
-	typedef NIFSRelaxed<E> N;
+	typedef NIFSRelaxed<E, RO_> N;
 	R1CSShape<F> S;
 	makeCubicShape(S);
 	F ppDigest;
@@ -219,6 +219,43 @@ void testNIFSRelaxed()
 	CYBOZU_TEST_ASSERT(U == U3);
 	N::verify(U3, ppDigest + 1, U1, U2, commT);
 	CYBOZU_TEST_ASSERT(!(U == U3));
+	// the challenge depends on all the inputs and it is less than 2^CHALLENGE_BITS
+	{
+		F c0, c;
+		N::computeChallenge(c0, ppDigest, U1, U2, commT);
+		N::computeChallenge(c, ppDigest, U1, U2, commT);
+		CYBOZU_TEST_EQUAL(c, c0);
+		uint8_t buf[32];
+		local::toLE32B(buf, c0);
+		for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
+		N::computeChallenge(c, ppDigest + 1, U1, U2, commT);
+		CYBOZU_TEST_ASSERT(c != c0);
+		N::computeChallenge(c, ppDigest, U2, U1, commT);
+		CYBOZU_TEST_ASSERT(c != c0);
+		G P;
+		G::dbl(P, commT);
+		N::computeChallenge(c, ppDigest, U1, U2, P);
+		CYBOZU_TEST_ASSERT(c != c0);
+		for (int i = 0; i < 2; i++) {
+			RelaxedR1CSInstance<E> V = i == 0 ? U1 : U2;
+			RelaxedR1CSInstance<E> t = V;
+			t.X[0] += 1;
+			N::computeChallenge(c, ppDigest, i == 0 ? t : U1, i == 0 ? U2 : t, commT);
+			CYBOZU_TEST_ASSERT(c != c0);
+			t = V;
+			t.u += 1;
+			N::computeChallenge(c, ppDigest, i == 0 ? t : U1, i == 0 ? U2 : t, commT);
+			CYBOZU_TEST_ASSERT(c != c0);
+			t = V;
+			G::dbl(t.commW, t.commW);
+			N::computeChallenge(c, ppDigest, i == 0 ? t : U1, i == 0 ? U2 : t, commT);
+			CYBOZU_TEST_ASSERT(c != c0);
+			t = V;
+			t.commE += commT;
+			N::computeChallenge(c, ppDigest, i == 0 ? t : U1, i == 0 ? U2 : t, commT);
+			CYBOZU_TEST_ASSERT(c != c0);
+		}
+	}
 	// Az, Bz, Cz passed between the steps and the folding in place give the same result
 	{
 		R1CSProducts<F> abc1, abc2, ref;
@@ -286,8 +323,12 @@ void testNIFSRelaxed()
 
 CYBOZU_TEST_AUTO(nifsRelaxed)
 {
-	testNIFSRelaxed<BnEngine>();
-	testNIFSRelaxed<GrumpkinEngine>();
+	testNIFSRelaxed<BnEngine, RO<BnEngine> >();
+	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine> >();
+	testNIFSRelaxed<BnEngine, ROScalar<BnEngine> >();
+	// the SHA-256 version (DirectSNARK)
+	testNIFSRelaxed<BnEngine, ROTranscript<BnEngine> >();
+	testNIFSRelaxed<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
 }
 
 // the RO absorbs the same elements for a point regardless of the representation (Jacobian / affine)

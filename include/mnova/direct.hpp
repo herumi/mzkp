@@ -9,6 +9,7 @@
 	The construction follows the DirectSNARK of microsoft/Nova (src/spartan/direct.rs) :
 	1. the prover synthesizes the circuit, commits the witness W with a random blinding factor (the strict instance u = (Com(W), X)),
 	2. folds a uniformly random satisfying relaxed pair into (u, w) by NIFSRelaxed : the folded witness is uniformly random (zero knowledge),
+	   (the challenge is made by SHA-256 (ROTranscript) because no circuit verifies this folding ; the cost of Poseidon is linear in the number of the public inputs)
 	3. takes out the blinding factors of the folded witness and derandomizes the instance,
 	4. proves the derandomized relaxed pair by the SNARK S (RelaxedR1CSSNARK or PreprocessedR1CSSNARK).
 	The verifier replays the folding from the public input X, derandomizes and verifies the SNARK.
@@ -180,7 +181,7 @@ struct DirectSNARKT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef DirectPublicParamsT<E> PP;
-	typedef NIFSRelaxed<E, ROScalar<E> > NIFS;
+	typedef NIFSRelaxed<E, ROTranscript<E> > NIFS;
 
 	struct ProverKey {
 		typename S::ProverKey pk;
