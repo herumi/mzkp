@@ -303,11 +303,17 @@ void testCNN(const char *name, const CommitmentKey<G>& ck, const TensorShape& in
 			bad.logup.evalW[c] += 1;
 			CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
+		CYBOZU_TEST_EQUAL(proof.open.open.evals.size(), size_t(2));
+		for (size_t i = 0; i < 2; i++) {
+			bad = proof;
+			bad.open.open.evals[i] += 1;
+			CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
+		}
 		bad = proof;
-		bad.openModel.eval += 1;
+		bad.open.open.evals.pop_back();
 		CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
 		bad = proof;
-		bad.openWit.eval += 1;
+		bad.open.open.sc.polys[0][0] += 1;
 		CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
 		for (size_t l = 0; l < n; l++) {
 			const CNNLayer& L = model.layers[l];

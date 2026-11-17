@@ -364,6 +364,90 @@ public:
 		return true;
 	}
 	/*
+		sum_i sum_x A_i(x) B_i(x) = sum_i claims[i] (degree 2) for the pairs of the different sizes, n = max n_i rounds.
+		A pair with n_i < n is extended to n variables by the top variables y : A_i(y, x) = A_i(x) and B_i(y, x) = B_i(x) if y = 0, 0 otherwise,
+		so B_i is the table padded by zeros. claims[i] = sum_x A_i(x) B_i(x).
+		evA[i] = A_i(the last n_i elements of r), evB[i] = the padded B_i at r = prod_{k < n - n_i} (1 - r[k]) B_i(the last n_i elements of r).
+		The verifier checks e = sum_i evA[i] evB[i] for e of verify with degreeBound = 2. A and B are consumed.
+	*/
+	bool proveQuadProdPadded(std::vector<F>& r, std::vector<F>& evA, std::vector<F>& evB, const std::vector<F>& claims, std::vector<MP>& A, std::vector<MP>& B, Transcript<F>& T)
+	{
+		const size_t m = A.size();
+		if (m == 0 || B.size() != m || claims.size() != m) return false;
+		size_t n = 0;
+		std::vector<size_t> nv(m);
+		for (size_t i = 0; i < m; i++) {
+			nv[i] = A[i].numVars();
+			if (A[i].size() != (size_t(1) << nv[i]) || B[i].size() != A[i].size()) return false;
+			n = std::max(n, nv[i]);
+		}
+		polys.clear();
+		F cur;
+		cur.clear();
+		for (size_t i = 0; i < m; i++) cur += claims[i];
+		std::vector<F> wt(m); // prod_k (1 - r[k]) for the rounds before the pair joins
+		for (size_t i = 0; i < m; i++) wt[i] = 1;
+		r.resize(n);
+		for (size_t j = 0; j < n; j++) {
+			const size_t remain = n - j; // variables not yet bound
+			F e0, a2;
+			e0.clear();
+			a2.clear();
+			for (size_t i = 0; i < m; i++) {
+				if (remain > nv[i]) {
+					// not joined : (1 - X) wt claims[i]
+					e0 += wt[i] * claims[i];
+					continue;
+				}
+				// after the pair joined, its tables are bound to r[j - 1] by this loop as proveCubicWithEq
+				const size_t half = size_t(1) << (remain - 1);
+				const bool bind = remain < nv[i];
+				const F *rPrev = bind ? &r[j - 1] : 0;
+				F *az = A[i].Z.data();
+				F *bz = B[i].Z.data();
+				local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+					F t, dA, dB;
+					for (size_t k = begin; k < end; k++) {
+						if (bind) {
+							local::bindPair(az, k, half, *rPrev);
+							local::bindPair(bz, k, half, *rPrev);
+						}
+						F::mul(t, az[k], bz[k]);
+						s.v[0] += t;
+						F::sub(dA, az[half + k], az[k]);
+						F::sub(dB, bz[half + k], bz[k]);
+						F::mul(t, dA, dB);
+						s.v[1] += t;
+					}
+				});
+				if (bind) {
+					A[i].Z.resize(2 * half);
+					B[i].Z.resize(2 * half);
+				}
+				e0 += acc.v[0] * wt[i];
+				a2 += acc.v[1] * wt[i];
+			}
+			F e1;
+			F::sub(e1, cur, e0);
+			UniPoly<F> p = UniPoly<F>::fromEvalsDeg2(e0, e1, a2);
+			round(cur, r[j], p, T);
+			for (size_t i = 0; i < m; i++) {
+				if (remain > nv[i]) wt[i] *= F(1) - r[j];
+			}
+		}
+		evA.resize(m);
+		evB.resize(m);
+		for (size_t i = 0; i < m; i++) {
+			if (nv[i] > 0) {
+				A[i].bindTop(r[n - 1]);
+				B[i].bindTop(r[n - 1]);
+			}
+			evA[i] = A[i].Z[0];
+			evB[i] = B[i].Z[0] * wt[i];
+		}
+		return true;
+	}
+	/*
 		sum_x eq~(tau, x) prod_k D[k](x) = claim (degree D.size() + 1, D.size() <= MaxProd)
 		D[k] are tables of size 2^tau.size() and they are consumed. evals[k] = D[k](r).
 		The verifier checks e = eq~(tau, r) prod_k evals[k] for e of verify with degreeBound = D.size() + 1.

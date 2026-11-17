@@ -15,6 +15,7 @@
 	One commitment and one opening are enough for all the slots.
 */
 #include <mnova/spartan/sumcheck.hpp>
+#include <mnova/spartan/ipa.hpp>
 #include <algorithm>
 #include <numeric>
 
@@ -189,6 +190,218 @@ public:
 		if (e != s * eval) return false;
 		T.absorb("pe", eval);
 		return true;
+	}
+};
+
+/*
+	the reduction of the claims of the slots of several packed polynomials to their evaluations at one point rho,
+	so that one opening of a random linear combination is enough (PackedOpening).
+	The polynomial i has lay[i]->numVars variables, and rho has n = max of them elements.
+	evals[i] is the evaluation at rho of the table of the polynomial i padded by zeros to 2^n elements,
+	whose commitment is the same as that of the polynomial.
+	The values of the claims must be fixed by the transcript before prove / verify.
+*/
+template<class F>
+struct PackedOpenMulti {
+	typedef std::vector<PackedClaim<F> > Claims;
+	SumcheckProof<F> sc;
+	std::vector<F> evals;
+
+	void save(local::Writer& w) const
+	{
+		sc.save(w);
+		w.writeVec(evals);
+	}
+	void load(local::Reader& r)
+	{
+		sc.load(r);
+		r.readVec(evals);
+	}
+private:
+	static bool isValidClaims(const PackedLayout& lay, const Claims& claims)
+	{
+		if (claims.empty() || lay.offset.size() != lay.vars.size()) return false;
+		for (size_t i = 0; i < claims.size(); i++) {
+			if (claims[i].slot >= lay.vars.size() || claims[i].point.size() != lay.vars[claims[i].slot]) return false;
+		}
+		return true;
+	}
+	static bool isValid(size_t& n, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims)
+	{
+		if (lay.empty() || lay.size() != claims.size()) return false;
+		n = 0;
+		for (size_t i = 0; i < lay.size(); i++) {
+			if (!isValidClaims(*lay[i], claims[i])) return false;
+			n = std::max(n, lay[i]->numVars);
+		}
+		return true;
+	}
+	// total[i] = sum_k pw_k v_k for the claims of the polynomial i, where pw is the powers of c through all the claims
+	static void start(F& c, std::vector<F>& total, const std::vector<Claims>& claims, Transcript<F>& T)
+	{
+		T.squeeze("pc", c);
+		total.resize(claims.size());
+		F pw = 1;
+		for (size_t i = 0; i < claims.size(); i++) {
+			total[i].clear();
+			for (size_t k = 0; k < claims[i].size(); k++) {
+				total[i] += claims[i][k].value * pw;
+				pw *= c;
+			}
+		}
+	}
+public:
+	// poly[i] : the packed table of lay[i] (2^numVars elements)
+	bool prove(std::vector<F>& rho, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, const std::vector<const std::vector<F>*>& poly, Transcript<F>& T)
+	{
+		size_t n;
+		if (!isValid(n, lay, claims) || poly.size() != lay.size()) return false;
+		const size_t m = lay.size();
+		for (size_t i = 0; i < m; i++) {
+			if (poly[i]->size() != lay[i]->size()) return false;
+		}
+		F c;
+		std::vector<F> total;
+		start(c, total, claims, T);
+		std::vector<MultilinearPoly<F> > A(m), B(m);
+		F pw = 1;
+		for (size_t i = 0; i < m; i++) {
+			std::vector<F> a;
+			local::poolTake(a, lay[i]->size());
+			F *pa = a.data();
+			parallelFor(a.size(), local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				for (size_t x = begin; x < end; x++) pa[x].clear();
+			});
+			std::vector<F> e;
+			local::PoolGuard<F> ge(e);
+			for (size_t k = 0; k < claims[i].size(); k++) {
+				EqPoly<F>::evals(e, claims[i][k].point);
+				F *dst = pa + lay[i]->offset[claims[i][k].slot];
+				const F *pe = e.data();
+				parallelFor(e.size(), local::SC_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+					F t;
+					for (size_t x = begin; x < end; x++) {
+						F::mul(t, pe[x], pw);
+						dst[x] += t;
+					}
+				});
+				pw *= c;
+			}
+			A[i].Z = std::move(a);
+			local::poolCopy(B[i].Z, *poly[i]);
+		}
+		std::vector<F> evA;
+		if (!sc.proveQuadProdPadded(rho, evA, evals, total, A, B, T)) return false;
+		T.absorb("pe", evals);
+		return true;
+	}
+	bool verify(std::vector<F>& rho, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, Transcript<F>& T) const
+	{
+		size_t n;
+		if (!isValid(n, lay, claims) || evals.size() != lay.size()) return false;
+		F c;
+		std::vector<F> total;
+		start(c, total, claims, T);
+		F sum;
+		sum.clear();
+		for (size_t i = 0; i < total.size(); i++) sum += total[i];
+		F e;
+		if (!sc.verify(e, rho, sum, n, 2, T)) return false;
+		// sum_i (sum_k pw_k eq~(p_k, the last elements of rho)) evals[i]
+		F s, pw = 1;
+		s.clear();
+		for (size_t i = 0; i < lay.size(); i++) {
+			const PackedLayout& L = *lay[i];
+			const std::vector<F> low(rho.end() - L.numVars, rho.end());
+			F a;
+			a.clear();
+			for (size_t k = 0; k < claims[i].size(); k++) {
+				const size_t v = L.vars[claims[i][k].slot];
+				F t;
+				EqPoly<F>::evaluate(t, claims[i][k].point.data(), low.data() + (L.numVars - v), v);
+				t *= L.prefixWeight(claims[i][k].slot, low);
+				a += t * pw;
+				pw *= c;
+			}
+			s += a * evals[i];
+		}
+		if (e != s) return false;
+		T.absorb("pe", evals);
+		return true;
+	}
+};
+
+/*
+	one opening for several commitments : PackedOpenMulti and the evaluation argument for sum_i g^i poly_i at rho
+	EE : the evaluation argument (IPA<G> or HyperKZG<E>). The size of the key must be >= the sizes of the tables.
+*/
+template<class F, class G, class EE>
+struct PackedOpening {
+	typedef std::vector<PackedClaim<F> > Claims;
+	PackedOpenMulti<F> open;
+	typename EE::Proof ee;
+
+	void save(local::Writer& w) const
+	{
+		open.save(w);
+		ee.save(w);
+	}
+	void load(local::Reader& r)
+	{
+		open.load(r);
+		ee.load(r);
+	}
+	bool prove(const CommitmentKey<G>& ck, const typename EE::ProverKey& pk, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, const std::vector<const std::vector<F>*>& poly, const std::vector<G>& comm, Transcript<F>& T)
+	{
+		if (comm.size() != lay.size()) return false;
+		std::vector<F> rho;
+		if (!open.prove(rho, lay, claims, poly, T)) return false;
+		F g;
+		T.squeeze("og", g);
+		const size_t N = size_t(1) << rho.size();
+		std::vector<F> p;
+		local::PoolGuard<F> gp(p);
+		local::poolTake(p, N);
+		F *pp = p.data();
+		parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t x = begin; x < end; x++) {
+				// Horner
+				pp[x].clear();
+				for (size_t i = poly.size(); i > 0; i--) {
+					pp[x] *= g;
+					if (x < poly[i - 1]->size()) pp[x] += (*poly[i - 1])[x];
+				}
+			}
+		});
+		G C;
+		F eval;
+		combine(C, eval, comm, open.evals, g);
+		return EE::prove(ee, ck, pk, T, C, p, rho, eval);
+	}
+	bool verify(const typename EE::VerifierKey& vk, const CommitmentKey<G>& ck, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, const std::vector<G>& comm, Transcript<F>& T) const
+	{
+		if (comm.size() != lay.size()) return false;
+		std::vector<F> rho;
+		if (!open.verify(rho, lay, claims, T)) return false;
+		F g;
+		T.squeeze("og", g);
+		G C;
+		F eval;
+		combine(C, eval, comm, open.evals, g);
+		return EE::verify(vk, ck, T, C, rho, eval, ee);
+	}
+private:
+	// C = sum_i g^i comm[i], eval = sum_i g^i evals[i]
+	static void combine(G& C, F& eval, const std::vector<G>& comm, const std::vector<F>& evals, const F& g)
+	{
+		C.clear();
+		eval.clear();
+		for (size_t i = comm.size(); i > 0; i--) {
+			G::mul(C, C, g);
+			C += comm[i - 1];
+			eval *= g;
+			eval += evals[i - 1];
+		}
 	}
 };
 

@@ -21,7 +21,8 @@
 	  with the weights PackedLayout::prefixWeight. So ri of the layer l is the last outVars elements of rw.
 	- Each layer runs the sum-check of the product at ri. The output of a hidden layer is the input of the next one,
 	  so it has two claims on the same slot. The verifier evaluates the input and the output by itself.
-	- The claims are reduced to one claim for each of the two polynomials (PackedOpenProof), so there are two openings.
+	- The claims of the two polynomials are reduced to their evaluations at one point, and a random linear combination of them
+	  is opened (PackedOpening), so there is one opening.
 
 	It is not zero-knowledge.
 */
@@ -212,18 +213,14 @@ struct MLPArgumentT {
 		G commWit;
 		LogUpProof<F> logup;
 		std::vector<MLPLayerProof<F> > layer;
-		PackedOpenProof<F> openModel, openWit;
-		typename EE::Proof eeModel, eeWit;
+		PackedOpening<F, G, EE> open; // the witness and the model
 		void save(local::Writer& w) const
 		{
 			w.writeElem(commWit);
 			logup.save(w);
 			w.writeU64(layer.size());
 			for (size_t i = 0; i < layer.size(); i++) layer[i].save(w);
-			openModel.save(w);
-			openWit.save(w);
-			eeModel.save(w);
-			eeWit.save(w);
+			open.save(w);
 		}
 		void load(local::Reader& r)
 		{
@@ -236,10 +233,7 @@ struct MLPArgumentT {
 			}
 			layer.resize(n);
 			for (size_t i = 0; i < n; i++) layer[i].load(r);
-			openModel.load(r);
-			openWit.load(r);
-			eeModel.load(r);
-			eeWit.load(r);
+			open.load(r);
 		}
 		size_t getSerializedByteSize() const
 		{
@@ -471,11 +465,12 @@ public:
 			if (!proof.layer[l].mm.prove(rj, claim, w[l].W, X, ri[l], rk, T)) return false;
 			addClaims(cm, cw, model, l, proof.layer[l], ri[l], rj);
 		}
-		std::vector<F> rho;
-		if (!proof.openWit.prove(rho, model.layWit, cw, polyWit, T)) return false;
-		if (!EE::prove(proof.eeWit, ck, pk, T, proof.commWit, polyWit, rho, proof.openWit.eval)) return false;
-		if (!proof.openModel.prove(rho, model.layModel, cm, pm.poly, T)) return false;
-		return EE::prove(proof.eeModel, ck, pk, T, pm.comm, pm.poly, rho, proof.openModel.eval);
+		// one opening for the two polynomials
+		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
+		const std::vector<Claims> claims = { cw, cm };
+		const std::vector<const std::vector<F>*> poly = { &polyWit, &pm.poly };
+		const std::vector<G> comm = { proof.commWit, pm.comm };
+		return proof.open.prove(ck, pk, lay, claims, poly, comm, T);
 	}
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const Model& model, const G& commModel, const std::vector<int64_t>& input, const std::vector<int64_t>& output)
 	{
@@ -520,11 +515,10 @@ public:
 			if (l == 0 && p.mm.evalB != LogUpProof<F>::evalPadded(in, rj)) return false;
 			addClaims(cm, cw, model, l, p, ri[l], rj);
 		}
-		std::vector<F> rho;
-		if (!proof.openWit.verify(rho, model.layWit, cw, T)) return false;
-		if (!EE::verify(vk, ck, T, proof.commWit, rho, proof.openWit.eval, proof.eeWit)) return false;
-		if (!proof.openModel.verify(rho, model.layModel, cm, T)) return false;
-		return EE::verify(vk, ck, T, commModel, rho, proof.openModel.eval, proof.eeModel);
+		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
+		const std::vector<Claims> claims = { cw, cm };
+		const std::vector<G> comm = { proof.commWit, commModel };
+		return proof.open.verify(vk, ck, lay, claims, comm, T);
 	}
 };
 

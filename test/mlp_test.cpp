@@ -150,10 +150,117 @@ void testPacked()
 	}
 }
 
+// the claims of several packed polynomials of the different sizes are reduced to the evaluations at one point
+template<class F>
+void testPackedMulti(size_t numPoly)
+{
+	typedef PackedOpenMulti<F> P;
+	typedef PackedClaim<F> C;
+	const size_t varsTbl[3][4] = { { 2, 3, 0, 1 }, { 5, 4, 5, 2 }, { 0, 1, 0, 0 } };
+	std::vector<PackedLayout> lay(numPoly);
+	std::vector<std::vector<F> > poly(numPoly);
+	std::vector<typename P::Claims> claims(numPoly);
+	size_t n = 0;
+	for (size_t i = 0; i < numPoly; i++) {
+		for (size_t j = 0; j < 4; j++) lay[i].add(varsTbl[i][j]);
+		CYBOZU_TEST_ASSERT(lay[i].finalize());
+		n = std::max(n, lay[i].numVars);
+		poly[i].resize(lay[i].size());
+		for (size_t j = 0; j < poly[i].size(); j++) setRand(poly[i][j]);
+		for (size_t j = 0; j < 4; j++) {
+			for (int k = 0; k < (j == 1 ? 2 : 1); k++) {
+				std::vector<F> r(lay[i].vars[j]);
+				for (size_t t = 0; t < r.size(); t++) setRand(r[t]);
+				const std::vector<F> slot(poly[i].begin() + lay[i].offset[j], poly[i].begin() + lay[i].offset[j] + (size_t(1) << lay[i].vars[j]));
+				claims[i].push_back(C(j, r, MultilinearPoly<F>(slot).evaluate(r)));
+			}
+		}
+	}
+	std::vector<const PackedLayout*> pl;
+	std::vector<const std::vector<F>*> pp;
+	for (size_t i = 0; i < numPoly; i++) {
+		pl.push_back(&lay[i]);
+		pp.push_back(&poly[i]);
+	}
+	P proof;
+	std::vector<F> rho, rho2;
+	{
+		Transcript<F> T("multi");
+		CYBOZU_TEST_ASSERT(proof.prove(rho, pl, claims, pp, T));
+	}
+	CYBOZU_TEST_EQUAL(rho.size(), n);
+	CYBOZU_TEST_EQUAL(proof.evals.size(), numPoly);
+	// the evaluations of the tables padded by zeros
+	for (size_t i = 0; i < numPoly; i++) {
+		std::vector<F> t(size_t(1) << n);
+		for (size_t j = 0; j < t.size(); j++) t[j].clear();
+		for (size_t j = 0; j < poly[i].size(); j++) t[j] = poly[i][j];
+		CYBOZU_TEST_EQUAL(proof.evals[i], MultilinearPoly<F>(t).evaluate(rho));
+	}
+	{
+		Transcript<F> T("multi");
+		CYBOZU_TEST_ASSERT(proof.verify(rho2, pl, claims, T));
+	}
+	CYBOZU_TEST_ASSERT(rho == rho2);
+	// each claim and each evaluation are bound
+	for (size_t i = 0; i < numPoly; i++) {
+		for (size_t k = 0; k < claims[i].size(); k++) {
+			std::vector<typename P::Claims> bad = claims;
+			bad[i][k].value += 1;
+			Transcript<F> T("multi");
+			CYBOZU_TEST_ASSERT(!proof.verify(rho2, pl, bad, T));
+			if (!claims[i][k].point.empty()) {
+				bad = claims;
+				bad[i][k].point[0] += 1;
+				Transcript<F> T2("multi");
+				CYBOZU_TEST_ASSERT(!proof.verify(rho2, pl, bad, T2));
+			}
+		}
+		P bad = proof;
+		bad.evals[i] += 1;
+		Transcript<F> T("multi");
+		CYBOZU_TEST_ASSERT(!bad.verify(rho2, pl, claims, T));
+	}
+	// a claim moved to another polynomial
+	if (numPoly > 1) {
+		std::vector<typename P::Claims> bad = claims;
+		std::swap(bad[0], bad[1]);
+		Transcript<F> T("multi");
+		CYBOZU_TEST_ASSERT(!proof.verify(rho2, pl, bad, T));
+	}
+	// a wrong claim : the prover runs and the verifier rejects
+	{
+		std::vector<typename P::Claims> bad = claims;
+		bad[numPoly - 1][0].value += 1;
+		P p2;
+		Transcript<F> T("multi");
+		CYBOZU_TEST_ASSERT(p2.prove(rho, pl, bad, pp, T));
+		Transcript<F> T2("multi");
+		CYBOZU_TEST_ASSERT(!p2.verify(rho2, pl, bad, T2));
+	}
+	// wrong shapes
+	{
+		P bad = proof;
+		bad.evals.pop_back();
+		Transcript<F> T("multi");
+		CYBOZU_TEST_ASSERT(!bad.verify(rho2, pl, claims, T));
+		std::vector<typename P::Claims> c2 = claims;
+		c2.pop_back();
+		CYBOZU_TEST_ASSERT(!proof.verify(rho2, pl, c2, T));
+		c2 = claims;
+		c2[0].clear();
+		CYBOZU_TEST_ASSERT(!proof.verify(rho2, pl, c2, T));
+	}
+}
+
 CYBOZU_TEST_AUTO(packed)
 {
 	testPacked<mcl::Fr>();
 	testPacked<mcl::Fp>();
+	for (size_t n = 1; n <= 3; n++) {
+		testPackedMulti<mcl::Fr>(n);
+		testPackedMulti<mcl::Fp>(n);
+	}
 }
 
 struct LayerDef {
@@ -276,11 +383,17 @@ void testMLP(const char *name, const CommitmentKey<G>& ck, size_t numIn, const L
 			bad.logup.evalW[c] += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
+		CYBOZU_TEST_EQUAL(proof.open.open.evals.size(), size_t(2));
+		for (size_t i = 0; i < 2; i++) {
+			bad = proof;
+			bad.open.open.evals[i] += 1;
+			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
+		}
 		bad = proof;
-		bad.openModel.eval += 1;
+		bad.open.open.evals.pop_back();
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		bad = proof;
-		bad.openWit.eval += 1;
+		bad.open.open.sc.polys[0][0] += 1;
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		for (size_t l = 0; l < n; l++) {
 			bad = proof;

@@ -15,7 +15,7 @@
 	- Pool  : out[c][y][x] = max_{by, bx < 2} in[c][2 y + by][2 x + bx] (h and w are even)
 	The structure is that of spartan/mlp.hpp : the weights are packed into one polynomial (commModel), the outputs of the layers
 	except for the last one, the quotients, the limbs and the multiplicities are packed into another one (commWit),
-	one lookup for the whole model gives the claims of the layer l at ri = the last outVars elements of rw, and there are two openings.
+	one lookup for the whole model gives the claims of the layer l at ri = the last outVars elements of rw, and there is one opening (PackedOpening).
 	The differences are the followings.
 	- The table is (0, h, max(h, 0)) and (1, l, 0) only. A layer without ReLU looks up (1, q + 2^(bits - 1), 0) for the range of q,
 	  and the verifier checks out~(ri) = q~(ri).
@@ -353,18 +353,14 @@ struct CNNArgumentT {
 		G commWit;
 		LogUpProof<F> logup;
 		std::vector<CNNLayerProof<F> > layer;
-		PackedOpenProof<F> openModel, openWit;
-		typename EE::Proof eeModel, eeWit;
+		PackedOpening<F, G, EE> open; // the witness and the model
 		void save(local::Writer& w) const
 		{
 			w.writeElem(commWit);
 			logup.save(w);
 			w.writeU64(layer.size());
 			for (size_t i = 0; i < layer.size(); i++) layer[i].save(w);
-			openModel.save(w);
-			openWit.save(w);
-			eeModel.save(w);
-			eeWit.save(w);
+			open.save(w);
 		}
 		void load(local::Reader& r)
 		{
@@ -377,10 +373,7 @@ struct CNNArgumentT {
 			}
 			layer.resize(n);
 			for (size_t i = 0; i < n; i++) layer[i].load(r);
-			openModel.load(r);
-			openWit.load(r);
-			eeModel.load(r);
-			eeWit.load(r);
+			open.load(r);
 		}
 		size_t getSerializedByteSize() const
 		{
@@ -1001,11 +994,12 @@ public:
 			T.absorb("px", e2[0]);
 			addAct(l, s, e2[0]);
 		}
-		Vec rho;
-		if (!proof.openWit.prove(rho, model.layWit, cw, polyWit, T)) return false;
-		if (!EE::prove(proof.eeWit, ck, pk, T, proof.commWit, polyWit, rho, proof.openWit.eval)) return false;
-		if (!proof.openModel.prove(rho, model.layModel, cm, pm.poly, T)) return false;
-		return EE::prove(proof.eeModel, ck, pk, T, pm.comm, pm.poly, rho, proof.openModel.eval);
+		// one opening for the two polynomials
+		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
+		const std::vector<Claims> claims = { cw, cm };
+		const std::vector<const std::vector<F>*> poly = { &polyWit, &pm.poly };
+		const std::vector<G> comm = { proof.commWit, pm.comm };
+		return proof.open.prove(ck, pk, lay, claims, poly, comm, T);
 	}
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const Model& model, const G& commModel, const IntVec& input, const IntVec& output)
 	{
@@ -1102,11 +1096,10 @@ public:
 			}
 			if (!ok) return false;
 		}
-		Vec rho;
-		if (!proof.openWit.verify(rho, model.layWit, cw, T)) return false;
-		if (!EE::verify(vk, ck, T, proof.commWit, rho, proof.openWit.eval, proof.eeWit)) return false;
-		if (!proof.openModel.verify(rho, model.layModel, cm, T)) return false;
-		return EE::verify(vk, ck, T, commModel, rho, proof.openModel.eval, proof.eeModel);
+		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
+		const std::vector<Claims> claims = { cw, cm };
+		const std::vector<G> comm = { proof.commWit, commModel };
+		return proof.open.verify(vk, ck, lay, claims, comm, T);
 	}
 };
 
