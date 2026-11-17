@@ -332,35 +332,29 @@ public:
 };
 
 /*
-	one opening for several commitments : PackedOpenMulti and the evaluation argument for sum_i g^i poly_i at rho
-	EE : the evaluation argument (IPA<G> or HyperKZG<E>). The size of the key must be >= the sizes of the tables.
+	one opening for several commitments after PackedOpenMulti : the evaluation argument for sum_i g^i poly_i at rho,
+	where evals[i] is the evaluation of poly_i (padded by zeros to 2^rho.size() elements) at rho.
+	EE : the evaluation argument (IPA<G> or HyperKZG<E>). The size of the key must be >= 2^rho.size().
+	The evaluations must be fixed by the transcript before prove / verify.
 */
 template<class F, class G, class EE>
 struct PackedOpening {
-	typedef std::vector<PackedClaim<F> > Claims;
-	PackedOpenMulti<F> open;
-	typename EE::Proof ee;
-
-	void save(local::Writer& w) const
+	// C = sum_i g^i comm[i], eval = sum_i g^i evals[i]
+	static void combine(G& C, F& eval, const std::vector<G>& comm, const std::vector<F>& evals, const F& g)
 	{
-		open.save(w);
-		ee.save(w);
+		C.clear();
+		eval.clear();
+		for (size_t i = comm.size(); i > 0; i--) {
+			G::mul(C, C, g);
+			C += comm[i - 1];
+			eval *= g;
+			eval += evals[i - 1];
+		}
 	}
-	void load(local::Reader& r)
+	// p = sum_i g^i poly[i] (2^n elements)
+	static void combinePoly(std::vector<F>& p, size_t n, const std::vector<const std::vector<F>*>& poly, const F& g)
 	{
-		open.load(r);
-		ee.load(r);
-	}
-	bool prove(const CommitmentKey<G>& ck, const typename EE::ProverKey& pk, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, const std::vector<const std::vector<F>*>& poly, const std::vector<G>& comm, Transcript<F>& T)
-	{
-		if (comm.size() != lay.size()) return false;
-		std::vector<F> rho;
-		if (!open.prove(rho, lay, claims, poly, T)) return false;
-		F g;
-		T.squeeze("og", g);
-		const size_t N = size_t(1) << rho.size();
-		std::vector<F> p;
-		local::PoolGuard<F> gp(p);
+		const size_t N = size_t(1) << n;
 		local::poolTake(p, N);
 		F *pp = p.data();
 		parallelFor(N, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
@@ -373,35 +367,29 @@ struct PackedOpening {
 				}
 			}
 		});
+	}
+	static bool prove(typename EE::Proof& ee, const CommitmentKey<G>& ck, const typename EE::ProverKey& pk, const std::vector<F>& rho, const std::vector<F>& evals, const std::vector<const std::vector<F>*>& poly, const std::vector<G>& comm, Transcript<F>& T)
+	{
+		if (comm.size() != poly.size() || evals.size() != poly.size()) return false;
+		F g;
+		T.squeeze("og", g);
+		std::vector<F> p;
+		local::PoolGuard<F> gp(p);
+		combinePoly(p, rho.size(), poly, g);
 		G C;
 		F eval;
-		combine(C, eval, comm, open.evals, g);
+		combine(C, eval, comm, evals, g);
 		return EE::prove(ee, ck, pk, T, C, p, rho, eval);
 	}
-	bool verify(const typename EE::VerifierKey& vk, const CommitmentKey<G>& ck, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, const std::vector<G>& comm, Transcript<F>& T) const
+	static bool verify(const typename EE::Proof& ee, const typename EE::VerifierKey& vk, const CommitmentKey<G>& ck, const std::vector<F>& rho, const std::vector<F>& evals, const std::vector<G>& comm, Transcript<F>& T)
 	{
-		if (comm.size() != lay.size()) return false;
-		std::vector<F> rho;
-		if (!open.verify(rho, lay, claims, T)) return false;
+		if (comm.size() != evals.size()) return false;
 		F g;
 		T.squeeze("og", g);
 		G C;
 		F eval;
-		combine(C, eval, comm, open.evals, g);
+		combine(C, eval, comm, evals, g);
 		return EE::verify(vk, ck, T, C, rho, eval, ee);
-	}
-private:
-	// C = sum_i g^i comm[i], eval = sum_i g^i evals[i]
-	static void combine(G& C, F& eval, const std::vector<G>& comm, const std::vector<F>& evals, const F& g)
-	{
-		C.clear();
-		eval.clear();
-		for (size_t i = comm.size(); i > 0; i--) {
-			G::mul(C, C, g);
-			C += comm[i - 1];
-			eval *= g;
-			eval += evals[i - 1];
-		}
 	}
 };
 

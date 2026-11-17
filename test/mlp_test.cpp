@@ -380,46 +380,46 @@ void testMLP(const char *name, const CommitmentKey<G>& ck, size_t numIn, const L
 		bad.commWit += ck.gen[0];
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		bad = proof;
-		bad.logup.evalM += 1;
+		bad.core.logup.evalM += 1;
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		for (size_t c = 0; c < 3; c++) {
 			bad = proof;
-			bad.logup.evalW[c] += 1;
+			bad.core.logup.evalW[c] += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
-		CYBOZU_TEST_EQUAL(proof.open.open.evals.size(), size_t(2));
+		CYBOZU_TEST_EQUAL(proof.core.open.evals.size(), size_t(2));
 		for (size_t i = 0; i < 2; i++) {
 			bad = proof;
-			bad.open.open.evals[i] += 1;
+			bad.core.open.evals[i] += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
 		bad = proof;
-		bad.open.open.evals.pop_back();
+		bad.core.open.evals.pop_back();
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		bad = proof;
-		bad.open.open.sc.polys[0][0] += 1;
+		bad.core.open.sc.polys[0][0] += 1;
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		for (size_t l = 0; l < n; l++) {
 			// q, out, bias and the limbs
-			CYBOZU_TEST_EQUAL(proof.layer[l].ev.size(), 3 + model.layers[l].numLimbs());
-			for (size_t i = 0; i < proof.layer[l].ev.size(); i++) {
+			CYBOZU_TEST_EQUAL(proof.core.layer[l].ev.size(), 3 + model.layers[l].numLimbs());
+			for (size_t i = 0; i < proof.core.layer[l].ev.size(); i++) {
 				bad = proof;
-				bad.layer[l].ev[i] += 1;
+				bad.core.layer[l].ev[i] += 1;
 				CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 			}
 			bad = proof;
-			bad.layer[l].mm.evalA += 1;
+			bad.core.layer[l].mm.evalA += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 			bad = proof;
-			bad.layer[l].mm.evalB += 1;
+			bad.core.layer[l].mm.evalB += 1;
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
 		bad = proof;
-		bad.layer.pop_back();
+		bad.core.layer.pop_back();
 		CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		if (n > 1) {
 			bad = proof;
-			std::swap(bad.layer[0], bad.layer[1]);
+			std::swap(bad.core.layer[0], bad.core.layer[1]);
 			CYBOZU_TEST_ASSERT(!MA::verify(bad, vk, ck, model, pm.comm, input, output));
 		}
 	}

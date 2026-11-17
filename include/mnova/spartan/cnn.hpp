@@ -16,6 +16,7 @@
 	The structure is that of spartan/mlp.hpp : the weights are packed into one polynomial (commModel), the outputs of the layers
 	except for the last one, the quotients, the limbs and the multiplicities are packed into another one (commWit),
 	one lookup for the whole model gives the claims of the layer l at ri = the last outVars elements of rw, and there is one opening (PackedOpening).
+	CNNCore is the verifier of the interactive part, which depends only on the field.
 	The differences are the followings.
 	- The table is (0, h, max(h, 0)) and (1, l, 0) only. A layer without ReLU looks up (1, q + 2^(bits - 1), 0) for the range of q,
 	  and the verifier checks out~(ri) = q~(ri).
@@ -287,6 +288,15 @@ public:
 		return true;
 	}
 	bool isValid() const { return !layers.empty() && table.size() == 3; }
+	// the same model over another field (the symbolic one)
+	template<class F2>
+	bool copyTo(CNNModel<F2>& m) const
+	{
+		m.input = input;
+		m.bits = bits;
+		m.layers = layers;
+		return m.finalize();
+	}
 	size_t numIn() const { return input.size(); }
 	size_t numOut() const { return layers.back().out.size(); }
 	// the size of the commitment key
@@ -314,107 +324,74 @@ struct CNNLayerProof {
 	std::vector<F> ev;
 	MatMulProof<F> mm;
 	SumcheckProof<F> sc;
+	// mm is saved only if it is used (it has a round for Dense and Conv)
 	void save(local::Writer& w) const
 	{
 		w.writeVec(ev);
-		mm.save(w);
+		const uint8_t hasMM = mm.sc.numRounds() > 0 ? 1 : 0;
+		w.write(&hasMM, 1);
+		if (hasMM) mm.save(w);
 		sc.save(w);
 	}
 	void load(local::Reader& r)
 	{
 		r.readVec(ev);
-		mm.load(r);
+		uint8_t hasMM = 0;
+		r.read(&hasMM, 1);
+		if (hasMM > 1) {
+			r.fail();
+			return;
+		}
+		if (hasMM) {
+			mm.load(r);
+			if (r.ok && mm.sc.numRounds() == 0) r.fail();
+		} else {
+			mm = MatMulProof<F>();
+		}
 		sc.load(r);
 	}
 };
 
-template<class E, class EE = IPA<typename E::Point> >
-struct CNNArgumentT {
-	typedef typename E::Scalar F;
-	typedef typename E::Point G;
-	typedef CNNModel<F> Model;
-	typedef typename LogUpProof<F>::Cols Cols;
-	typedef PackedClaim<F> Claim;
-	typedef typename PackedOpenProof<F>::Claims Claims;
-	typedef typename EE::ProverKey ProverKey;
-	typedef typename EE::VerifierKey VerifierKey;
-	typedef std::vector<F> Vec;
-	typedef std::vector<int64_t> IntVec;
+/*
+	the interactive part of the proof (without the commitments and the evaluation argument)
+*/
+template<class F>
+struct CNNCoreProof {
+	LogUpProof<F> logup;
+	std::vector<CNNLayerProof<F> > layer;
+	PackedOpenMulti<F> open; // the claims of the witness and the model are reduced to their evaluations at one point
+	void save(local::Writer& w) const
+	{
+		logup.save(w);
+		w.writeU64(layer.size());
+		for (size_t i = 0; i < layer.size(); i++) layer[i].save(w);
+		open.save(w);
+	}
+	void load(local::Reader& r)
+	{
+		logup.load(r);
+		size_t n = r.readLen(1);
+		if (!r.ok || n > 4096) {
+			r.fail();
+			return;
+		}
+		layer.resize(n);
+		for (size_t i = 0; i < n; i++) layer[i].load(r);
+		open.load(r);
+	}
+};
 
-	// the model of the prover
-	struct ProverModel {
-		CNNWeights weights;
-		std::vector<DenseMatrix<F> > Wm; // the matrices of the weights
-		std::vector<Vec> bias;
-		Vec poly; // the packed polynomial of the weights and the biases
-		G comm;
-	};
-	struct Proof {
-		G commWit;
-		LogUpProof<F> logup;
-		std::vector<CNNLayerProof<F> > layer;
-		PackedOpening<F, G, EE> open; // the witness and the model
-		void save(local::Writer& w) const
-		{
-			w.writeElem(commWit);
-			logup.save(w);
-			w.writeU64(layer.size());
-			for (size_t i = 0; i < layer.size(); i++) layer[i].save(w);
-			open.save(w);
-		}
-		void load(local::Reader& r)
-		{
-			r.readElem(commWit);
-			logup.load(r);
-			size_t n = r.readLen(1);
-			if (!r.ok || n > 4096) {
-				r.fail();
-				return;
-			}
-			layer.resize(n);
-			for (size_t i = 0; i < n; i++) layer[i].load(r);
-			open.load(r);
-		}
-		size_t getSerializedByteSize() const
-		{
-			local::Writer w(0, 0);
-			save(w);
-			return w.pos;
-		}
-	};
-	static bool setup(ProverKey& pk, VerifierKey& vk, const CommitmentKey<G>& ck)
-	{
-		return EE::setup(pk, vk, ck);
-	}
-private:
-	// the results of a layer as integers (tables)
-	struct LayerInt {
-		IntVec out, q;
-		std::vector<IntVec> lo;
-	};
-	// the witness of a layer (tables). out is the table of the next activation
-	struct LayerWit {
-		Vec q;
-		std::vector<Vec> lo;
-	};
-	static bool commitTable(G& comm, const CommitmentKey<G>& ck, const Vec& v)
-	{
-		F zero;
-		zero.clear();
-		return ck.commit(comm, v, zero);
-	}
-	static void clearTable(Vec& t, size_t n)
-	{
-		t.resize(n);
-		F *p = t.data();
-		parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
-			for (size_t i = begin; i < end; i++) p[i].clear();
-		});
-	}
-	static void toField(Vec& y, const IntVec& v)
-	{
-		DenseLayerWitness<F>::toField(y, v);
-	}
+/*
+	the verifier of the interactive part. It depends only on the field,
+	so it runs with the symbolic field elements too (spartan/sym.hpp, spartan/zkcnn.hpp).
+*/
+template<class F>
+struct CNNCore {
+	typedef CNNModel<F> Model;
+	typedef CNNCoreProof<F> Proof;
+	typedef PackedClaim<F> Claim;
+	typedef typename PackedOpenMulti<F>::Claims Claims;
+	typedef std::vector<F> Vec;
 	static F evalAt(const Vec& v, const Vec& r)
 	{
 		return LogUpProof<F>::evalPadded(v, r);
@@ -455,6 +432,298 @@ private:
 				A[d + y] += t;
 			}
 		}
+	}
+	// the values of the three columns of the witness of the lookup at rw from the claims of the layers
+	static void columnsAt(F col[3], const Model& model, const std::vector<CNNLayerProof<F> >& layer, const Vec& rw)
+	{
+		const PackedLayout& lay = model.layLook;
+		for (int c = 0; c < 3; c++) col[c].clear();
+		const F tagRange = F(int64_t(Model::TagRange));
+		for (size_t l = 0; l < model.layers.size(); l++) {
+			const CNNLayer& L = model.layers[l];
+			const Vec& ev = layer[l].ev;
+			if (!L.isLinear()) {
+				for (int k = 0; k < 4; k++) {
+					const F wt = lay.prefixWeight(model.blkPool[l][k], rw);
+					col[0] += wt * tagRange;
+					col[1] += wt * (ev[0] - ev[1 + k]);
+				}
+				continue;
+			}
+			F wt = lay.prefixWeight(model.blkAct[l], rw);
+			if (L.relu) {
+				col[1] += wt * ev[0];
+				col[2] += wt * ev[1];
+			} else {
+				col[0] += wt * tagRange;
+				col[1] += wt * (ev[0] + F(int64_t(1) << (model.bits - 1)));
+			}
+			for (size_t k = 0; k < L.numLimbs(); k++) {
+				wt = lay.prefixWeight(model.blkLo[l][k], rw);
+				col[0] += wt * tagRange;
+				col[1] += wt * ev[3 + k];
+			}
+			if (model.scaleBits[l] > 0) {
+				wt = lay.prefixWeight(model.blkScaled[l], rw);
+				col[0] += wt * tagRange;
+				col[1] += wt * ev[3 + L.numLimbs() - 1] * F(int64_t(1) << model.scaleBits[l]);
+			}
+		}
+	}
+	// the number of the claims at ri, which are absorbed after the lookup
+	static size_t numFirst(const CNNLayer& L)
+	{
+		return L.isLinear() ? 3 + L.numLimbs() : 5;
+	}
+	/*
+		the claim of the product at ri = (ro, ry, rx) :
+		2^shift q~(ri) + sum_k 2^(bits k) lo_k~(ri) - bias~(ro) (sum_{y < oh} eq~(ry, y)) (sum_{x < ow} eq~(rx, x))
+	*/
+	static F claimOfProduct(const CNNLayer& L, uint32_t bits, const Vec& ev, const Vec& ri)
+	{
+		F c = ev[0];
+		for (uint32_t i = 0; i < L.shift; i++) c += c;
+		F pw = 1;
+		for (size_t k = 0; k < L.numLimbs(); k++) {
+			c += ev[3 + k] * pw;
+			for (uint32_t i = 0; i < bits; i++) pw += pw;
+		}
+		F b = ev[2];
+		if (L.type == CNNLayer::Conv) {
+			b *= sumEq(part(ri, L.out.cb(), L.out.hb()), L.out.h);
+			b *= sumEq(part(ri, L.out.cb() + L.out.hb(), L.out.wb()), L.out.w);
+		}
+		c -= b;
+		return c;
+	}
+	// the point of the slot of the weights : (ro, rj)
+	static Vec weightPoint(const CNNLayer& L, const Vec& ri, const Vec& rj)
+	{
+		Vec p = part(ri, 0, L.rowVars());
+		p.insert(p.end(), rj.begin(), rj.end());
+		return p;
+	}
+	// M~(s) of the second sum-check of Dense : sum_f eq~(rj, f) eq~(s, the index of f)
+	static F reindexWeight(const CNNLayer& L, const Vec& rj, const Vec& s)
+	{
+		Vec ej, es;
+		local::PoolGuard<F> g1(ej), g2(es);
+		EqPoly<F>::evals(ej, rj);
+		EqPoly<F>::evals(es, s);
+		F sum, t;
+		sum.clear();
+		size_t f = 0;
+		for (size_t ci = 0; ci < L.in.c; ci++) {
+			for (size_t y = 0; y < L.in.h; y++) {
+				const F *p = &es[L.in.index(ci, y, 0)];
+				for (size_t x = 0; x < L.in.w; x++) {
+					F::mul(t, ej[f++], p[x]);
+					sum += t;
+				}
+			}
+		}
+		return sum;
+	}
+	// M~(s) of the second sum-check of Conv : eq~(rc, sc) A~(sY) B~(sX)
+	static F convWeight(const CNNLayer& L, const Vec& ri, const Vec& rj, const Vec& s)
+	{
+		const TensorShape& in = L.in;
+		const TensorShape& out = L.out;
+		F m = EqPoly<F>::evaluate(part(rj, 0, in.cb()), part(s, 0, in.cb()));
+		Vec A;
+		convTable(A, part(rj, in.cb(), L.khb()), part(ri, out.cb(), out.hb()), L.kh, out.h);
+		m *= evalAt(A, part(s, in.cb(), in.hb()));
+		convTable(A, part(rj, in.cb() + L.khb(), L.kwb()), part(ri, out.cb() + out.hb(), out.wb()), L.kw, out.w);
+		m *= evalAt(A, part(s, in.cb() + in.hb(), in.wb()));
+		return m;
+	}
+	/*
+		the verifier of the interactive part : in and out are the tables of the public input and output.
+		The commitments and the statement must be absorbed before this.
+		rho : the point, proof.open.evals : the evaluations at rho of the witness and the model (padded by zeros to rho.size() variables),
+		which the caller must check by the commitments.
+	*/
+	static bool verify(Vec& rho, const Proof& proof, const Model& model, const Vec& in, const Vec& out, Transcript<F>& T)
+	{
+		if (!model.isValid()) return false;
+		const size_t n = model.layers.size();
+		if (proof.layer.size() != n || proof.logup.evalW.size() != 3) return false;
+		if (in.size() != model.input.paddedSize() || out.size() != model.layers.back().out.paddedSize()) return false;
+		for (size_t l = 0; l < n; l++) {
+			if (proof.layer[l].ev.size() != model.layers[l].numEvals()) return false;
+		}
+		Vec rw, rt;
+		if (!proof.logup.verify(rw, rt, model.layLook.size(), model.table, T)) return false;
+		if (rw.size() != model.layLook.numVars) return false;
+		// the columns of the witness of the lookup are the blocks of the layers
+		{
+			F col[3];
+			columnsAt(col, model, proof.layer, rw);
+			for (int c = 0; c < 3; c++) {
+				if (proof.logup.evalW[c] != col[c]) return false;
+			}
+		}
+		std::vector<Vec> ri(n);
+		for (size_t l = 0; l < n; l++) {
+			ri[l] = suffix(rw, model.layers[l].outVars());
+			T.absorb("y", proof.layer[l].ev.data(), numFirst(model.layers[l]));
+		}
+		Claims cm, cw;
+		cw.push_back(Claim(model.slotM, rt, proof.logup.evalM));
+		bool ok = true;
+		// the input and the output are public
+		auto addAct = [&](size_t a, const Vec& point, const F& value) {
+			if (a == 0) {
+				if (evalAt(in, point) != value) ok = false;
+			} else if (a == n) {
+				if (evalAt(out, point) != value) ok = false;
+			} else {
+				cw.push_back(Claim(model.slotAct[a], point, value));
+			}
+		};
+		for (size_t l = 0; l < n; l++) {
+			const CNNLayer& L = model.layers[l];
+			const CNNLayerProof<F>& p = proof.layer[l];
+			const Vec& ev = p.ev;
+			if (!L.isLinear()) {
+				if (p.mm.sc.numRounds() != 0) return false; // not used
+				Vec tau(L.outVars());
+				T.squeeze("pt", tau.data(), tau.size());
+				Vec s;
+				F e, zero;
+				zero.clear();
+				if (!p.sc.verify(e, s, zero, L.outVars(), 5, T)) return false;
+				F t = EqPoly<F>::evaluate(tau, s);
+				for (int k = 0; k < 4; k++) t *= ev[5] - ev[6 + k];
+				if (e != t) return false;
+				T.absorb("pz", &ev[5], 5);
+				addAct(l + 1, ri[l], ev[0]);
+				addAct(l + 1, s, ev[5]);
+				for (int k = 0; k < 4; k++) {
+					addAct(l, L.poolPoint(ri[l], k), ev[1 + k]);
+					addAct(l, L.poolPoint(s, k), ev[6 + k]);
+				}
+				if (!ok) return false;
+				continue;
+			}
+			if (!L.relu && ev[1] != ev[0]) return false; // out = q
+			Vec rj;
+			if (!p.mm.verify(rj, claimOfProduct(L, model.bits, ev, ri[l]), L.colVars(), T)) return false;
+			cm.push_back(Claim(model.slotW[l], weightPoint(L, ri[l], rj), p.mm.evalA));
+			cm.push_back(Claim(model.slotB[l], part(ri[l], 0, L.rowVars()), ev[2]));
+			cw.push_back(Claim(model.slotQ[l], ri[l], ev[0]));
+			for (size_t k = 0; k < L.numLimbs(); k++) cw.push_back(Claim(model.slotLo[l][k], ri[l], ev[3 + k]));
+			addAct(l + 1, ri[l], ev[1]);
+			if (L.hasReindex()) {
+				Vec s;
+				F e;
+				if (!p.sc.verify(e, s, p.mm.evalB, L.in.vars(), 2, T)) return false;
+				const F& evalX = ev.back();
+				const F ms = L.type == CNNLayer::Dense ? reindexWeight(L, rj, s) : convWeight(L, ri[l], rj, s);
+				if (e != evalX * ms) return false;
+				T.absorb("px", evalX);
+				addAct(l, s, evalX);
+			} else {
+				addAct(l, rj, p.mm.evalB);
+			}
+			if (!ok) return false;
+		}
+		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
+		const std::vector<Claims> claims = { cw, cm };
+		return proof.open.verify(rho, lay, claims, T);
+	}
+};
+
+template<class E, class EE = IPA<typename E::Point> >
+struct CNNArgumentT {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef CNNModel<F> Model;
+	typedef typename LogUpProof<F>::Cols Cols;
+	typedef PackedClaim<F> Claim;
+	typedef typename PackedOpenMulti<F>::Claims Claims;
+	typedef CNNCore<F> Core;
+	typedef typename EE::ProverKey ProverKey;
+	typedef typename EE::VerifierKey VerifierKey;
+	typedef std::vector<F> Vec;
+	typedef std::vector<int64_t> IntVec;
+
+	// the model of the prover
+	struct ProverModel {
+		CNNWeights weights;
+		std::vector<DenseMatrix<F> > Wm; // the matrices of the weights
+		std::vector<Vec> bias;
+		Vec poly; // the packed polynomial of the weights and the biases
+		G comm;
+	};
+	struct Proof {
+		G commWit;
+		CNNCoreProof<F> core;
+		typename EE::Proof ee; // the opening of the witness and the model
+		void save(local::Writer& w) const
+		{
+			w.writeElem(commWit);
+			core.save(w);
+			ee.save(w);
+		}
+		void load(local::Reader& r)
+		{
+			r.readElem(commWit);
+			core.load(r);
+			ee.load(r);
+		}
+		size_t getSerializedByteSize() const
+		{
+			local::Writer w(0, 0);
+			save(w);
+			return w.pos;
+		}
+	};
+	static bool setup(ProverKey& pk, VerifierKey& vk, const CommitmentKey<G>& ck)
+	{
+		return EE::setup(pk, vk, ck);
+	}
+	// the witness of a layer (tables). out is the table of the next activation
+	struct LayerWit {
+		Vec q;
+		std::vector<Vec> lo;
+	};
+	// the witness of the prover
+	struct ProverState {
+		std::vector<LayerWit> w;
+		std::vector<Vec> act; // act[l] is the table of the input of the layer l
+		Cols wc; // the witness of the lookup
+		Vec m; // the multiplicities
+		Vec polyWit; // the packed polynomial of the witness
+	};
+private:
+	// the results of a layer as integers (tables)
+	struct LayerInt {
+		IntVec out, q;
+		std::vector<IntVec> lo;
+	};
+	static F evalAt(const Vec& v, const Vec& r) { return Core::evalAt(v, r); }
+	static Vec part(const Vec& r, size_t pos, size_t n) { return Core::part(r, pos, n); }
+	static Vec suffix(const Vec& rw, size_t k) { return Core::suffix(rw, k); }
+	static void convTable(Vec& A, const Vec& rd, const Vec& ry, size_t k, size_t o) { Core::convTable(A, rd, ry, k, o); }
+	static Vec weightPoint(const CNNLayer& L, const Vec& ri, const Vec& rj) { return Core::weightPoint(L, ri, rj); }
+	static bool commitTable(G& comm, const CommitmentKey<G>& ck, const Vec& v)
+	{
+		F zero;
+		zero.clear();
+		return ck.commit(comm, v, zero);
+	}
+	static void clearTable(Vec& t, size_t n)
+	{
+		t.resize(n);
+		F *p = t.data();
+		parallelFor(n, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) p[i].clear();
+		});
+	}
+	static void toField(Vec& y, const IntVec& v)
+	{
+		DenseLayerWitness<F>::toField(y, v);
 	}
 	static void absorbStatement(Transcript<F>& T, const Model& model, const G& commModel, const Vec& in, const Vec& out)
 	{
@@ -610,110 +879,6 @@ private:
 			}
 		}
 	}
-	// the values of the three columns of the witness of the lookup at rw from the claims of the layers
-	static void columnsAt(F col[3], const Model& model, const std::vector<CNNLayerProof<F> >& layer, const Vec& rw)
-	{
-		const PackedLayout& lay = model.layLook;
-		for (int c = 0; c < 3; c++) col[c].clear();
-		const F tagRange = F(int64_t(Model::TagRange));
-		for (size_t l = 0; l < model.layers.size(); l++) {
-			const CNNLayer& L = model.layers[l];
-			const Vec& ev = layer[l].ev;
-			if (!L.isLinear()) {
-				for (int k = 0; k < 4; k++) {
-					const F wt = lay.prefixWeight(model.blkPool[l][k], rw);
-					col[0] += wt * tagRange;
-					col[1] += wt * (ev[0] - ev[1 + k]);
-				}
-				continue;
-			}
-			F wt = lay.prefixWeight(model.blkAct[l], rw);
-			if (L.relu) {
-				col[1] += wt * ev[0];
-				col[2] += wt * ev[1];
-			} else {
-				col[0] += wt * tagRange;
-				col[1] += wt * (ev[0] + F(int64_t(1) << (model.bits - 1)));
-			}
-			for (size_t k = 0; k < L.numLimbs(); k++) {
-				wt = lay.prefixWeight(model.blkLo[l][k], rw);
-				col[0] += wt * tagRange;
-				col[1] += wt * ev[3 + k];
-			}
-			if (model.scaleBits[l] > 0) {
-				wt = lay.prefixWeight(model.blkScaled[l], rw);
-				col[0] += wt * tagRange;
-				col[1] += wt * ev[3 + L.numLimbs() - 1] * F(int64_t(1) << model.scaleBits[l]);
-			}
-		}
-	}
-	// the number of the claims at ri, which are absorbed after the lookup
-	static size_t numFirst(const CNNLayer& L)
-	{
-		return L.isLinear() ? 3 + L.numLimbs() : 5;
-	}
-	/*
-		the claim of the product at ri = (ro, ry, rx) :
-		2^shift q~(ri) + sum_k 2^(bits k) lo_k~(ri) - bias~(ro) (sum_{y < oh} eq~(ry, y)) (sum_{x < ow} eq~(rx, x))
-	*/
-	static F claimOfProduct(const CNNLayer& L, uint32_t bits, const Vec& ev, const Vec& ri)
-	{
-		F c = ev[0];
-		for (uint32_t i = 0; i < L.shift; i++) c += c;
-		F pw = 1;
-		for (size_t k = 0; k < L.numLimbs(); k++) {
-			c += ev[3 + k] * pw;
-			for (uint32_t i = 0; i < bits; i++) pw += pw;
-		}
-		F b = ev[2];
-		if (L.type == CNNLayer::Conv) {
-			b *= sumEq(part(ri, L.out.cb(), L.out.hb()), L.out.h);
-			b *= sumEq(part(ri, L.out.cb() + L.out.hb(), L.out.wb()), L.out.w);
-		}
-		c -= b;
-		return c;
-	}
-	// the point of the slot of the weights : (ro, rj)
-	static Vec weightPoint(const CNNLayer& L, const Vec& ri, const Vec& rj)
-	{
-		Vec p = part(ri, 0, L.rowVars());
-		p.insert(p.end(), rj.begin(), rj.end());
-		return p;
-	}
-	// M~(s) of the second sum-check of Dense : sum_f eq~(rj, f) eq~(s, the index of f)
-	static F reindexWeight(const CNNLayer& L, const Vec& rj, const Vec& s)
-	{
-		Vec ej, es;
-		local::PoolGuard<F> g1(ej), g2(es);
-		EqPoly<F>::evals(ej, rj);
-		EqPoly<F>::evals(es, s);
-		F sum, t;
-		sum.clear();
-		size_t f = 0;
-		for (size_t ci = 0; ci < L.in.c; ci++) {
-			for (size_t y = 0; y < L.in.h; y++) {
-				const F *p = &es[L.in.index(ci, y, 0)];
-				for (size_t x = 0; x < L.in.w; x++) {
-					F::mul(t, ej[f++], p[x]);
-					sum += t;
-				}
-			}
-		}
-		return sum;
-	}
-	// M~(s) of the second sum-check of Conv : eq~(rc, sc) A~(sY) B~(sX)
-	static F convWeight(const CNNLayer& L, const Vec& ri, const Vec& rj, const Vec& s)
-	{
-		const TensorShape& in = L.in;
-		const TensorShape& out = L.out;
-		F m = EqPoly<F>::evaluate(part(rj, 0, in.cb()), part(s, 0, in.cb()));
-		Vec A;
-		convTable(A, part(rj, in.cb(), L.khb()), part(ri, out.cb(), out.hb()), L.kh, out.h);
-		m *= evalAt(A, part(s, in.cb(), in.hb()));
-		convTable(A, part(rj, in.cb() + L.khb(), L.kwb()), part(ri, out.cb() + out.hb(), out.wb()), L.kw, out.w);
-		m *= evalAt(A, part(s, in.cb() + in.hb(), in.wb()));
-		return m;
-	}
 	// X'(c, dy, dx) = sum_{y < oh, x < ow} eq~(ry, y) eq~(rx, x) in[c][y + dy][x + dx] as a matrix of one column
 	static void convBind(DenseMatrix<F>& X, const CNNLayer& L, const Vec& x, const Vec& ri)
 	{
@@ -846,18 +1011,20 @@ public:
 		return true;
 	}
 	/*
-		prover : output = model(input) is computed.
+		the witness of the prover : output = model(input) is computed.
 		return false if the sizes are wrong or a value is out of the range of a layer
 	*/
-	static bool prove(Proof& proof, IntVec& output, const CommitmentKey<G>& ck, const ProverKey& pk, const Model& model, const ProverModel& pm, const IntVec& input)
+	static bool makeState(ProverState& st, IntVec& output, const Model& model, const ProverModel& pm, const IntVec& input)
 	{
 		if (!model.isValid() || !checkWeights(model, pm.weights)) return false;
 		const size_t n = model.layers.size();
 		if (pm.Wm.size() != n || pm.bias.size() != n || pm.poly.size() != model.layModel.size()) return false;
-		if (input.size() != model.numIn() || ck.size() < model.keySize()) return false;
+		if (input.size() != model.numIn()) return false;
 		// the witnesses of the layers. act[l] is the table of the input of the layer l
-		std::vector<LayerWit> w(n);
-		std::vector<Vec> act(n + 1);
+		std::vector<LayerWit>& w = st.w;
+		std::vector<Vec>& act = st.act;
+		w.assign(n, LayerWit());
+		act.assign(n + 1, Vec());
 		{
 			IntVec x;
 			model.input.toTable(x, input);
@@ -875,11 +1042,11 @@ public:
 			}
 			model.layers.back().out.toFlat(output, x);
 		}
-		Cols wc;
+		Cols& wc = st.wc;
+		Vec& m = st.m;
+		Vec& polyWit = st.polyWit;
 		makeLookupWitness(wc, model, w, act);
-		Vec m;
 		if (!LogUpProof<F>::computeMultiplicities(m, wc, model.table)) return false;
-		Vec polyWit;
 		clearTable(polyWit, model.layWit.size());
 		for (size_t l = 0; l < n; l++) {
 			if (l > 0) model.layWit.set(polyWit, model.slotAct[l], act[l].data(), act[l].size());
@@ -888,22 +1055,37 @@ public:
 			for (size_t k = 0; k < w[l].lo.size(); k++) model.layWit.set(polyWit, model.slotLo[l][k], w[l].lo[k].data(), w[l].lo[k].size());
 		}
 		model.layWit.set(polyWit, model.slotM, m.data(), m.size());
-		if (!commitTable(proof.commWit, ck, polyWit)) return false;
-		Transcript<F> T("CNNArgument");
-		absorbStatement(T, model, pm.comm, act[0], act[n]);
-		T.absorbPoint("wit", proof.commWit);
+		return true;
+	}
+	// the statement and the commitment of the witness
+	static void startTranscript(Transcript<F>& T, const Model& model, const G& commModel, const Vec& in, const Vec& out, const G& commWit)
+	{
+		absorbStatement(T, model, commModel, in, out);
+		T.absorbPoint("wit", commWit);
+	}
+	/*
+		the prover of the interactive part (the transcript is after startTranscript) : st.wc is cleared.
+		rho : the point of the evaluations core.open.evals of st.polyWit and pm.poly
+	*/
+	static bool proveCore(CNNCoreProof<F>& core, Vec& rho, ProverState& st, const Model& model, const ProverModel& pm, Transcript<F>& T)
+	{
+		const size_t n = model.layers.size();
+		std::vector<LayerWit>& w = st.w;
+		std::vector<Vec>& act = st.act;
+		Cols& wc = st.wc;
+		const Vec& m = st.m;
 		// the lookup
 		Vec rw, rt;
-		if (!proof.logup.prove(rw, rt, wc, model.table, m, T)) return false;
+		if (!core.logup.prove(rw, rt, wc, model.table, m, T)) return false;
 		wc.clear();
 		// the claims at ri of the layers
-		proof.layer.clear();
-		proof.layer.resize(n);
+		core.layer.clear();
+		core.layer.resize(n);
 		std::vector<Vec> ri(n);
 		for (size_t l = 0; l < n; l++) {
 			const CNNLayer& L = model.layers[l];
 			const size_t P = L.out.paddedSize();
-			Vec& ev = proof.layer[l].ev;
+			Vec& ev = core.layer[l].ev;
 			ri[l] = suffix(rw, L.outVars());
 			Vec e;
 			local::PoolGuard<F> ge(e);
@@ -925,13 +1107,13 @@ public:
 		}
 		// the claims of the two packed polynomials. The input and the output are public
 		Claims cm, cw;
-		cw.push_back(Claim(model.slotM, rt, proof.logup.evalM));
+		cw.push_back(Claim(model.slotM, rt, core.logup.evalM));
 		auto addAct = [&](size_t a, const Vec& point, const F& value) {
 			if (a > 0 && a < n) cw.push_back(Claim(model.slotAct[a], point, value));
 		};
 		for (size_t l = 0; l < n; l++) {
 			const CNNLayer& L = model.layers[l];
-			CNNLayerProof<F>& p = proof.layer[l];
+			CNNLayerProof<F>& p = core.layer[l];
 			if (!L.isLinear()) {
 				// sum_i eq~(tau, i) prod_k (out - in_k)(i) = 0
 				Vec tau(L.outVars());
@@ -994,112 +1176,52 @@ public:
 			T.absorb("px", e2[0]);
 			addAct(l, s, e2[0]);
 		}
-		// one opening for the two polynomials
 		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
 		const std::vector<Claims> claims = { cw, cm };
-		const std::vector<const std::vector<F>*> poly = { &polyWit, &pm.poly };
+		const std::vector<const std::vector<F>*> poly = { &st.polyWit, &pm.poly };
+		return core.open.prove(rho, lay, claims, poly, T);
+	}
+	/*
+		prover : output = model(input) is computed.
+		return false if the sizes are wrong or a value is out of the range of a layer
+	*/
+	static bool prove(Proof& proof, IntVec& output, const CommitmentKey<G>& ck, const ProverKey& pk, const Model& model, const ProverModel& pm, const IntVec& input)
+	{
+		if (ck.size() < model.keySize()) return false;
+		ProverState st;
+		if (!makeState(st, output, model, pm, input)) return false;
+		if (!commitTable(proof.commWit, ck, st.polyWit)) return false;
+		Transcript<F> T("CNNArgument");
+		startTranscript(T, model, pm.comm, st.act[0], st.act.back(), proof.commWit);
+		Vec rho;
+		if (!proveCore(proof.core, rho, st, model, pm, T)) return false;
+		// one opening for the two polynomials
+		const std::vector<const std::vector<F>*> poly = { &st.polyWit, &pm.poly };
 		const std::vector<G> comm = { proof.commWit, pm.comm };
-		return proof.open.prove(ck, pk, lay, claims, poly, comm, T);
+		return PackedOpening<F, G, EE>::prove(proof.ee, ck, pk, rho, proof.core.open.evals, poly, comm, T);
+	}
+	// the tables of the public input and output
+	static bool makePublic(Vec& in, Vec& out, const Model& model, const IntVec& input, const IntVec& output)
+	{
+		if (!model.isValid() || input.size() != model.numIn() || output.size() != model.numOut()) return false;
+		IntVec t;
+		model.input.toTable(t, input);
+		toField(in, t);
+		model.layers.back().out.toTable(t, output);
+		toField(out, t);
+		return true;
 	}
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const Model& model, const G& commModel, const IntVec& input, const IntVec& output)
 	{
-		if (!model.isValid()) return false;
-		const size_t n = model.layers.size();
-		if (proof.layer.size() != n || input.size() != model.numIn() || output.size() != model.numOut()) return false;
-		if (!commModel.isValid() || !proof.commWit.isValid() || proof.logup.evalW.size() != 3) return false;
-		for (size_t l = 0; l < n; l++) {
-			if (proof.layer[l].ev.size() != model.layers[l].numEvals()) return false;
-		}
 		Vec in, out;
-		{
-			IntVec t;
-			model.input.toTable(t, input);
-			toField(in, t);
-			model.layers.back().out.toTable(t, output);
-			toField(out, t);
-		}
+		if (!makePublic(in, out, model, input, output)) return false;
+		if (!commModel.isValid() || !proof.commWit.isValid()) return false;
 		Transcript<F> T("CNNArgument");
-		absorbStatement(T, model, commModel, in, out);
-		T.absorbPoint("wit", proof.commWit);
-		Vec rw, rt;
-		if (!proof.logup.verify(rw, rt, model.layLook.size(), model.table, T)) return false;
-		if (rw.size() != model.layLook.numVars) return false;
-		// the columns of the witness of the lookup are the blocks of the layers
-		{
-			F col[3];
-			columnsAt(col, model, proof.layer, rw);
-			for (int c = 0; c < 3; c++) {
-				if (proof.logup.evalW[c] != col[c]) return false;
-			}
-		}
-		std::vector<Vec> ri(n);
-		for (size_t l = 0; l < n; l++) {
-			ri[l] = suffix(rw, model.layers[l].outVars());
-			T.absorb("y", proof.layer[l].ev.data(), numFirst(model.layers[l]));
-		}
-		Claims cm, cw;
-		cw.push_back(Claim(model.slotM, rt, proof.logup.evalM));
-		bool ok = true;
-		// the input and the output are public
-		auto addAct = [&](size_t a, const Vec& point, const F& value) {
-			if (a == 0) {
-				if (evalAt(in, point) != value) ok = false;
-			} else if (a == n) {
-				if (evalAt(out, point) != value) ok = false;
-			} else {
-				cw.push_back(Claim(model.slotAct[a], point, value));
-			}
-		};
-		for (size_t l = 0; l < n; l++) {
-			const CNNLayer& L = model.layers[l];
-			const CNNLayerProof<F>& p = proof.layer[l];
-			const Vec& ev = p.ev;
-			if (!L.isLinear()) {
-				Vec tau(L.outVars());
-				T.squeeze("pt", tau.data(), tau.size());
-				Vec s;
-				F e, zero;
-				zero.clear();
-				if (!p.sc.verify(e, s, zero, L.outVars(), 5, T)) return false;
-				F t = EqPoly<F>::evaluate(tau, s);
-				for (int k = 0; k < 4; k++) t *= ev[5] - ev[6 + k];
-				if (e != t) return false;
-				T.absorb("pz", &ev[5], 5);
-				addAct(l + 1, ri[l], ev[0]);
-				addAct(l + 1, s, ev[5]);
-				for (int k = 0; k < 4; k++) {
-					addAct(l, L.poolPoint(ri[l], k), ev[1 + k]);
-					addAct(l, L.poolPoint(s, k), ev[6 + k]);
-				}
-				if (!ok) return false;
-				continue;
-			}
-			if (!L.relu && ev[1] != ev[0]) return false; // out = q
-			Vec rj;
-			if (!p.mm.verify(rj, claimOfProduct(L, model.bits, ev, ri[l]), L.colVars(), T)) return false;
-			cm.push_back(Claim(model.slotW[l], weightPoint(L, ri[l], rj), p.mm.evalA));
-			cm.push_back(Claim(model.slotB[l], part(ri[l], 0, L.rowVars()), ev[2]));
-			cw.push_back(Claim(model.slotQ[l], ri[l], ev[0]));
-			for (size_t k = 0; k < L.numLimbs(); k++) cw.push_back(Claim(model.slotLo[l][k], ri[l], ev[3 + k]));
-			addAct(l + 1, ri[l], ev[1]);
-			if (L.hasReindex()) {
-				Vec s;
-				F e;
-				if (!p.sc.verify(e, s, p.mm.evalB, L.in.vars(), 2, T)) return false;
-				const F& evalX = ev.back();
-				const F ms = L.type == CNNLayer::Dense ? reindexWeight(L, rj, s) : convWeight(L, ri[l], rj, s);
-				if (e != evalX * ms) return false;
-				T.absorb("px", evalX);
-				addAct(l, s, evalX);
-			} else {
-				addAct(l, rj, p.mm.evalB);
-			}
-			if (!ok) return false;
-		}
-		const std::vector<const PackedLayout*> lay = { &model.layWit, &model.layModel };
-		const std::vector<Claims> claims = { cw, cm };
+		startTranscript(T, model, commModel, in, out, proof.commWit);
+		Vec rho;
+		if (!Core::verify(rho, proof.core, model, in, out, T)) return false;
 		const std::vector<G> comm = { proof.commWit, commModel };
-		return proof.open.verify(vk, ck, lay, claims, comm, T);
+		return PackedOpening<F, G, EE>::verify(proof.ee, vk, ck, rho, proof.core.open.evals, comm, T);
 	}
 };
 
