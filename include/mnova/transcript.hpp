@@ -12,6 +12,19 @@
 
 namespace mnova {
 
+template<class F> class Transcript;
+
+/*
+	a hook of the absorption of the field elements (the messages of a prover) :
+	a zero-knowledge prover absorbs a commitment of the elements instead of them (spartan/zkcnn.hpp).
+	The hook is not called for an empty array, and it is disabled while it is running.
+*/
+template<class F>
+struct TranscriptHook {
+	virtual ~TranscriptHook() {}
+	virtual void absorb(Transcript<F>& T, const char *label, const F *v, size_t n) = 0;
+};
+
 /*
 	state <- SHA-256(state || "ab" || label || len(data) || data) on absorb
 	h <- SHA-256(state || "sq" || label || round), state <- h, output h mod p on squeeze
@@ -20,6 +33,18 @@ template<class F>
 class Transcript {
 	uint8_t state_[32];
 	uint64_t round_;
+	TranscriptHook<F> *hook_;
+	bool callHook(const char *label, const F *v, size_t n)
+	{
+		if (hook_ == 0) return false;
+		if (n > 0) {
+			TranscriptHook<F> *h = hook_;
+			hook_ = 0;
+			h->absorb(*this, label, v, n);
+			hook_ = h;
+		}
+		return true;
+	}
 	void update(cybozu::Sha256& h, const char *label) const
 	{
 		uint64_t n = strlen(label);
@@ -27,7 +52,7 @@ class Transcript {
 		h.update(label, size_t(n));
 	}
 public:
-	explicit Transcript(const char *label) : round_(0)
+	explicit Transcript(const char *label) : round_(0), hook_(0)
 	{
 		cybozu::Sha256 h;
 		h.update("mnova.transcript", 16);
@@ -54,9 +79,16 @@ public:
 		assert(n > 0);
 		absorbBytes(label, buf, n);
 	}
-	void absorb(const char *label, const F& x) { absorbElem(label, x); }
+	// h = null removes the hook
+	void setHook(TranscriptHook<F> *h) { hook_ = h; }
+	void absorb(const char *label, const F& x)
+	{
+		if (callHook(label, &x, 1)) return;
+		absorbElem(label, x);
+	}
 	void absorb(const char *label, const F *v, size_t n)
 	{
+		if (callHook(label, v, n)) return;
 		std::vector<uint8_t> buf(n * F::getByteSize());
 		for (size_t i = 0; i < n; i++) {
 			size_t m = v[i].serialize(&buf[i * F::getByteSize()], F::getByteSize());

@@ -251,8 +251,10 @@ struct DirectSNARKT {
 	/*
 		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape (for a shape made outside)
 		return false if (W, X) does not satisfy the shape
+		rW (optional) : the blinding factor of commW, which must be uniformly random and used only once.
+		It is for a caller who needs commW = Com(W, rW) before the shape is fixed.
 	*/
-	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, Precomputed *pre = 0)
+	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, Precomputed *pre = 0, const F *rW = 0)
 	{
 		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
 		// Az, Bz, Cz of the witness are kept for the next steps
@@ -262,7 +264,7 @@ struct DirectSNARKT {
 		R1CSWitness<E> w;
 		local::poolCopy(w.W, W);
 		u.X = X;
-		return proveStrict(pp, pk, u, w, pre, &abc);
+		return proveStrict(pp, pk, u, w, pre, &abc, rW);
 	}
 private:
 	/*
@@ -271,14 +273,18 @@ private:
 		Az, Bz, Cz are linear in z, so they are computed once for the witness and once for the random pair,
 		and those of the folded pair are their linear combination.
 	*/
-	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w, Precomputed *pre, R1CSProducts<F> *abc = 0)
+	bool proveStrict(const PP& pp, const ProverKey& pk, R1CSInstance<E>& u, R1CSWitness<E>& w, Precomputed *pre, R1CSProducts<F> *abc = 0, const F *rW = 0)
 	{
 		R1CSProducts<F> abcTmp, abcR;
 		if (abc == 0) abc = &abcTmp;
 		// a ready pair for other parameters is a misuse
 		if (pre && pre->isReady() && memcmp(pre->digest, pp.digest, 32) != 0) return false;
 		// 1. the strict pair
-		w.rW.setByCSPRNG();
+		if (rW) {
+			w.rW = *rW;
+		} else {
+			w.rW.setByCSPRNG();
+		}
 		if (!w.commit(u.commW, pp.ck)) return false;
 		commW = u.commW;
 		RelaxedR1CSInstance<E> U1;

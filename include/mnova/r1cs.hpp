@@ -106,16 +106,23 @@ inline size_t elemSize(const mcl::FpT<tag, bit>*) { return mcl::FpT<tag, bit>::g
 template<class Fp, class Fr>
 inline size_t elemSize(const mcl::EcT<Fp, Fr>*) { return mcl::EcT<Fp, Fr>::getSerializedByteSize(); }
 
+template<class T>
+inline bool isFieldElem(const T*) { return false; }
+template<int tag, size_t bit>
+inline bool isFieldElem(const mcl::FpT<tag, bit>*) { return true; }
+
 /*
 	serializer : little endian integers, mcl serialization of the elements, uint64 length + elements for a vector
 	buf = 0 only counts the size.
+	skeleton = true : a field element is written as a placeholder of one zero byte (the sizes of a proof without its values, spartan/sym.hpp)
 */
 struct Writer {
 	uint8_t *buf;
 	size_t max;
 	size_t pos;
 	bool ok;
-	Writer(void *_buf, size_t _max) : buf(static_cast<uint8_t*>(_buf)), max(_max), pos(0), ok(true) {}
+	bool skeleton;
+	Writer(void *_buf, size_t _max) : buf(static_cast<uint8_t*>(_buf)), max(_max), pos(0), ok(true), skeleton(false) {}
 	void write(const void *p, size_t n)
 	{
 		if (!ok) return;
@@ -143,6 +150,11 @@ struct Writer {
 	template<class T>
 	void writeElem(const T& x)
 	{
+		if (skeleton && isFieldElem(static_cast<const T*>(0))) {
+			const uint8_t z = 0;
+			write(&z, 1);
+			return;
+		}
 		uint8_t t[128];
 		size_t n = x.serialize(t, sizeof(t));
 		if (n == 0) {
