@@ -364,6 +364,75 @@ public:
 		return true;
 	}
 	/*
+		sum_x eq~(tau, x) prod_k D[k](x) = claim (degree D.size() + 1, D.size() <= MaxProd)
+		D[k] are tables of size 2^tau.size() and they are consumed. evals[k] = D[k](r).
+		The verifier checks e = eq~(tau, r) prod_k evals[k] for e of verify with degreeBound = D.size() + 1.
+	*/
+	static const size_t MaxProd = 6;
+	bool proveProdWithEq(std::vector<F>& r, std::vector<F>& evals, const F& claim, const std::vector<F>& tau, std::vector<std::vector<F> >& D, Transcript<F>& T)
+	{
+		const size_t n = tau.size();
+		const size_t K = D.size();
+		if (n == 0 || K == 0 || K > MaxProd) return false;
+		for (size_t k = 0; k < K; k++) {
+			if (D[k].size() != (size_t(1) << n)) return false;
+		}
+		polys.clear();
+		std::vector<F> eqZ;
+		local::PoolGuard<F> gEq(eqZ);
+		EqPoly<F>::evals(eqZ, tau);
+		// the tables : eq and D[k]
+		F *tbl[MaxProd + 1];
+		tbl[0] = eqZ.data();
+		for (size_t k = 0; k < K; k++) tbl[k + 1] = D[k].data();
+		const size_t np = K + 2; // the round polynomial at 0, 1, ..., K + 1
+		struct Acc {
+			F v[MaxProd + 2];
+			Acc() { for (size_t i = 0; i < MaxProd + 2; i++) v[i].clear(); }
+			Acc& operator+=(const Acc& rhs)
+			{
+				for (size_t i = 0; i < MaxProd + 2; i++) v[i] += rhs.v[i];
+				return *this;
+			}
+		};
+		F cur = claim;
+		r.resize(n);
+		for (size_t j = 0; j < n; j++) {
+			const size_t half = size_t(1) << (n - 1 - j);
+			Acc acc = parallelSum<Acc>(Acc(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, Acc& s) {
+				F v[MaxProd + 1], d[MaxProd + 1], p;
+				for (size_t i = begin; i < end; i++) {
+					for (size_t k = 0; k <= K; k++) {
+						v[k] = tbl[k][i];
+						F::sub(d[k], tbl[k][half + i], v[k]);
+					}
+					for (size_t t = 0; t < np; t++) {
+						p = v[0];
+						for (size_t k = 1; k <= K; k++) p *= v[k];
+						s.v[t] += p;
+						for (size_t k = 0; k <= K; k++) v[k] += d[k];
+					}
+				}
+			});
+			UniPoly<F> up = UniPoly<F>::fromEvals(acc.v, np);
+			round(cur, r[j], up, T);
+			const F& rj = r[j];
+			parallelFor(half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				F t;
+				for (size_t i = begin; i < end; i++) {
+					for (size_t k = 0; k <= K; k++) {
+						F::sub(t, tbl[k][half + i], tbl[k][i]);
+						t *= rj;
+						tbl[k][i] += t;
+					}
+				}
+			});
+		}
+		evals.resize(K);
+		for (size_t k = 0; k < K; k++) evals[k] = D[k][0];
+		return true;
+	}
+	/*
 		batched sum-check over the claims of several instances of the same size : sum_k coeffs[k] claim_k (degree 3, numRounds rounds)
 		The order of the claims is the order of the instances and of their claims.
 	*/

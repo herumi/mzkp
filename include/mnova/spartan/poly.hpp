@@ -364,6 +364,38 @@ struct UniPoly {
 		p.c[3] = a;
 		return p;
 	}
+	// degree n - 1 from p(0), p(1), ..., p(n - 1) (the Newton interpolation). n is small
+	static UniPoly fromEvals(const F *e, size_t n)
+	{
+		UniPoly p;
+		if (n == 0) return p;
+		// d[k] = the k-th forward difference at 0
+		std::vector<F> d(e, e + n);
+		for (size_t k = 1; k < n; k++) {
+			for (size_t i = n - 1; i >= k; i--) d[i] -= d[i - 1];
+		}
+		// p = sum_k (d[k] / k!) X (X - 1) ... (X - k + 1)
+		p.c.resize(n);
+		for (size_t i = 0; i < n; i++) p.c[i].clear();
+		std::vector<F> b(n); // the basis polynomial
+		for (size_t i = 0; i < n; i++) b[i].clear();
+		b[0] = 1;
+		F fact = 1;
+		for (size_t k = 0; k < n; k++) {
+			if (k > 0) {
+				// b *= X - (k - 1)
+				const F m = F(int64_t(k - 1));
+				for (size_t i = k; i > 0; i--) b[i] = b[i - 1] - b[i] * m;
+				b[0] *= -m;
+				fact *= F(int64_t(k));
+			}
+			F t;
+			F::inv(t, fact);
+			t *= d[k];
+			for (size_t i = 0; i <= k; i++) p.c[i] += b[i] * t;
+		}
+		return p;
+	}
 	// the coefficients except the linear one : [c0, c2, c3, ...] (c1 is recovered from p(0) + p(1))
 	void compress(std::vector<F>& out) const
 	{
