@@ -28,6 +28,9 @@ struct TranscriptHook {
 /*
 	state <- SHA-256(state || "ab" || label || len(data) || data) on absorb
 	h <- SHA-256(state || "sq" || label || round), state <- h, output h mod p on squeeze
+	A challenge is not exactly uniform : p is about 2^256 / 5.29 for the both fields of BN254, so a value has 5 or 6 preimages of 256 bits.
+	The probability of a value is at most 6 / 2^256 < 1.14 / p, which multiplies the soundness error of a challenge by at most 1.14.
+	(the statistical distance from the uniform distribution is about 0.04). The challenges are public, so it does not matter to zero knowledge.
 */
 template<class F>
 class Transcript {
