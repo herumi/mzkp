@@ -9,6 +9,7 @@
 	The statement : output = model(input) for the committed weights and the public input and output.
 	A tensor of the shape (c, h, w) is a table of 2^(cb + hb + wb) elements at the index (ci << (hb + wb)) | (y << wb) | x,
 	where cb = log2ceil(c) and so on, and the other elements are zero. The input and the output of the API are flat (the order of c, h, w).
+	The elements of the input must be in [-2^(bits - 1), 2^(bits - 1)), which is the range of the outputs of the layers (the others are rejected).
 	The layers :
 	- Dense : z = W x + bias for the flat x, q = floor(z / 2^shift), out = relu ? max(q, 0) : q (spartan/dense.hpp)
 	- Conv  : z[o][y][x] = sum_{c, dy, dx} K[o][c][dy][dx] in[c][y + dy][x + dx] + bias[o] (stride 1, no padding), and the same q and out
@@ -1007,10 +1008,25 @@ public:
 		pm.weights = weights;
 		return commitTable(pm.comm, ck, pm.poly);
 	}
+	/*
+		the range of the public input : [-2^(bits - 1), 2^(bits - 1)), which is that of the outputs of the layers.
+		The max pooling (out - in_k in [0, 2^bits) means out >= in_k) and the requantization (the equation of z holds over the integers)
+		assume that the inputs are small integers, so eval, prove and verify reject the others.
+	*/
+	static bool isInputInRange(const Model& model, const IntVec& input)
+	{
+		if (model.bits == 0 || model.bits > 62) return false;
+		const int64_t half = int64_t(1) << (model.bits - 1);
+		for (size_t i = 0; i < input.size(); i++) {
+			if (input[i] < -half || input[i] >= half) return false;
+		}
+		return true;
+	}
 	// output = model(input) without the proof. return false if a value is out of the range
 	static bool eval(IntVec& output, const Model& model, const CNNWeights& weights, const IntVec& input)
 	{
 		if (!model.isValid() || !checkWeights(model, weights) || input.size() != model.numIn()) return false;
+		if (!isInputInRange(model, input)) return false;
 		IntVec x;
 		model.input.toTable(x, input);
 		LayerInt r;
@@ -1030,7 +1046,7 @@ public:
 		if (!model.isValid() || !checkWeights(model, pm.weights)) return false;
 		const size_t n = model.layers.size();
 		if (pm.Wm.size() != n || pm.bias.size() != n || pm.poly.size() != model.layModel.size()) return false;
-		if (input.size() != model.numIn()) return false;
+		if (input.size() != model.numIn() || !isInputInRange(model, input)) return false;
 		// the witnesses of the layers. act[l] is the table of the input of the layer l
 		std::vector<LayerWit>& w = st.w;
 		std::vector<Vec>& act = st.act;
@@ -1211,10 +1227,11 @@ public:
 		const std::vector<G> comm = { proof.commWit, pm.comm };
 		return PackedOpening<F, G, EE>::prove(proof.ee, ck, pk, rho, proof.core.open.evals, poly, comm, T);
 	}
-	// the tables of the public input and output
+	// the tables of the public input and output. return false if the input is out of the range
 	static bool makePublic(Vec& in, Vec& out, const Model& model, const IntVec& input, const IntVec& output)
 	{
 		if (!model.isValid() || input.size() != model.numIn() || output.size() != model.numOut()) return false;
+		if (!isInputInRange(model, input)) return false;
 		IntVec t;
 		model.input.toTable(t, input);
 		toField(in, t);

@@ -258,6 +258,26 @@ void testCNN(const char *name, const CommitmentKey<G>& ck, const TensorShape& in
 	tm = now();
 	CYBOZU_TEST_ASSERT(CA::verify(proof, vk, ck, model, pm.comm, input, output));
 	const double tVerify = now() - tm;
+	// an input out of [-2^(bits - 1), 2^(bits - 1)) is rejected by eval, prove and verify
+	{
+		const int64_t half = int64_t(1) << (bits - 1);
+		const int64_t tbl[] = { half, -half - 1 };
+		for (size_t k = 0; k < 2; k++) {
+			std::vector<int64_t> bad = input, out2;
+			bad[numIn - 1] = tbl[k];
+			CYBOZU_TEST_ASSERT(!CA::eval(out2, model, weights, bad));
+			Proof p2;
+			CYBOZU_TEST_ASSERT(!CA::prove(p2, out2, ck, pk, model, pm, bad));
+			CYBOZU_TEST_ASSERT(!CA::verify(proof, vk, ck, model, pm.comm, bad, output));
+		}
+		// the ends of the range are accepted
+		const int64_t ends[] = { half - 1, -half };
+		for (size_t k = 0; k < 2; k++) {
+			std::vector<int64_t> edge = input;
+			edge[numIn - 1] = ends[k];
+			CYBOZU_TEST_ASSERT(CA::isInputInRange(model, edge));
+		}
+	}
 	std::vector<uint8_t> buf(proof.getSerializedByteSize());
 	{
 		local::Writer wr(buf.data(), buf.size());
