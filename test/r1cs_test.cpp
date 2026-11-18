@@ -117,18 +117,20 @@ CYBOZU_TEST_AUTO(commitmentKey)
 		(x3 + x + 5 u) * u = y
 */
 template<class F>
-void makeCubicShape(R1CSShape<F>& S)
+void makeCubicShape(R1CSShape<F>& S, bool publicInput = true)
 {
+	const uint32_t u = publicInput ? 3 : 4;
+	const uint32_t y = publicInput ? 4 : 3;
 	const uint32_t Arow[] = { 0, 1, 2, 2, 2 };
-	const uint32_t Acol[] = { 0, 1, 2, 0, 3 };
+	const uint32_t Acol[] = { 0, 1, 2, 0, u };
 	const F Aval[] = { 1, 1, 1, 1, 5 };
 	const uint32_t Brow[] = { 0, 1, 2 };
-	const uint32_t Bcol[] = { 0, 0, 3 };
+	const uint32_t Bcol[] = { 0, 0, u };
 	const F Bval[] = { 1, 1, 1 };
 	const uint32_t Crow[] = { 0, 1, 2 };
-	const uint32_t Ccol[] = { 1, 2, 4 };
+	const uint32_t Ccol[] = { 1, 2, y };
 	const F Cval[] = { 1, 1, 1 };
-	bool b = S.set(3, 3, 1, Arow, Acol, Aval, 5, Brow, Bcol, Bval, 3, Crow, Ccol, Cval, 3);
+	bool b = S.set(3, publicInput ? 3 : 4, publicInput ? 1 : 0, Arow, Acol, Aval, 5, Brow, Bcol, Bval, 3, Crow, Ccol, Cval, 3);
 	CYBOZU_TEST_ASSERT(b);
 }
 
@@ -286,6 +288,130 @@ CYBOZU_TEST_AUTO(r1cs)
 {
 	testR1CS<BnEngine>();
 	testR1CS<GrumpkinEngine>();
+}
+
+// AZ o BZ - u CZ, evaluated without the sparse matrix or folding helpers.
+template<class F>
+std::vector<F> cubicError(const std::vector<F>& W, const F& u, const std::vector<F>& X)
+{
+	const F& y = X.empty() ? W[3] : X[0];
+	return {
+		W[0] * W[0] - u * W[1],
+		W[1] * W[0] - u * W[2],
+		(W[2] + W[0] + F(5) * u) * u - u * y
+	};
+}
+
+template<class E>
+void testFoldBoundaries()
+{
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef R1CS<E> R;
+	F randomR;
+	setRand(randomR);
+	const F challenges[] = { F(0), F(1), F(-1), F(2), F("0xffffffffffffffffffffffffffffffff"), randomR };
+	const F blinds[] = { F(0), F(-1) };
+	const int uTbl[][2] = { {0, 0}, {0, 1}, {1, 0}, {0, -1}, {2, 3}, {1, 1} };
+	for (bool publicInput : { false, true }) {
+		R1CSShape<F> S;
+		makeCubicShape(S, publicInput);
+		CommitmentKey<G> ck;
+		ck.setup("r1cs.fold.boundaries", S.numVars);
+		for (size_t c = 0; c < sizeof(uTbl) / sizeof(uTbl[0]); c++) {
+			RelaxedR1CSInstance<E> U[2];
+			RelaxedR1CSWitness<E> w[2];
+			for (size_t j = 0; j < 2; j++) {
+				U[j].setDefault(S);
+				w[j].setDefault(S);
+				if (c == 0 || (c == 1 && j == 0) || (c == 2 && j == 1)) continue;
+				U[j].u = uTbl[c][j];
+				const F x = j == 0 ? F(3) : F(-1);
+				w[j].W[0] = x;
+				w[j].W[1] = c == 5 ? x * x : F(-1);
+				w[j].W[2] = c == 5 ? x * x * x : F(2);
+				const F y = c == 5 ? x * x * x + x + F(5) : F(11);
+				if (publicInput) U[j].X[0] = y;
+				else w[j].W[3] = y;
+				w[j].rW = j == 0 ? F(-1) : F(2);
+				w[j].rE = c == 5 ? F(0) : F(3);
+				w[j].E_ = cubicError(w[j].W, U[j].u, U[j].X);
+				CYBOZU_TEST_ASSERT(w[j].commit(U[j].commW, U[j].commE, ck));
+			}
+			CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, U[0], w[0]));
+			CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, U[1], w[1]));
+			std::vector<F> sumW(S.numVars), sumX(S.numIO);
+			for (size_t i = 0; i < sumW.size(); i++) sumW[i] = w[0].W[i] + w[1].W[i];
+			for (size_t i = 0; i < sumX.size(); i++) sumX[i] = U[0].X[i] + U[1].X[i];
+			// Polarization of the quadratic relation gives T independently.
+			std::vector<F> refT = cubicError(sumW, U[0].u + U[1].u, sumX);
+			for (size_t i = 0; i < refT.size(); i++) refT[i] -= w[0].E_[i] + w[1].E_[i];
+			for (const F& rT : blinds) {
+				std::vector<F> T;
+				G commT, refCommT;
+				CYBOZU_TEST_ASSERT(R::commitTrelaxed(T, commT, S, ck, U[0], w[0], U[1], w[1], rT));
+				CYBOZU_TEST_ASSERT(T == refT);
+				CYBOZU_TEST_ASSERT(ck.commit(refCommT, refT, rT));
+				CYBOZU_TEST_EQUAL(commT, refCommT);
+				for (const F& r : challenges) {
+					RelaxedR1CSInstance<E> foldedU = U[0];
+					RelaxedR1CSWitness<E> foldedW = w[0];
+					foldedU.foldRelaxed(U[1], commT, r);
+					foldedW.foldRelaxed(w[1], T, rT, r);
+					CYBOZU_TEST_EQUAL(foldedU.u, U[0].u + r * U[1].u);
+					for (size_t i = 0; i < S.numVars; i++) CYBOZU_TEST_EQUAL(foldedW.W[i], w[0].W[i] + r * w[1].W[i]);
+					for (size_t i = 0; i < S.numIO; i++) CYBOZU_TEST_EQUAL(foldedU.X[i], U[0].X[i] + r * U[1].X[i]);
+					CYBOZU_TEST_ASSERT(foldedW.E_ == cubicError(foldedW.W, foldedU.u, foldedU.X));
+					CYBOZU_TEST_ASSERT(R::isSatRelaxed(S, ck, foldedU, foldedW));
+					if (r.isZero()) {
+						CYBOZU_TEST_ASSERT(foldedU == U[0]);
+						CYBOZU_TEST_ASSERT(foldedW == w[0]);
+					}
+					if (c == 5) {
+						R1CSInstance<E> strictU;
+						R1CSWitness<E> strictW;
+						strictU.commW = U[1].commW;
+						strictU.X = U[1].X;
+						strictW.W = w[1].W;
+						strictW.rW = w[1].rW;
+						CYBOZU_TEST_ASSERT(R::isSat(S, ck, strictU, strictW));
+						std::vector<F> strictT;
+						G strictCommT;
+						CYBOZU_TEST_ASSERT(R::commitT(strictT, strictCommT, S, ck, U[0], w[0], strictU, strictW, rT));
+						CYBOZU_TEST_ASSERT(strictT == T);
+						CYBOZU_TEST_EQUAL(strictCommT, commT);
+						RelaxedR1CSInstance<E> aU = U[0];
+						RelaxedR1CSWitness<E> aW = w[0];
+						aU.fold(strictU, strictCommT, r);
+						aW.fold(strictW, strictT, rT, r);
+						CYBOZU_TEST_ASSERT(aU == foldedU && aW == foldedW);
+					}
+					if (c == 4) {
+						// A residual -1 in the second input becomes -r^2, including r = 0.
+						RelaxedR1CSInstance<E> badU = U[1];
+						RelaxedR1CSWitness<E> badW = w[1];
+						badW.E_[0] += 1;
+						CYBOZU_TEST_ASSERT(badW.commit(badU.commW, badU.commE, ck));
+						RelaxedR1CSInstance<E> aU = U[0];
+						RelaxedR1CSWitness<E> aW = w[0];
+						aU.foldRelaxed(badU, commT, r);
+						aW.foldRelaxed(badW, T, rT, r);
+						const std::vector<F> error = cubicError(aW.W, aU.u, aU.X);
+						for (size_t i = 0; i < error.size(); i++) {
+							CYBOZU_TEST_EQUAL(error[i] - aW.E_[i], i == 0 ? -r * r : F(0));
+						}
+						CYBOZU_TEST_EQUAL(R::isSatRelaxed(S, ck, aU, aW), r.isZero());
+					}
+				}
+			}
+		}
+	}
+}
+
+CYBOZU_TEST_AUTO(foldBoundaries)
+{
+	testFoldBoundaries<BnEngine>();
+	testFoldBoundaries<GrumpkinEngine>();
 }
 
 template<class E>

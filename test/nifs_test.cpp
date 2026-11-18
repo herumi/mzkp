@@ -77,13 +77,13 @@ void makeCubicPair(R1CSInstance<E>& U, R1CSWitness<E>& w, const CommitmentKey<ty
 	CYBOZU_TEST_ASSERT(w.commit(U.commW, ck));
 }
 
-template<class E>
+template<class E, class RO_ = RO<E> >
 void testNIFS()
 {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef R1CS<E> R;
-	typedef NIFS<E> N;
+	typedef NIFS<E, RO_> N;
 	R1CSShape<F> S;
 	makeCubicShape(S);
 	F ppDigest;
@@ -180,6 +180,18 @@ CYBOZU_TEST_AUTO(nifs)
 {
 	testNIFS<BnEngine>();
 	testNIFS<GrumpkinEngine>();
+}
+
+CYBOZU_TEST_AUTO(nifsROScalar)
+{
+	testNIFS<BnEngine, ROScalar<BnEngine> >();
+	testNIFS<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
+}
+
+CYBOZU_TEST_AUTO(nifsROTranscript)
+{
+	testNIFS<BnEngine, ROTranscript<BnEngine> >();
+	testNIFS<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
 }
 
 template<class E, class RO_>
@@ -326,6 +338,7 @@ CYBOZU_TEST_AUTO(nifsRelaxed)
 	testNIFSRelaxed<BnEngine, RO<BnEngine> >();
 	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine> >();
 	testNIFSRelaxed<BnEngine, ROScalar<BnEngine> >();
+	testNIFSRelaxed<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
 	// the SHA-256 version (DirectSNARK)
 	testNIFSRelaxed<BnEngine, ROTranscript<BnEngine> >();
 	testNIFSRelaxed<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
