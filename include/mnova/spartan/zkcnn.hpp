@@ -13,7 +13,7 @@
 	1. The commitments of the two packed polynomials are blinded : Com(P) + r h (h of the commitment key).
 	2. The prover runs the prover of CNNCore, and sends a Pedersen commitment of each message (the field elements between two challenges)
 	   instead of the message : seg_j = sum_k m_{j,k} G_k + r_j h with the same generators G_k for all j.
-	   The challenges are made from these commitments (TranscriptHook).
+	   The challenges are made from these commitments and the lengths of the messages (TranscriptHook).
 	3. The verifier of CNNCore runs with the symbolic field elements (spartan/sym.hpp), where the messages are variables :
 	   its checks become an R1CS over the messages and the auxiliary variables (the products). Its matrices depend on the challenges.
 	   The prover commits the witness W of the R1CS (commW) and proves it by DirectSNARK, which is zero-knowledge.
@@ -30,8 +30,18 @@
 
 	soundness : each message is fixed by its commitment before the next challenge (the binding of the Pedersen commitment
 	with the generators G_k and h), the sigma protocol and the random x, y force W to hold them, and the R1CS is the verifier of CNNCore.
+	- binding : it is that no nontrivial relation among G_k and h is found. For a KZG key (G_k = tau^k G) it is the q-DL assumption,
+	  which is that of the binding of KZG, so the key adds no assumption (h is derived independently of the SRS).
+	- linking : the special soundness of the sigma protocol gives an opening (v, rv) of sum_j x^j seg_j with sum_k y^k v_k = S.
+	  With the row of the R1CS and the random y, v_k = sum_{j : len_j > k} x^j W_{j,k} for all k, so the elements of the opening
+	  after the length of a message are zero. The openings of each seg_j are extracted by rewinding :
+	  numSeg accepting transcripts of distinct x (two challenges of the sigma protocol for each) and the inverse of the Vandermonde matrix.
+	  The extractor loses a polynomial factor.
 	zero knowledge : the commitments are perfectly hiding, S and P* are uniformly random, the sigma protocol is honest-verifier
 	zero-knowledge, and DirectSNARK is zero-knowledge.
+	- It is in the programmable random oracle model as usual for Fiat-Shamir : the simulator programs the oracle for
+	  the challenge c (commMask is sent before it), the challenge of the sigma protocol, and the folding challenge of DirectSNARK.
+	- S is uniformly random only if x != 0 (the coefficient of the last message is a power of x). The prover fails for x = 0 (probability 1/p).
 
 	The commitment of the model is hiding, so the verifier can not recompute it from the weights : as in CNNArgument, it is not checked that
 	the committed polynomial is a well-formed model (zero in the padded entries, small integers), and the function which is proved is that of
@@ -185,6 +195,23 @@ struct ZKCNNArgumentT {
 			return w.pos;
 		}
 	};
+	/*
+		an upper bound of the size of the skeleton of a proof for the model.
+		The skeleton is read before the checks of its sizes, and each byte of it may become a variable,
+		so the verifier rejects a longer one at first (the limit of Proof::load is that of the format, which is much larger).
+		v bounds the number of the rounds of every sum-check. A round is at most 8 + 5 bytes (the length and the coefficients of degree <= 5).
+		- the lookup : two FracSumProof of at most v layers, the layer i has i rounds : less than 2 * 13 * v^2 / 2 + O(v)
+		- a layer : ev (at most 3 + MaxMsgLen elements), and two sum-checks of at most v rounds
+		- the opening : a sum-check of at most v rounds
+	*/
+	static size_t maxSkelSize(const Model& model)
+	{
+		size_t n = std::max(model.keySize(), model.layLook.size());
+		n = std::max(n, model.input.paddedSize());
+		if (!model.table.empty()) n = std::max(n, model.table[0].size());
+		const size_t v = log2ceil(n) + 2;
+		return 32 * v * v + model.layers.size() * (32 * v + 256) + 1024;
+	}
 	static bool setup(ProverKey& pk, VerifierKey& vk, const CommitmentKey<G>& ck)
 	{
 		if (!Base::setup(pk.ee, vk, ck)) return false;
@@ -207,6 +234,16 @@ struct ZKCNNArgumentT {
 		return Base::eval(output, model, weights, input);
 	}
 private:
+	/*
+		a message is absorbed as its length and its commitment :
+		the length is fixed before the next challenge as the value is (the skeleton of the proof is not absorbed by itself).
+	*/
+	static void absorbSeg(Transcript<F>& T, const char *label, size_t n, const G& C)
+	{
+		const uint64_t n64 = n;
+		T.absorbBytes(label, &n64, sizeof(n64));
+		T.absorbPoint(label, C);
+	}
 	// the prover commits each message and absorbs the commitment
 	struct Hook : TranscriptHook<F> {
 		const CommitmentKey<G>& ck;
@@ -231,7 +268,7 @@ private:
 			blinds.push_back(r);
 			segs.push_back(C);
 			sizes.push_back(n);
-			T.absorbPoint(label, C);
+			absorbSeg(T, label, n, C);
 		}
 	};
 	// the symbolic verifier takes the commitments of the messages
@@ -243,7 +280,7 @@ private:
 		bool absorbMessage(const char *label, size_t n)
 		{
 			if (n > MaxMsgLen || pos >= segs.size()) return false;
-			T.absorbPoint(label, segs[pos++]);
+			absorbSeg(T, label, n, segs[pos++]);
 			return true;
 		}
 		void squeeze(const char *label, F& out) { T.squeeze(label, out); }
@@ -266,6 +303,7 @@ private:
 	*/
 	static bool replay(Replay& R, const Proof& proof, const Model& model, const G& commModel, const Vec& in, const Vec& out, Transcript<F>& T)
 	{
+		if (proof.skel.size() > maxSkelSize(model)) return false;
 		Base::startTranscript(T, model, commModel, in, out, proof.commWit);
 		IO io(T, proof.segs);
 		SymCtx<F>& ctx = R.ctx;
@@ -497,6 +535,8 @@ public:
 			F x;
 			T3.squeeze("zx", x);
 			T3.squeeze("zy", y);
+			// sum is uniformly random by the coefficient x^(numSeg - 1) of the last message : x = 0 would reveal a combination of the first message
+			if (x.isZero()) return false;
 			proof.sum.clear();
 			F px = 1;
 			size_t pos = 0;

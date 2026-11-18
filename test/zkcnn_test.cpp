@@ -336,6 +336,23 @@ void testZK(const char *name, const CommitmentKey<G>& ck, const TensorShape& in,
 		std::swap(bad.segs[0], bad.segs[1]);
 		CYBOZU_TEST_ASSERT(!ZA::verify(bad, vk, ck, model, pm.comm, input, output));
 		// the skeleton
+		CYBOZU_TEST_ASSERT(proof.skel.size() * 2 <= ZA::maxSkelSize(model)); // the bound has a margin
+		{
+			// a long skeleton (the first vector is extended) is rejected before it is read
+			bad = proof;
+			const size_t add = ZA::maxSkelSize(model) + 1 - bad.skel.size();
+			for (size_t off = 0; off + 8 <= bad.skel.size(); off++) {
+				uint64_t len;
+				memcpy(&len, &bad.skel[off], 8);
+				if (len == 0 || len > 100) continue;
+				len += add;
+				memcpy(&bad.skel[off], &len, 8);
+				bad.skel.insert(bad.skel.begin() + off + 8, add, 0);
+				break;
+			}
+			CYBOZU_TEST_EQUAL(bad.skel.size(), ZA::maxSkelSize(model) + 1);
+			CYBOZU_TEST_ASSERT(!ZA::verify(bad, vk, ck, model, pm.comm, input, output));
+		}
 		bad = proof;
 		bad.skel.pop_back();
 		CYBOZU_TEST_ASSERT(!ZA::verify(bad, vk, ck, model, pm.comm, input, output));
