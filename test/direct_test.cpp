@@ -204,6 +204,136 @@ CYBOZU_TEST_AUTO(cubic)
 	testCubic<GrumpkinEngine>();
 }
 
+/*
+	the forgery by the empty round polynomials (fixed by a1bbbd5) : a proof of an arbitrary public input without a witness.
+	SumcheckProof::verify replaced the claim by 0 for an empty round polynomial, so all the three sum-checks end with e = 0.
+	outer : claimAz = claimBz = claimCz = evalE = 0
+	inner : evalW is chosen after ry such that z~(ry) = 0
+	batch : evalsBatch = (0, 0)
+	All the commitments and the blinding factors are zero, so the folded commitment is zero and the zero polynomial is opened honestly.
+	The proof satisfies all the checks of the verifier except those of the round polynomials.
+*/
+template<class E>
+void testForgeEmptyRound()
+{
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef DirectSNARKT<E> DS;
+	typedef typename DS::PP PP;
+	typedef RelaxedR1CSSNARK<E> SN;
+	CubicCircuit<F> c;
+	c.set(F(3));
+	PP pp;
+	CYBOZU_TEST_ASSERT(pp.setup(c));
+	typename DS::ProverKey pk;
+	typename DS::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(DS::setup(pk, vk, pp));
+	// the statement which the forger has no witness of
+	std::vector<F> X(1, F(12345));
+	DS ds;
+	ds.commW.clear();
+	ds.Ur.commW.clear();
+	ds.Ur.commE.clear();
+	ds.Ur.u = 7;
+	ds.Ur.X.clear();
+	ds.T.clear();
+	ds.blindW.clear();
+	ds.blindE.clear();
+	F zero;
+	zero.clear();
+	// the folded instance which the verifier computes
+	RelaxedR1CSInstance<E> Un;
+	{
+		RelaxedR1CSInstance<E> U1;
+		R1CSInstance<E> u;
+		u.commW = ds.commW;
+		u.X = X;
+		U1.setFromR1CS(u);
+		RelaxedR1CSInstance<E> Uz = ds.Ur;
+		Uz.X.assign(pp.shape.numIO, zero);
+		DS::NIFS::verify(Un, pp.digestF, U1, Uz, ds.T);
+		Un.derandomize(pp.ck.h, ds.blindW, ds.blindE);
+	}
+	// the transcript of RelaxedR1CSSNARK::verify with the empty round polynomials
+	const R1CSShape<F>& S = vk.vk.S;
+	const size_t nx = log2ceil(S.numCons);
+	const size_t nvLog = log2ceil(S.numVars);
+	const size_t ny = nvLog + 1;
+	const size_t n = std::max(nvLog, nx);
+	typename SN::Proof& pr = ds.snark;
+	Transcript<F> T("RelaxedR1CSSNARK");
+	T.absorb("vk", vk.vk.digest);
+	T.absorb("U", Un);
+	std::vector<F> tau(nx);
+	T.squeeze("t", tau.data(), nx);
+	const std::vector<F> empty;
+	struct Local {
+		static void rounds(std::vector<F>& r, size_t n, Transcript<F>& T)
+		{
+			const std::vector<F> empty;
+			r.resize(n);
+			for (size_t j = 0; j < n; j++) {
+				T.absorb("p", empty);
+				T.squeeze("c", r[j]);
+			}
+		}
+	};
+	std::vector<F> rx, ry, rb;
+	pr.scOuter.polys.assign(nx, empty);
+	Local::rounds(rx, nx, T);
+	pr.claimAz.clear();
+	pr.claimBz.clear();
+	pr.claimCz.clear();
+	pr.evalE.clear();
+	{
+		const F v[4] = { pr.claimAz, pr.claimBz, pr.claimCz, pr.evalE };
+		T.absorb("claims_outer", v, 4);
+	}
+	F r;
+	T.squeeze("r", r);
+	pr.scInner.polys.assign(ny, empty);
+	Local::rounds(ry, ny, T);
+	// (1 - ry[0]) evalW + ry[0] (u, X)~(ry[1..]) = 0
+	{
+		std::vector<F> uX(1 + Un.X.size());
+		uX[0] = Un.u;
+		for (size_t i = 0; i < Un.X.size(); i++) uX[1 + i] = Un.X[i];
+		const F evalX = SparsePoly<F>::evaluate(nvLog, uX.data(), uX.size(), ry.data() + 1);
+		F d = F(1) - ry[0];
+		F::inv(d, d);
+		pr.evalW = -(ry[0] * evalX) * d;
+	}
+	T.absorb("w", pr.evalW);
+	T.squeeze("r", r);
+	pr.scBatch.polys.assign(n, empty);
+	Local::rounds(rb, n, T);
+	pr.evalsBatch.assign(2, zero);
+	T.absorb("l", pr.evalsBatch);
+	F cc;
+	T.squeeze("c", cc);
+	G comm;
+	G::mul(comm, Un.commE, cc);
+	comm += Un.commW;
+	CYBOZU_TEST_ASSERT(comm.isZero());
+	const std::vector<F> poly(size_t(1) << n, zero);
+	typename IPA<G>::ProverKey ipk;
+	CYBOZU_TEST_ASSERT(IPA<G>::prove(pr.ee, pp.ck, ipk, T, comm, poly, rb, zero));
+	CYBOZU_TEST_ASSERT(!ds.verify(vk, pp, X));
+	// each sum-check rejects the empty round polynomials by itself
+	F e;
+	std::vector<F> rr;
+	Transcript<F> T2("test");
+	CYBOZU_TEST_ASSERT(!pr.scOuter.verify(e, rr, zero, nx, 3, T2));
+	CYBOZU_TEST_ASSERT(!pr.scInner.verify(e, rr, zero, ny, 2, T2));
+	CYBOZU_TEST_ASSERT(!pr.scBatch.verify(e, rr, zero, n, 2, T2));
+}
+
+CYBOZU_TEST_AUTO(forgeEmptyRound)
+{
+	testForgeEmptyRound<BnEngine>();
+	testForgeEmptyRound<GrumpkinEngine>();
+}
+
 template<class DS>
 void testPreimage(const char *name, const DirectPublicParams& pp, const PreimageCircuit& c)
 {
