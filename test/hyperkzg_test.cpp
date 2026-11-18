@@ -460,6 +460,54 @@ CYBOZU_TEST_AUTO(divideByLinear)
 	}
 }
 
+// an SRS whose generator of G1 is not the base point of the curve : tau^i (s G)
+template<class HK>
+void testOtherGenerator(size_t ell)
+{
+	const size_t n = size_t(1) << ell;
+	KZGSRS srs;
+	srs.setupInsecure(n);
+	F s;
+	setRand(s);
+	for (size_t i = 0; i < n; i++) srs.tauG1[i] *= s;
+	CYBOZU_TEST_ASSERT(srs.isValid());
+	CYBOZU_TEST_ASSERT(srs.tauG1[0] != BnEngine::getBasePoint());
+	std::vector<uint8_t> g2;
+	srs.getG2Bytes(g2);
+	CommitmentKey<mcl::G1> ck;
+	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, n, "hk"));
+	typename HK::ProverKey pk;
+	typename HK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(HK::setup(pk, vk, ck));
+	std::vector<F> poly(n), point(ell);
+	for (size_t i = 0; i < n; i++) setRand(poly[i]);
+	for (size_t i = 0; i < ell; i++) setRand(point[i]);
+	F zero;
+	zero.clear();
+	mcl::G1 comm;
+	CYBOZU_TEST_ASSERT(ck.commit(comm, poly, zero));
+	F eval = MultilinearPoly<F>(poly).evaluate(point);
+	typename HK::Proof proof;
+	Transcript<F> tp("hk");
+	CYBOZU_TEST_ASSERT(HK::prove(proof, ck, pk, tp, comm, poly, point, eval));
+	{
+		Transcript<F> tv("hk");
+		CYBOZU_TEST_ASSERT(HK::verify(vk, ck, tv, comm, point, eval, proof));
+	}
+	{
+		Transcript<F> tv("hk");
+		CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, tv, comm, point, eval + F(1), proof));
+	}
+}
+
+CYBOZU_TEST_AUTO(otherGenerator)
+{
+	for (size_t ell = 1; ell <= 4; ell++) {
+		testOtherGenerator<HyperKZG<BnEngine> >(ell);
+		testOtherGenerator<HyperKZGc1<BnEngine> >(ell);
+	}
+}
+
 CYBOZU_TEST_AUTO(hyperkzg)
 {
 	typedef HyperKZG<BnEngine> HK2;

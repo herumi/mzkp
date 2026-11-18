@@ -424,8 +424,9 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 		T.absorbPoint("W", proof.w[1]);
 		return true;
 	}
-	static bool verify(const VerifierKey& vk, const CommitmentKey<G>& /*ck*/, Transcript<F>& T, const G& comm, const std::vector<F>& point, const F& eval, const Proof& proof)
+	static bool verify(const VerifierKey& vk, const CommitmentKey<G>& ck, Transcript<F>& T, const G& comm, const std::vector<F>& point, const F& eval, const Proof& proof)
 	{
+		if (ck.gen.empty()) return false;
 		F u[3], c[3];
 		std::vector<G> pts;
 		std::vector<F> sc;
@@ -443,7 +444,8 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 		sc.push_back(neg);
 		pts.push_back(proof.w[1]);
 		sc.push_back(z);
-		pts.push_back(E::getBasePoint());
+		// G is the generator of the key (tau^0 G), which need not be the base point of the curve
+		pts.push_back(ck.gen[0]);
 		F::neg(neg, Rz);
 		sc.push_back(neg);
 		G L;
