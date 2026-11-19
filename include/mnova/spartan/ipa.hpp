@@ -8,8 +8,10 @@
 
 	Proves <a, b> = eval for comm = <a, G> (no blinding factor) where a is the polynomial (evaluations on the cube) and b = eq~(point, .).
 	The extra generator Q = r h uses the blinding generator h of the commitment key (the committed polynomials are derandomized).
-	The prover does not fold the generators explicitly : L and R of each round are MSMs over the original generators with the accumulated weights.
+	By default the prover does not fold the generators explicitly : L and R of each round are MSMs over the original generators with the accumulated weights.
+	MNOVA_IPA_FOLD (experimental) folds them after the given numbers of rounds. The proof does not depend on it.
 */
+#include <string.h>
 #include <mnova/transcript.hpp>
 #include <mnova/spartan/poly.hpp>
 
@@ -45,6 +47,30 @@ struct IPA {
 		out = local::innerProduct(a, b, n);
 	}
 	/*
+		the MSM for the sizes mcl does not run in parallel (n < 2048 = MCL_MSM_PAR_MIN_CHUNK) :
+		split the points into at most getNumThreads() chunks of at least 16 points and add the partial MSMs
+	*/
+	static void msmSmall(G& out, const G *pts, const F *sc, size_t n)
+	{
+		const size_t nt = getNumThreads();
+		size_t numChunk = n / 16;
+		if (numChunk > nt) numChunk = nt;
+		if (n >= 2048 || numChunk <= 1) {
+			local::msm(out, pts, sc, n);
+			return;
+		}
+		std::vector<G> part(numChunk);
+		parallelFor(numChunk, 1, [&](size_t begin, size_t end, size_t) {
+			for (size_t c = begin; c < end; c++) {
+				const size_t lo = n * c / numChunk;
+				const size_t hi = n * (c + 1) / numChunk;
+				local::msm(part[c], pts + lo, sc + lo, hi - lo);
+			}
+		});
+		out = part[0];
+		for (size_t c = 1; c < numChunk; c++) out += part[c];
+	}
+	/*
 		prove : comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
 		return false if the sizes do not match
 	*/
@@ -63,17 +89,12 @@ struct IPA {
 		local::PoolGuard<F> ga(a), gb(b);
 		local::poolCopy(a, poly);
 		EqPoly<F>::evals(b, point);
-		// weight[k] : the coefficient of the original generator G_k in the current folded generator at index idx[k]
-		std::vector<F> weight;
-		std::vector<uint32_t> idx;
-		local::PoolGuard<F> gw(weight);
-		local::PoolGuard<uint32_t> gi(idx);
-		local::poolTake(weight, n);
-		local::poolTake(idx, n);
-		for (size_t k = 0; k < n; k++) {
-			weight[k] = 1;
-			idx[k] = uint32_t(k);
-		}
+		/*
+			The current generators are base[0..nb), nb = cnt m where m is the current size of a and b.
+			The folded generator i (i < m) is sum_{t < cnt} wt[t] base[i + t m] :
+			the weight depends only on the block t because the folding halves the index each round.
+		*/
+		std::vector<F> wt(1, F(1)), wt2;
 		const size_t rounds = point.size();
 		proof.L.resize(rounds);
 		proof.R.resize(rounds);
@@ -81,11 +102,22 @@ struct IPA {
 		std::vector<F> sc;
 		local::PoolGuard<G> gp(pts);
 		local::PoolGuard<F> gs(sc);
-		local::poolTake(pts, n);
-		local::poolTake(sc, n);
-		// experiment : fold the generators every K rounds (MNOVA_IPA_FOLD=K, 0 : never)
-		static const size_t K = []{ const char *e = getenv("MNOVA_IPA_FOLD"); return e ? size_t(atoi(e)) : size_t(0); }();
-		const G *base = ck.gen.data(); // the current generators (nb points), weight and idx are relative to them
+		local::poolTake(pts, n / 2);
+		local::poolTake(sc, n / 2);
+		// experiment : fold the generators after K rounds (MNOVA_IPA_FOLD=K or K1,K2,... : the last one repeats, 0 : never)
+		static const std::vector<size_t> Ks = []{
+			std::vector<size_t> v;
+			const char *e = getenv("MNOVA_IPA_FOLD");
+			while (e && *e) {
+				v.push_back(size_t(atoi(e)));
+				e = strchr(e, ',');
+				if (e) e++;
+			}
+			if (v.empty()) v.push_back(0);
+			return v;
+		}();
+		size_t kPos = 0, sinceFold = 0;
+		const G *base = ck.gen.data(); // the current generators (nb points)
 		size_t nb = n;
 		std::vector<G> gbuf[2];
 		local::PoolGuard<G> gg0(gbuf[0]), gg1(gbuf[1]);
@@ -93,30 +125,35 @@ struct IPA {
 		size_t m = n;
 		for (size_t j = 0; j < rounds; j++) {
 			const size_t half = m / 2;
+			const size_t cnt = nb / m;
 			F cL, cR;
 			innerProduct(cL, a.data(), b.data() + half, half); // <aL, bR>
 			innerProduct(cR, a.data() + half, b.data(), half); // <aR, bL>
-			// L = <aL, G_R> + cL Q, R = <aR, G_L> + cR Q over the original generators
+			// L = <aL, G_R> + cL Q, R = <aR, G_L> + cR Q
 			G L, R;
-			// the generators with idx >= half (for L) are the k with bit j of k set (the folding halves the index each round)
-			pts.clear();
-			sc.clear();
-			for (size_t k = 0; k < nb; k++) {
-				if (idx[k] >= half) {
-					pts.push_back(base[k]);
-					sc.push_back(a[idx[k] - half] * weight[k]);
+			if (cnt == 1 && wt[0].isOne()) {
+				msmSmall(L, base + half, a.data(), half);
+				msmSmall(R, base, a.data() + half, half);
+			} else {
+				const size_t num = cnt * half;
+				G *pp = pts.data();
+				F *ps = sc.data();
+				const F *pa = a.data();
+				const F *pw = wt.data();
+				for (int lr = 0; lr < 2; lr++) {
+					const size_t offP = lr == 0 ? half : 0; // the half of the generators
+					const size_t offA = lr == 0 ? 0 : half; // the half of a
+					parallelFor(num, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+						for (size_t q = begin; q < end; q++) {
+							const size_t t = q / half;
+							const size_t i = q % half;
+							pp[q] = base[t * m + offP + i];
+							F::mul(ps[q], pa[offA + i], pw[t]);
+						}
+					});
+					msmSmall(lr == 0 ? L : R, pp, ps, num);
 				}
 			}
-			local::msm(L, pts.data(), sc.data(), pts.size());
-			pts.clear();
-			sc.clear();
-			for (size_t k = 0; k < nb; k++) {
-				if (idx[k] < half) {
-					pts.push_back(base[k]);
-					sc.push_back(a[half + idx[k]] * weight[k]);
-				}
-			}
-			local::msm(R, pts.data(), sc.data(), pts.size());
 			G t;
 			G::mul(t, Q, cL);
 			L += t;
@@ -147,32 +184,27 @@ struct IPA {
 			}
 			a.resize(half);
 			b.resize(half);
-			{
-				F *pw = weight.data();
-				uint32_t *pi = idx.data();
-				parallelFor(nb, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
-					for (size_t k = begin; k < end; k++) {
-						if (pi[k] < half) {
-							pw[k] *= rInv;
-						} else {
-							pw[k] *= r;
-							pi[k] -= uint32_t(half);
-						}
-					}
-				});
+			// the block t splits into 2t (the lower half, rInv) and 2t + 1 (the upper half, r)
+			wt2.resize(cnt * 2);
+			for (size_t t = 0; t < cnt; t++) {
+				F::mul(wt2[t * 2], wt[t], rInv);
+				F::mul(wt2[t * 2 + 1], wt[t], r);
 			}
+			wt.swap(wt2);
 			m = half;
-			if (K > 0 && (j + 1) % K == 0 && m > 1 && nb > m) {
-				// new generator i = sum_{k = i mod m} weight[k] base[k]
+			sinceFold++;
+			const size_t K = Ks[kPos];
+			if (K > 0 && sinceFold >= K && m > 1) {
+				// new generator i = sum_t wt[t] base[i + t m]
 				std::vector<G>& ng = gbuf[gsel];
 				local::poolTake(ng, m);
-				const size_t cnt = nb / m;
+				const size_t c2 = nb / m;
 				G *png = ng.data();
-				F *pw = weight.data();
-				if (cnt == 2) {
-					// weight[k] is constant on each half : ng[i] = base[i] + (wR / wL) base[m + i] with the weight wL
+				const F *pw = wt.data();
+				if (c2 == 2) {
+					// ng[i] = base[i] + (wt[1] / wt[0]) base[m + i] with the weight wt[0]
 					F ratio;
-					F::div(ratio, pw[m], pw[0]);
+					F::div(ratio, pw[1], pw[0]);
 					parallelFor(m, 16, [&](size_t begin, size_t end, size_t) {
 						for (size_t i = begin; i < end; i++) {
 							G t;
@@ -181,25 +213,23 @@ struct IPA {
 						}
 						G::normalizeVec(png + begin, png + begin, end - begin);
 					});
+					wt.resize(1);
 				} else {
 					parallelFor(m, 1, [&](size_t begin, size_t end, size_t) {
-						std::vector<G> p(cnt);
-						std::vector<F> w(cnt);
+						std::vector<G> p(c2);
 						for (size_t i = begin; i < end; i++) {
-							for (size_t t = 0; t < cnt; t++) {
-								p[t] = base[i + t * m];
-								w[t] = pw[i + t * m];
-							}
-							local::msm(png[i], p.data(), w.data(), cnt);
+							for (size_t t = 0; t < c2; t++) p[t] = base[i + t * m];
+							local::msm(png[i], p.data(), pw, c2);
 						}
 						G::normalizeVec(png + begin, png + begin, end - begin);
 					});
-					for (size_t i = 0; i < m; i++) pw[i] = 1;
+					wt.assign(1, F(1));
 				}
 				base = png;
 				nb = m;
 				gsel ^= 1;
-				for (size_t k = 0; k < m; k++) idx[k] = uint32_t(k);
+				sinceFold = 0;
+				if (kPos + 1 < Ks.size()) kPos++;
 			}
 		}
 		proof.aHat = a[0];
