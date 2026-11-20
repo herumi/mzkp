@@ -8,8 +8,8 @@
 
 	Proves <a, b> = eval for comm = <a, G> (no blinding factor) where a is the polynomial (evaluations on the cube) and b = eq~(point, .).
 	The extra generator Q = r h uses the blinding generator h of the commitment key (the committed polynomials are derandomized).
-	By default the prover does not fold the generators explicitly : L and R of each round are MSMs over the original generators with the accumulated weights.
-	MNOVA_IPA_FOLD (experimental) folds them after the given numbers of rounds. The proof does not depend on it.
+	The prover folds the generators every 3 rounds : L and R of the rounds between the foldings are MSMs over the current generators with the accumulated weights.
+	MNOVA_IPA_FOLD=K or K1,K2,... (experimental) changes the numbers of rounds (0 : never fold). The proof does not depend on it.
 */
 #include <string.h>
 #include <mnova/transcript.hpp>
@@ -104,7 +104,7 @@ struct IPA {
 		local::PoolGuard<F> gs(sc);
 		local::poolTake(pts, n / 2);
 		local::poolTake(sc, n / 2);
-		// experiment : fold the generators after K rounds (MNOVA_IPA_FOLD=K or K1,K2,... : the last one repeats, 0 : never)
+		// fold the generators after K rounds (default 3. MNOVA_IPA_FOLD=K or K1,K2,... : the last one repeats, 0 : never)
 		static const std::vector<size_t> Ks = []{
 			std::vector<size_t> v;
 			const char *e = getenv("MNOVA_IPA_FOLD");
@@ -113,7 +113,7 @@ struct IPA {
 				e = strchr(e, ',');
 				if (e) e++;
 			}
-			if (v.empty()) v.push_back(0);
+			if (v.empty()) v.push_back(3);
 			return v;
 		}();
 		size_t kPos = 0, sinceFold = 0;
