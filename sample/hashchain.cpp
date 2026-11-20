@@ -15,13 +15,14 @@
 */
 #include <mnova/mnova.hpp>
 #include <cybozu/option.hpp>
+#include <cybozu/mmap.hpp>
+#include <memory>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
 #include <vector>
 #include <fstream>
-#include <iterator>
 #include <chrono>
 
 using namespace mnova;
@@ -134,7 +135,7 @@ bool compress(std::vector<uint8_t>& cbuf, const PublicParams& pp, const Recursiv
 }
 
 template<class CS>
-bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const std::vector<uint8_t>& cbuf, uint64_t numSteps, const std::vector<F>& z0)
+bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const uint8_t *cbuf, size_t csize, uint64_t numSteps, const std::vector<F>& z0)
 {
 	typename CS::ProverKey pk;
 	typename CS::VerifierKey vk;
@@ -143,7 +144,7 @@ bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const std::
 		return false;
 	}
 	CS cs;
-	if (cs.deserialize(cbuf.data(), cbuf.size()) != cbuf.size()) {
+	if (cs.deserialize(cbuf, csize) != csize) {
 		fprintf(stderr, "deserialize failed (broken compressed proof)\n");
 		return false;
 	}
@@ -226,30 +227,20 @@ int prove(uint64_t numSteps, size_t k, const F& x0, const char *file, const char
 	return 0;
 }
 
-static bool readFile(std::vector<uint8_t>& buf, const std::string& file)
-{
-	std::ifstream ifs(file.c_str(), std::ios::binary);
-	if (!ifs) return false;
-	buf.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
-	return true;
-}
-
 int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const char *kzgArg, bool preprocessing, bool c2)
 {
 	HashChainCircuit step(k);
 	PublicParams pp;
 	if (!setup(pp, step, kzgArg, preprocessing)) return 1;
-	std::vector<uint8_t> buf;
-	if (!readFile(buf, file)) {
-		fprintf(stderr, "can't read %s\n", file);
-		return 1;
-	}
+	cybozu::Mmap m(file); // throw if the file is not found
+	const uint8_t *buf = reinterpret_cast<const uint8_t*>(m.get());
+	const size_t size = size_t(m.size());
 	RecursiveSNARK snark;
-	if (snark.deserialize(buf.data(), buf.size()) != buf.size()) {
+	if (snark.deserialize(buf, size) != size) {
 		fprintf(stderr, "deserialize failed (broken proof)\n");
 		return 1;
 	}
-	printf("IVC proof       : %s (%zu bytes, %llu steps)\n", file, buf.size(), (unsigned long long)snark.numSteps());
+	printf("IVC proof       : %s (%zu bytes, %llu steps)\n", file, size, (unsigned long long)snark.numSteps());
 	std::vector<F> z0(1, x0), zOut;
 	Clock clk;
 	clk.begin();
@@ -259,17 +250,24 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const cha
 	if (!ok) return 1;
 	// the compressed proof
 	std::string cfile = std::string(file) + ".z";
-	std::vector<uint8_t> cbuf;
-	if (readFile(cbuf, cfile)) {
-		printf("compressed proof: %s (%zu bytes, %s)\n", cfile.c_str(), cbuf.size(), kindName(pp, preprocessing, c2));
+	// the compressed proof is optional
+	std::unique_ptr<cybozu::Mmap> cm;
+	try {
+		cm.reset(new cybozu::Mmap(cfile));
+	} catch (std::exception&) {
+	}
+	if (cm) {
+		const uint8_t *cbuf = reinterpret_cast<const uint8_t*>(cm->get());
+		const size_t csize = size_t(cm->size());
+		printf("compressed proof: %s (%zu bytes, %s)\n", cfile.c_str(), csize, kindName(pp, preprocessing, c2));
 		std::vector<F> zOut2;
 		bool ok2 = false;
 		if (preprocessing) {
-			ok2 = c2 ? verifyCompressed<CompressedSNARKPPc2>(zOut2, pp, cbuf, numSteps, z0) : verifyCompressed<CompressedSNARKPP>(zOut2, pp, cbuf, numSteps, z0);
+			ok2 = c2 ? verifyCompressed<CompressedSNARKPPc2>(zOut2, pp, cbuf, csize, numSteps, z0) : verifyCompressed<CompressedSNARKPP>(zOut2, pp, cbuf, csize, numSteps, z0);
 		} else if (pp.isKZG()) {
-			ok2 = c2 ? verifyCompressed<CompressedSNARKKZGc2>(zOut2, pp, cbuf, numSteps, z0) : verifyCompressed<CompressedSNARKKZG>(zOut2, pp, cbuf, numSteps, z0);
+			ok2 = c2 ? verifyCompressed<CompressedSNARKKZGc2>(zOut2, pp, cbuf, csize, numSteps, z0) : verifyCompressed<CompressedSNARKKZG>(zOut2, pp, cbuf, csize, numSteps, z0);
 		} else {
-			ok2 = verifyCompressed<CompressedSNARK>(zOut2, pp, cbuf, numSteps, z0);
+			ok2 = verifyCompressed<CompressedSNARK>(zOut2, pp, cbuf, csize, numSteps, z0);
 		}
 		if (!ok2 || zOut2 != zOut) return 1;
 	}
@@ -286,7 +284,7 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const cha
 }
 
 int main(int argc, char *argv[])
-{
+try {
 	std::string cmd, x0Str, file, ptau;
 	uint64_t numSteps;
 	size_t k;
@@ -320,4 +318,7 @@ int main(int argc, char *argv[])
 	const char *kzgArg = kzg ? "kzg" : ptau.empty() ? 0 : ptau.c_str();
 	if (cmd == "prove") return prove(numSteps, k, x0, file.c_str(), kzgArg, preprocessing, c2);
 	return verify(numSteps, k, x0, file.c_str(), kzgArg, preprocessing, c2);
+} catch (std::exception& e) {
+	fprintf(stderr, "error : %s\n", e.what());
+	return 1;
 }

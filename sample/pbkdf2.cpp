@@ -17,13 +17,13 @@
 #include <mnova/mnova.hpp>
 #include <mnova/pbkdf2.hpp>
 #include <cybozu/option.hpp>
+#include <cybozu/mmap.hpp>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
 #include <vector>
 #include <fstream>
-#include <iterator>
 #include <chrono>
 
 using namespace mnova;
@@ -307,18 +307,19 @@ int verify(const std::string& dkHex, const std::string& salt, uint64_t numIter, 
 	PublicParams pp;
 	KZGSRS srs;
 	if (!setup(pp, srs, step, kzgArg)) return 1;
-	std::ifstream ifs(file, std::ios::binary);
-	std::vector<uint8_t> buf((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-	if (!ifs || buf.size() <= HEADER_BYTES) {
-		fprintf(stderr, "can't read %s\n", file);
+	cybozu::Mmap m(file); // throw if the file is not found
+	const uint8_t *buf = reinterpret_cast<const uint8_t*>(m.get());
+	const size_t size = size_t(m.size());
+	if (size <= HEADER_BYTES) {
+		fprintf(stderr, "%s is too small\n", file);
 		return 1;
 	}
 	F comm;
-	if (comm.deserialize(buf.data(), COMM_BYTES) != COMM_BYTES) {
+	if (comm.deserialize(buf, COMM_BYTES) != COMM_BYTES) {
 		fprintf(stderr, "bad commitment\n");
 		return 1;
 	}
-	printf("proof           : %s (%zu bytes, %s)\n", file, buf.size(), pp.isKZG() ? "HyperKZG" : "IPA");
+	printf("proof           : %s (%zu bytes, %s)\n", file, size, pp.isKZG() ? "HyperKZG" : "IPA");
 	std::vector<F> z0, zOut;
 	if (!Pbkdf2::makeZ0(z0, salt.data(), salt.size(), comm)) {
 		fprintf(stderr, "the salt is too long (max %zu bytes)\n", size_t(Pbkdf2::MAX_SALT_BYTES));
@@ -326,7 +327,7 @@ int verify(const std::string& dkHex, const std::string& salt, uint64_t numIter, 
 	}
 	size_t keySize = 0;
 	for (size_t i = 0; i < 4; i++) keySize |= size_t(buf[COMM_BYTES + i]) << (8 * i);
-	if (keySize >= buf.size() - HEADER_BYTES) {
+	if (keySize >= size - HEADER_BYTES) {
 		fprintf(stderr, "bad size of the key proof\n");
 		return 1;
 	}
@@ -334,11 +335,11 @@ int verify(const std::string& dkHex, const std::string& salt, uint64_t numIter, 
 		Pbkdf2Sha256KeyCircuit kc;
 		DirectPublicParams kpp;
 		if (!setupKey(kpp, kc, srs, pp.isKZG())) return 1;
-		const uint8_t *kp = buf.data() + HEADER_BYTES;
+		const uint8_t *kp = buf + HEADER_BYTES;
 		if (!(pp.isKZG() ? verifyKey<DirectSNARKKZG>(kpp, kp, keySize, comm) : verifyKey<DirectSNARK>(kpp, kp, keySize, comm))) return 1;
 	}
-	const uint8_t *p = buf.data() + HEADER_BYTES + keySize;
-	const size_t n = buf.size() - HEADER_BYTES - keySize;
+	const uint8_t *p = buf + HEADER_BYTES + keySize;
+	const size_t n = size - HEADER_BYTES - keySize;
 	if (!(pp.isKZG() ? verifyCompressed<CompressedSNARKKZG>(zOut, pp, p, n, numIter, z0) : verifyCompressed<CompressedSNARK>(zOut, pp, p, n, numIter, z0))) return 1;
 	uint8_t dk[32];
 	if (!Pbkdf2::getDK(dk, zOut)) {
@@ -352,7 +353,7 @@ int verify(const std::string& dkHex, const std::string& salt, uint64_t numIter, 
 }
 
 int main(int argc, char *argv[])
-{
+try {
 	std::string cmd, password, salt, dk, file, ptau;
 	uint64_t numIter;
 	bool kzg;
@@ -377,4 +378,7 @@ int main(int argc, char *argv[])
 	const char *kzgArg = kzg ? "kzg" : ptau.empty() ? 0 : ptau.c_str();
 	if (cmd == "prove") return prove(password, salt, numIter, file.c_str(), kzgArg);
 	return verify(dk, salt, numIter, file.c_str(), kzgArg);
+} catch (std::exception& e) {
+	fprintf(stderr, "error : %s\n", e.what());
+	return 1;
 }

@@ -13,11 +13,11 @@
 #include <mnova/mnova.hpp>
 #include <mnova/sha256.hpp>
 #include <cybozu/option.hpp>
+#include <cybozu/mmap.hpp>
 #include <stdio.h>
 #include <string>
 #include <vector>
 #include <fstream>
-#include <iterator>
 #include <chrono>
 
 using namespace mnova;
@@ -27,14 +27,6 @@ typedef Sha256Gadget<F> Gadget;
 static double now()
 {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-static bool readFile(std::vector<uint8_t>& buf, const std::string& file)
-{
-	std::ifstream ifs(file.c_str(), std::ios::binary);
-	if (!ifs) return false;
-	buf.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
-	return true;
 }
 
 static std::string toHex(const uint8_t *p, size_t n)
@@ -113,13 +105,13 @@ static bool proveT(std::vector<uint8_t>& buf, const DirectPublicParams& pp, cons
 }
 
 template<class DS>
-static bool verifyT(const DirectPublicParams& pp, const std::vector<uint8_t>& buf, const std::vector<F>& X)
+static bool verifyT(const DirectPublicParams& pp, const uint8_t *buf, size_t size, const std::vector<F>& X)
 {
 	typename DS::ProverKey pk;
 	typename DS::VerifierKey vk;
 	if (!DS::setup(pk, vk, pp)) return false;
 	DS ds;
-	if (ds.deserialize(buf.data(), buf.size()) != buf.size()) {
+	if (ds.deserialize(buf, size) != size) {
 		fprintf(stderr, "deserialize failed (a broken proof or another kind of proof)\n");
 		return false;
 	}
@@ -134,12 +126,12 @@ static const char *kindName(const DirectPublicParams& pp, bool c2)
 	return pp.isKZG() ? (c2 ? "HyperKZGc2" : "HyperKZG") : "IPA";
 }
 
-static int prove(const std::vector<uint8_t>& m, const char *file, const char *kzgArg, bool c2)
+static int prove(const uint8_t *m, size_t len, const char *file, const char *kzgArg, bool c2)
 {
-	Sha256PreimageCircuit c(m.data(), m.size());
+	Sha256PreimageCircuit c(m, len);
 	uint8_t h[32];
 	c.getDigest(h);
-	printf("length          : %zu bytes\n", m.size());
+	printf("length          : %zu bytes\n", len);
 	printf("digest          : %s\n", toHex(h, 32).c_str());
 	DirectPublicParams pp;
 	if (!setup(pp, c, kzgArg)) {
@@ -171,20 +163,18 @@ static int verify(const uint8_t h[32], size_t len, const char *file, const char 
 		fprintf(stderr, "setup failed\n");
 		return 1;
 	}
-	std::vector<uint8_t> buf;
-	if (!readFile(buf, file)) {
-		fprintf(stderr, "can't read %s\n", file);
-		return 1;
-	}
-	printf("proof           : %s (%zu bytes, %s)\n", file, buf.size(), kindName(pp, c2));
+	cybozu::Mmap m(file); // throw if the file is not found
+	const uint8_t *buf = reinterpret_cast<const uint8_t*>(m.get());
+	const size_t size = size_t(m.size());
+	printf("proof           : %s (%zu bytes, %s)\n", file, size, kindName(pp, c2));
 	std::vector<F> X;
 	Gadget::digestToX(X, h);
-	const bool ok = pp.isKZG() ? (c2 ? verifyT<DirectSNARKKZGc2>(pp, buf, X) : verifyT<DirectSNARKKZG>(pp, buf, X)) : verifyT<DirectSNARK>(pp, buf, X);
+	const bool ok = pp.isKZG() ? (c2 ? verifyT<DirectSNARKKZGc2>(pp, buf, size, X) : verifyT<DirectSNARKKZG>(pp, buf, size, X)) : verifyT<DirectSNARK>(pp, buf, size, X);
 	return ok ? 0 : 1;
 }
 
 int main(int argc, char *argv[])
-{
+try {
 	std::string cmd, msg, msgFile, digest, file, ptau;
 	size_t len;
 	bool kzg, c2;
@@ -209,16 +199,11 @@ int main(int argc, char *argv[])
 	}
 	const char *kzgArg = kzg ? "kzg" : ptau.empty() ? 0 : ptau.c_str();
 	if (cmd == "prove") {
-		std::vector<uint8_t> m;
 		if (!msgFile.empty()) {
-			if (!readFile(m, msgFile)) {
-				fprintf(stderr, "can't read %s\n", msgFile.c_str());
-				return 1;
-			}
-		} else {
-			m.assign(msg.begin(), msg.end());
+			cybozu::Mmap m(msgFile); // throw if the file is not found
+			return prove(reinterpret_cast<const uint8_t*>(m.get()), size_t(m.size()), file.c_str(), kzgArg, c2);
 		}
-		return prove(m, file.c_str(), kzgArg, c2);
+		return prove(reinterpret_cast<const uint8_t*>(msg.data()), msg.size(), file.c_str(), kzgArg, c2);
 	}
 	uint8_t h[32];
 	if (!fromHex(h, 32, digest)) {
@@ -226,4 +211,7 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	return verify(h, len, file.c_str(), kzgArg, c2);
+} catch (std::exception& e) {
+	fprintf(stderr, "error : %s\n", e.what());
+	return 1;
 }
