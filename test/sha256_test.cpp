@@ -233,7 +233,7 @@ CYBOZU_TEST_AUTO(snark)
 		srs.setupInsecure(pp.keySize(false));
 		DirectPublicParams ppk;
 		CYBOZU_TEST_ASSERT(ppk.setupKZG(c, srs));
-		testSnark<DirectSNARKKZG>("HyperKZG", ppk, c);
+		testSnark<DirectSNARKKZGc2>("HyperKZGc2", ppk, c);
 		testSnark<DirectSNARKKZGc1>("HyperKZGc1", ppk, c);
 		// the public parameters of another length do not verify
 		{

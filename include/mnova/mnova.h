@@ -89,11 +89,11 @@ MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZG(const mnovaStepCircuit
 */
 MCL_DLL_API mnovaPublicParams *mnovaPublicParamsCreateKZGEx(const mnovaStepCircuit *c, const char *ptauFile, int preprocessing);
 /*
-	choose the opening of HyperKZG of the KZG parameters : numCommitments = 2 (default) or 1
-	2 : the proof has two commitments and the verifier computes two pairings
+	choose the opening of HyperKZG of the KZG parameters : numCommitments = 1 (default) or 2
 	1 : the proof has one commitment (32 bytes shorter), the prover has one MSM of the size of the circuit less,
 	    and the verifier computes three pairings (about 0.1 msec more). It needs parameters with tau^2 H, tau^3 H
-	    (those made by this version ; the serialized parameters of the older versions have only tau H).
+	    (those made by this version ; the serialized parameters of the older versions have only tau H, and 2 is their default).
+	2 : the proof has two commitments and the verifier computes two pairings
 	The prover and the verifier must choose the same one (a proof of the other kind is rejected).
 	The keys are converted in place (cheap, the preprocessing is not done again).
 	return 1 if success, 0 if pp is not a KZG one or numCommitments is invalid or the parameters do not support it (pp is unchanged)
@@ -153,7 +153,7 @@ MCL_DLL_API mnovaRecursiveSNARK *mnovaRecursiveSNARKDeserialize(const void *buf,
 	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
 	Spartan + HyperKZG on the BN254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
 	The kind is decided by pp and recorded in the first byte of the serialized proof
-	(0 : IPA, 1 : HyperKZG, 2 : preprocessing + HyperKZG, 3 and 4 : 1 and 2 with mnovaPublicParamsSetKZGOpening(pp, 1)).
+	(0 : IPA, 3 : HyperKZG, 4 : preprocessing + HyperKZG, 1 and 2 : 3 and 4 with mnovaPublicParamsSetKZGOpening(pp, 2)).
 	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).
 	Prove : return NULL if it fails (e.g. the IVC proof has no step)
 	Verify : return 1 if valid and write z_numSteps to zOut[0 .. arity)

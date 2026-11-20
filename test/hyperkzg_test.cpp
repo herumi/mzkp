@@ -193,9 +193,12 @@ CYBOZU_TEST_AUTO(ptau)
 #include <mnova/spartan/ipa.hpp>
 #include <cybozu/benchmark.hpp>
 
-inline mcl::G1& getW(HyperKZG<BnEngine>::Proof& proof, size_t k) { return proof.w[k]; }
+// the default is the opening by one commitment
+static_assert(std::is_same<HyperKZG<BnEngine>, HyperKZGc1<BnEngine> >::value, "HyperKZG must be HyperKZGc1");
+
+inline mcl::G1& getW(HyperKZGc2<BnEngine>::Proof& proof, size_t k) { return proof.w[k]; }
 inline mcl::G1& getW(HyperKZGc1<BnEngine>::Proof& proof, size_t) { return proof.w; }
-inline mcl::G2& getLastG2(HyperKZG<BnEngine>::VerifierKey& vk) { return vk.tauH; }
+inline mcl::G2& getLastG2(HyperKZGc2<BnEngine>::VerifierKey& vk) { return vk.tauH; }
 inline mcl::G2& getLastG2(HyperKZGc1<BnEngine>::VerifierKey& vk) { return vk.tau3H; }
 
 // numW : the number of the commitments of the opening
@@ -347,7 +350,7 @@ void testHyperKZG(const char *name, size_t numW, size_t ell, bool timing)
 // the two openings make the same com and v, and the proof of one is not accepted as the other
 CYBOZU_TEST_AUTO(hyperkzgCommon)
 {
-	typedef HyperKZG<BnEngine> HK2;
+	typedef HyperKZGc2<BnEngine> HK2;
 	typedef HyperKZGc1<BnEngine> HK1;
 	const size_t ell = 5;
 	const size_t n = size_t(1) << ell;
@@ -387,7 +390,7 @@ CYBOZU_TEST_AUTO(hyperkzgCommon)
 	}
 	CYBOZU_TEST_ASSERT(p1.com == p2.com);
 	CYBOZU_TEST_ASSERT(p1.v == p2.v);
-	// w of HyperKZGc1 is w[0] of HyperKZG (the commitment of (B - R) / Z)
+	// w of HyperKZGc1 is w[0] of HyperKZGc2 (the commitment of (B - R) / Z)
 	CYBOZU_TEST_EQUAL(p1.w, p2.w[0]);
 	// the transcripts after the proofs differ
 	{
@@ -418,7 +421,7 @@ CYBOZU_TEST_AUTO(hyperkzgCommon)
 // divideByLinear (in place, parallel) against the definition
 CYBOZU_TEST_AUTO(divideByLinear)
 {
-	typedef HyperKZG<BnEngine> HK;
+	typedef HyperKZGc2<BnEngine> HK;
 	const size_t tbl[] = { 0, 1, 2, 3, 5, 4096, 8191, 8192, 8193, 30000, 1 << 16 };
 	const size_t saved = getNumThreads();
 	for (size_t ti = 0; ti < CYBOZU_NUM_OF_ARRAY(tbl); ti++) {
@@ -503,19 +506,19 @@ void testOtherGenerator(size_t ell)
 CYBOZU_TEST_AUTO(otherGenerator)
 {
 	for (size_t ell = 1; ell <= 4; ell++) {
-		testOtherGenerator<HyperKZG<BnEngine> >(ell);
+		testOtherGenerator<HyperKZGc2<BnEngine> >(ell);
 		testOtherGenerator<HyperKZGc1<BnEngine> >(ell);
 	}
 }
 
 CYBOZU_TEST_AUTO(hyperkzg)
 {
-	typedef HyperKZG<BnEngine> HK2;
+	typedef HyperKZGc2<BnEngine> HK2;
 	typedef HyperKZGc1<BnEngine> HK1;
 	for (size_t ell = 1; ell <= 4; ell++) {
-		testHyperKZG<HK2>("HyperKZG", 2, ell, false);
+		testHyperKZG<HK2>("HyperKZGc2", 2, ell, false);
 		testHyperKZG<HK1>("HyperKZGc1", 1, ell, false);
 	}
-	testHyperKZG<HK2>("HyperKZG", 2, 14, true);
+	testHyperKZG<HK2>("HyperKZGc2", 2, 14, true);
 	testHyperKZG<HK1>("HyperKZGc1", 1, 14, true);
 }

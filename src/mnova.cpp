@@ -15,8 +15,8 @@ struct mnovaStepCircuit {
 };
 
 /*
-	kind of the compressed SNARK : 0 = IPA, 1 = HyperKZG, 2 = preprocessing + HyperKZG,
-	3 = HyperKZGc1 (the opening by one commitment), 4 = preprocessing + HyperKZGc1
+	kind of the compressed SNARK : 0 = IPA, 1 = HyperKZGc2 (the opening by two commitments), 2 = preprocessing + HyperKZGc2,
+	3 = HyperKZGc1 (the opening by one commitment, the default of the KZG parameters), 4 = preprocessing + HyperKZGc1
 */
 enum {
 	KIND_IPA = 0,
@@ -32,10 +32,10 @@ struct mnovaPublicParams {
 	int kind;
 	mnova::CompressedSNARK::ProverKey pk;
 	mnova::CompressedSNARK::VerifierKey vk;
-	mnova::CompressedSNARKKZG::ProverKey pkKZG;
-	mnova::CompressedSNARKKZG::VerifierKey vkKZG;
-	mnova::CompressedSNARKPP::ProverKey pkPP;
-	mnova::CompressedSNARKPP::VerifierKey vkPP;
+	mnova::CompressedSNARKKZGc2::ProverKey pkKZG;
+	mnova::CompressedSNARKKZGc2::VerifierKey vkKZG;
+	mnova::CompressedSNARKPPc2::ProverKey pkPP;
+	mnova::CompressedSNARKPPc2::VerifierKey vkPP;
 	mnova::CompressedSNARKKZGc1::ProverKey pkKZGc1;
 	mnova::CompressedSNARKKZGc1::VerifierKey vkKZGc1;
 	mnova::CompressedSNARKPPc1::ProverKey pkPPc1;
@@ -44,12 +44,17 @@ struct mnovaPublicParams {
 	bool setupKeys(bool preprocessing)
 	{
 		if (pp.isKZG()) {
+			// HyperKZGc1 is the default. The parameters without tau^2 H, tau^3 H (serialized by the old versions) support only HyperKZGc2.
 			if (preprocessing) {
+				kind = KIND_PPC1;
+				if (mnova::CompressedSNARKPPc1::setup(pkPPc1, vkPPc1, pp)) return true;
 				kind = KIND_PP;
-				return mnova::CompressedSNARKPP::setup(pkPP, vkPP, pp);
+				return mnova::CompressedSNARKPPc2::setup(pkPP, vkPP, pp);
 			}
+			kind = KIND_KZGC1;
+			if (mnova::CompressedSNARKKZGc1::setup(pkKZGc1, vkKZGc1, pp)) return true;
 			kind = KIND_KZG;
-			return mnova::CompressedSNARKKZG::setup(pkKZG, vkKZG, pp);
+			return mnova::CompressedSNARKKZGc2::setup(pkKZG, vkKZG, pp);
 		}
 		kind = KIND_IPA;
 		return mnova::CompressedSNARK::setup(pk, vk, pp);
@@ -72,7 +77,7 @@ struct mnovaPublicParams {
 			next = KIND_KZGC1;
 			break;
 		case KIND_KZGC1:
-			b = mnova::CompressedSNARKKZG::convertKeys(pkKZG, vkKZG, pkKZGc1, vkKZGc1, pp);
+			b = mnova::CompressedSNARKKZGc2::convertKeys(pkKZG, vkKZG, pkKZGc1, vkKZGc1, pp);
 			next = KIND_KZG;
 			break;
 		case KIND_PP:
@@ -80,7 +85,7 @@ struct mnovaPublicParams {
 			next = KIND_PPC1;
 			break;
 		case KIND_PPC1:
-			b = mnova::CompressedSNARKPP::convertKeys(pkPP, vkPP, pkPPc1, vkPPc1, pp);
+			b = mnova::CompressedSNARKPPc2::convertKeys(pkPP, vkPP, pkPPc1, vkPPc1, pp);
 			next = KIND_PP;
 			break;
 		default:
@@ -94,8 +99,8 @@ struct mnovaPublicParams {
 struct mnovaCompressedSNARK {
 	int kind;
 	mnova::CompressedSNARK c;
-	mnova::CompressedSNARKKZG cKZG;
-	mnova::CompressedSNARKPP cPP;
+	mnova::CompressedSNARKKZGc2 cKZG;
+	mnova::CompressedSNARKPPc2 cPP;
 	mnova::CompressedSNARKKZGc1 cKZGc1;
 	mnova::CompressedSNARKPPc1 cPPc1;
 	mnovaCompressedSNARK() : kind(KIND_IPA) {}

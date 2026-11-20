@@ -386,14 +386,14 @@ public:
 typedef DirectPublicParamsT<BnEngine> DirectPublicParams;
 // Pedersen + IPA (no trusted setup)
 typedef DirectSNARKT<BnEngine> DirectSNARK;
-// HyperKZG (DirectPublicParams::setupKZG)
-typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKKZGc2;
-typedef DirectSNARKKZGc2 DirectSNARKKZG;
-// the preprocessing SNARK with HyperKZG (DirectPublicParams::setupKZG(c, srs, true))
-typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKPPc2;
-typedef DirectSNARKPPc2 DirectSNARKPP;
-// the same with HyperKZGc1 (the opening by one commitment : the prover has one MSM less, the verifier has one more Miller loop)
+// HyperKZG (DirectPublicParams::setupKZG). c1 (the default) : the opening by one commitment
 typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKKZGc1;
+typedef DirectSNARKKZGc1 DirectSNARKKZG;
+// the preprocessing SNARK with HyperKZG (DirectPublicParams::setupKZG(c, srs, true))
 typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKPPc1;
+typedef DirectSNARKPPc1 DirectSNARKPP;
+// the same with HyperKZGc2 (the opening by two commitments : the prover has one more MSM, the verifier has one Miller loop less)
+typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKKZGc2;
+typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKPPc2;
 
 } // mnova

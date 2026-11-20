@@ -208,14 +208,14 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		PublicParams bad;
 		CYBOZU_TEST_ASSERT(!bad.setupKZG(step, small));
 	}
-	CompressedSNARKKZG::ProverKey pk;
-	CompressedSNARKKZG::VerifierKey vk;
-	CYBOZU_TEST_ASSERT(CompressedSNARKKZG::setup(pk, vk, pp));
+	CompressedSNARKKZGc2::ProverKey pk;
+	CompressedSNARKKZGc2::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(CompressedSNARKKZGc2::setup(pk, vk, pp));
 	// the KZG engine needs a KZG key
 	{
-		CompressedSNARKKZG::ProverKey pk0;
-		CompressedSNARKKZG::VerifierKey vk0;
-		CYBOZU_TEST_ASSERT(!CompressedSNARKKZG::setup(pk0, vk0, pp0));
+		CompressedSNARKKZGc2::ProverKey pk0;
+		CompressedSNARKKZGc2::VerifierKey vk0;
+		CYBOZU_TEST_ASSERT(!CompressedSNARKKZGc2::setup(pk0, vk0, pp0));
 	}
 	std::vector<F> z0(1, 3);
 	RecursiveSNARK snark;
@@ -224,7 +224,7 @@ CYBOZU_TEST_AUTO(compressedKZG)
 	for (uint64_t i = 0; i < numSteps; i++) CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
 	std::vector<F> zIVC;
 	CYBOZU_TEST_ASSERT(snark.verify(zIVC, pp, numSteps, z0));
-	CompressedSNARKKZG cs;
+	CompressedSNARKKZGc2 cs;
 	clk.clear();
 	clk.begin();
 	CYBOZU_TEST_ASSERT(cs.prove(pp, pk, snark));
@@ -240,7 +240,7 @@ CYBOZU_TEST_AUTO(compressedKZG)
 	printf("compressed(KZG) proof size=%zu\n", cs.getSerializedByteSize());
 	CYBOZU_TEST_ASSERT(!cs.verify(zOut, vk, pp, numSteps + 1, z0));
 	{
-		CompressedSNARKKZG bad = cs;
+		CompressedSNARKKZGc2 bad = cs;
 		bad.snark1.ee.v[0] += 1;
 		CYBOZU_TEST_ASSERT(!bad.verify(zOut, vk, pp, numSteps, z0));
 		bad = cs;
@@ -251,7 +251,7 @@ CYBOZU_TEST_AUTO(compressedKZG)
 	{
 		std::vector<uint8_t> buf(cs.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(cs.serialize(buf.data(), buf.size()), buf.size());
-		CompressedSNARKKZG cs2;
+		CompressedSNARKKZGc2 cs2;
 		CYBOZU_TEST_EQUAL(cs2.deserialize(buf.data(), buf.size()), buf.size());
 		CYBOZU_TEST_ASSERT(cs2 == cs);
 		std::vector<uint8_t> pbuf(pp.getSerializedByteSize());
@@ -259,9 +259,9 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		PublicParams pp2;
 		CYBOZU_TEST_EQUAL(pp2.deserialize(pbuf.data(), pbuf.size()), pbuf.size());
 		CYBOZU_TEST_ASSERT(pp2.isKZG());
-		CompressedSNARKKZG::ProverKey pk2;
-		CompressedSNARKKZG::VerifierKey vk2;
-		CYBOZU_TEST_ASSERT(CompressedSNARKKZG::setup(pk2, vk2, pp2));
+		CompressedSNARKKZGc2::ProverKey pk2;
+		CompressedSNARKKZGc2::VerifierKey vk2;
+		CYBOZU_TEST_ASSERT(CompressedSNARKKZGc2::setup(pk2, vk2, pp2));
 		CYBOZU_TEST_ASSERT(cs2.verify(zOut, vk2, pp2, numSteps, z0));
 	}
 	// HyperKZGc1 (the opening by one commitment) on the same public parameters
@@ -299,9 +299,9 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		CYBOZU_TEST_EQUAL(c2.deserialize(buf.data(), buf.size()), buf.size());
 		CYBOZU_TEST_ASSERT(c2 == c1);
 		// the keys converted from those of two commitments
-		CompressedSNARKKZG::ProverKey pkTmp;
-		CompressedSNARKKZG::VerifierKey vkTmp;
-		CYBOZU_TEST_ASSERT(CompressedSNARKKZG::setup(pkTmp, vkTmp, pp));
+		CompressedSNARKKZGc2::ProverKey pkTmp;
+		CompressedSNARKKZGc2::VerifierKey vkTmp;
+		CYBOZU_TEST_ASSERT(CompressedSNARKKZGc2::setup(pkTmp, vkTmp, pp));
 		CompressedSNARKKZGc1::ProverKey pk3;
 		CompressedSNARKKZGc1::VerifierKey vk3;
 		CYBOZU_TEST_ASSERT(CompressedSNARKKZGc1::convertKeys(pk3, vk3, pkTmp, vkTmp, pp));
@@ -341,20 +341,20 @@ CYBOZU_TEST_AUTO(compressedPP)
 	clk.end();
 	printf("pp setupKZG(preprocessing) %.1f msec (ck1 %zu)\n", msec(clk), pp.ck1.size());
 	CYBOZU_TEST_EQUAL(pp.ck1.size(), N);
-	CompressedSNARKPP::ProverKey pk;
-	CompressedSNARKPP::VerifierKey vk;
+	CompressedSNARKPPc2::ProverKey pk;
+	CompressedSNARKPPc2::VerifierKey vk;
 	clk.clear();
 	clk.begin();
-	CYBOZU_TEST_ASSERT(CompressedSNARKPP::setup(pk, vk, pp));
+	CYBOZU_TEST_ASSERT(CompressedSNARKPPc2::setup(pk, vk, pp));
 	clk.end();
 	printf("compressed(PP) setup %.1f msec\n", msec(clk));
 	// the key without preprocessing is too small
 	{
 		PublicParams small;
 		CYBOZU_TEST_ASSERT(small.setupKZG(step, srs, false));
-		CompressedSNARKPP::ProverKey pk0;
-		CompressedSNARKPP::VerifierKey vk0;
-		CYBOZU_TEST_ASSERT(!CompressedSNARKPP::setup(pk0, vk0, small));
+		CompressedSNARKPPc2::ProverKey pk0;
+		CompressedSNARKPPc2::VerifierKey vk0;
+		CYBOZU_TEST_ASSERT(!CompressedSNARKPPc2::setup(pk0, vk0, small));
 	}
 	std::vector<F> z0(1, 3);
 	RecursiveSNARK snark;
@@ -363,7 +363,7 @@ CYBOZU_TEST_AUTO(compressedPP)
 	for (uint64_t i = 0; i < numSteps; i++) CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
 	std::vector<F> zIVC;
 	CYBOZU_TEST_ASSERT(snark.verify(zIVC, pp, numSteps, z0));
-	CompressedSNARKPP cs;
+	CompressedSNARKPPc2 cs;
 	clk.clear();
 	clk.begin();
 	CYBOZU_TEST_ASSERT(cs.prove(pp, pk, snark));
@@ -385,17 +385,17 @@ CYBOZU_TEST_AUTO(compressedPP)
 		ivcHash<BnEngine, GrumpkinEngine>(h1, pp.digest1, numSteps, z0, cs.zn, cs.rU1, cs.rU2);
 		CYBOZU_TEST_EQUAL(h1, cs.lu1.X[0]);
 		RelaxedR1CSInstance<BnEngine> Uf1, Un1;
-		CompressedSNARKPP::NIFS1::verify(Uf1, pp.digest1, cs.rU1, cs.lu1, cs.T1);
-		CompressedSNARKPP::NIFSRelaxed1::verify(Un1, pp.digest1, Uf1, cs.lur1, cs.Tn1);
+		CompressedSNARKPPc2::NIFS1::verify(Uf1, pp.digest1, cs.rU1, cs.lu1, cs.T1);
+		CompressedSNARKPPc2::NIFSRelaxed1::verify(Un1, pp.digest1, Uf1, cs.lur1, cs.Tn1);
 		RelaxedR1CSInstance<GrumpkinEngine> Un2;
-		CompressedSNARKPP::NIFSRelaxed2::verify(Un2, pp.digest2, cs.rU2, cs.lur2, cs.Tn2);
+		CompressedSNARKPPc2::NIFSRelaxed2::verify(Un2, pp.digest2, cs.rU2, cs.lur2, cs.Tn2);
 		Un1.derandomize(pp.ck1.h, cs.blindW1, cs.blindE1);
 		Un2.derandomize(pp.ck2.h, cs.blindW2, cs.blindE2);
 		clk.end();
 		printf("  hashes + foldings %.1f msec\n", msec(clk));
 		clk.clear();
 		clk.begin();
-		typedef PreprocessedR1CSSNARK<BnEngine, HyperKZG<BnEngine> > PPS;
+		typedef PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > PPS;
 		CYBOZU_TEST_ASSERT(PPS::verify(cs.snark1, vk.vk1, pp.ck1, Un1));
 		clk.end();
 		printf("  primary (preprocessing + HyperKZG) %.1f msec\n", msec(clk));
@@ -407,7 +407,7 @@ CYBOZU_TEST_AUTO(compressedPP)
 	}
 	CYBOZU_TEST_ASSERT(!cs.verify(zOut, vk, pp, numSteps + 1, z0));
 	{
-		CompressedSNARKPP bad = cs;
+		CompressedSNARKPPc2 bad = cs;
 		bad.snark1.evals[0] += 1;
 		CYBOZU_TEST_ASSERT(!bad.verify(zOut, vk, pp, numSteps, z0));
 		bad = cs;
@@ -418,17 +418,17 @@ CYBOZU_TEST_AUTO(compressedPP)
 	{
 		std::vector<uint8_t> buf(cs.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(cs.serialize(buf.data(), buf.size()), buf.size());
-		CompressedSNARKPP cs2;
+		CompressedSNARKPPc2 cs2;
 		CYBOZU_TEST_EQUAL(cs2.deserialize(buf.data(), buf.size()), buf.size());
 		CYBOZU_TEST_ASSERT(cs2 == cs);
 		CYBOZU_TEST_ASSERT(cs2.verify(zOut, vk, pp, numSteps, z0));
 	}
 	// the non-preprocessing KZG SNARK also works with the larger key
 	{
-		CompressedSNARKKZG::ProverKey kpk;
-		CompressedSNARKKZG::VerifierKey kvk;
-		CYBOZU_TEST_ASSERT(CompressedSNARKKZG::setup(kpk, kvk, pp));
-		CompressedSNARKKZG kcs;
+		CompressedSNARKKZGc2::ProverKey kpk;
+		CompressedSNARKKZGc2::VerifierKey kvk;
+		CYBOZU_TEST_ASSERT(CompressedSNARKKZGc2::setup(kpk, kvk, pp));
+		CompressedSNARKKZGc2 kcs;
 		CYBOZU_TEST_ASSERT(kcs.prove(pp, kpk, snark));
 		clk.clear();
 		clk.begin();

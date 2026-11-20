@@ -389,26 +389,26 @@ CYBOZU_TEST_AUTO(preimage)
 		DirectPublicParams ppk;
 		CYBOZU_TEST_ASSERT(ppk.setupKZG(c, srs));
 		CYBOZU_TEST_ASSERT(ppk.isKZG());
-		testPreimage<DirectSNARKKZG>("HyperKZG", ppk, c);
+		testPreimage<DirectSNARKKZGc2>("HyperKZGc2", ppk, c);
 		testPreimage<DirectSNARKKZGc1>("HyperKZGc1", ppk, c);
 		// the Pedersen key is smaller than sparkSize : the preprocessing setup fails
-		DirectSNARKPP::ProverKey pk;
-		DirectSNARKPP::VerifierKey vk;
-		CYBOZU_TEST_ASSERT(!DirectSNARKPP::setup(pk, vk, ppk));
+		DirectSNARKPPc2::ProverKey pk;
+		DirectSNARKPPc2::VerifierKey vk;
+		CYBOZU_TEST_ASSERT(!DirectSNARKPPc2::setup(pk, vk, ppk));
 		KZGSRS srs2;
 		srs2.setupInsecure(pp.keySize(true));
 		DirectPublicParams ppp;
 		CYBOZU_TEST_ASSERT(ppp.setupKZG(c, srs2, true));
 		printf("preprocessing key %zu points\n", ppp.ck.size());
-		testPreimage<DirectSNARKPP>("preprocessing", ppp, c);
-		testPreimage<DirectSNARKPPc1>("preprocessing1", ppp, c);
+		testPreimage<DirectSNARKPPc2>("preprocessing c2", ppp, c);
+		testPreimage<DirectSNARKPPc1>("preprocessing c1", ppp, c);
 		// convertKeys : the keys of the other opening are made without the preprocessing
 		{
 			std::vector<F> X;
-			DirectSNARKPP::ProverKey pk2;
-			DirectSNARKPP::VerifierKey vk2;
-			CYBOZU_TEST_ASSERT(DirectSNARKPP::setup(pk2, vk2, ppp));
-			DirectSNARKPP d2;
+			DirectSNARKPPc2::ProverKey pk2;
+			DirectSNARKPPc2::VerifierKey vk2;
+			CYBOZU_TEST_ASSERT(DirectSNARKPPc2::setup(pk2, vk2, ppp));
+			DirectSNARKPPc2 d2;
 			CYBOZU_TEST_ASSERT(d2.prove(ppp, pk2, c, &X));
 			CYBOZU_TEST_ASSERT(d2.verify(vk2, ppp, X));
 			DirectSNARKPPc1::ProverKey pk1;
@@ -419,11 +419,11 @@ CYBOZU_TEST_AUTO(preimage)
 			CYBOZU_TEST_ASSERT(d1.verify(vk1, ppp, X));
 			CYBOZU_TEST_ASSERT(d1.getSerializedByteSize() < d2.getSerializedByteSize());
 			// and back
-			DirectSNARKPP::ProverKey pk3;
-			DirectSNARKPP::VerifierKey vk3;
-			CYBOZU_TEST_ASSERT(DirectSNARKPP::convertKeys(pk3, vk3, pk1, vk1, ppp));
+			DirectSNARKPPc2::ProverKey pk3;
+			DirectSNARKPPc2::VerifierKey vk3;
+			CYBOZU_TEST_ASSERT(DirectSNARKPPc2::convertKeys(pk3, vk3, pk1, vk1, ppp));
 			CYBOZU_TEST_ASSERT(d2.verify(vk3, ppp, X));
-			DirectSNARKPP d3;
+			DirectSNARKPPc2 d3;
 			CYBOZU_TEST_ASSERT(d3.prove(ppp, pk3, c));
 			CYBOZU_TEST_ASSERT(d3.verify(vk3, ppp, X));
 			// a Pedersen key can not be converted to a KZG one
@@ -459,7 +459,7 @@ CYBOZU_TEST_AUTO(large)
 	srs.setupInsecure(pp.keySize(false));
 	DirectPublicParams ppk;
 	CYBOZU_TEST_ASSERT(ppk.setupKZG(c, srs));
-	testPreimage<DirectSNARKKZG>("HyperKZG 50 hashes", ppk, c);
+	testPreimage<DirectSNARKKZGc2>("HyperKZGc2 50 hashes", ppk, c);
 	testPreimage<DirectSNARKKZGc1>("HyperKZGc1 50 hashes", ppk, c);
 	// the preprocessing key has 2^20 points (nnz is large : the MDS of Poseidon is dense)
 	KZGSRS srs2;

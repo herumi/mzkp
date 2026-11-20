@@ -479,7 +479,7 @@ void testKZG(const char *name)
 
 CYBOZU_TEST_AUTO(argumentKZG)
 {
-	testKZG<HyperKZG<BnEngine> >("HyperKZG");
+	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2");
 	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
 }
 

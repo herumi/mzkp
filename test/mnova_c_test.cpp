@@ -200,21 +200,21 @@ CYBOZU_TEST_AUTO(cubic)
 		mclSize n = mnovaCompressedSNARKGetSerializedByteSize(c);
 		std::vector<uint8_t> buf(n);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf.data(), n, c), n);
-		CYBOZU_TEST_EQUAL(buf[0], 1);
+		CYBOZU_TEST_EQUAL(buf[0], 3);
 		mnovaCompressedSNARK *c2 = mnovaCompressedSNARKDeserialize(buf.data(), n);
 		CYBOZU_TEST_ASSERT(c2 != 0);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppk, numSteps, &z0), 1);
-		// the opening by one commitment
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(ppk), 2);
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(pp), 0);
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(pp, 1), 0);
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 3), 0);
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 2), 1);
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 1), 1);
+		// the default is the opening by one commitment. switch to two commitments
 		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(ppk), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(pp), 0);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(pp, 2), 0);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 3), 0);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 1), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 2), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(ppk), 2);
 		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsKZG(ppk), 1);
 		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsPreprocessing(ppk), 0);
-		// the proof by two commitments is rejected now
+		// the proof by one commitment is rejected now
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c, ppk, numSteps, &z0), 0);
 		{
 			mnovaCompressedSNARK *c1 = mnovaCompressedSNARKProve(ppk, sk);
@@ -222,15 +222,15 @@ CYBOZU_TEST_AUTO(cubic)
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c1, ppk, numSteps, &z0), 1);
 			CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zIVC));
 			mclSize n1 = mnovaCompressedSNARKGetSerializedByteSize(c1);
-			CYBOZU_TEST_ASSERT(n1 < n);
+			CYBOZU_TEST_EQUAL(n1, n + 32);
 			std::vector<uint8_t> buf1(n1);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf1.data(), n1, c1), n1);
-			CYBOZU_TEST_EQUAL(buf1[0], 3);
+			CYBOZU_TEST_EQUAL(buf1[0], 1);
 			mnovaCompressedSNARK *c3 = mnovaCompressedSNARKDeserialize(buf1.data(), n1);
 			CYBOZU_TEST_ASSERT(c3 != 0);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c3, ppk, numSteps, &z0), 1);
-			// back to two commitments
-			CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 2), 1);
+			// back to one commitment
+			CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppk, 1), 1);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c3, ppk, numSteps, &z0), 0);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppk, numSteps, &z0), 1);
 			mnovaCompressedSNARKDestroy(c3);
@@ -263,7 +263,7 @@ CYBOZU_TEST_AUTO(cubic)
 		mclSize n = mnovaCompressedSNARKGetSerializedByteSize(c);
 		std::vector<uint8_t> buf(n);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf.data(), n, c), n);
-		CYBOZU_TEST_EQUAL(buf[0], 2);
+		CYBOZU_TEST_EQUAL(buf[0], 4);
 		mnovaCompressedSNARK *c2 = mnovaCompressedSNARKDeserialize(buf.data(), n);
 		CYBOZU_TEST_ASSERT(c2 != 0);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppp, 2, &z0), 1);
@@ -275,10 +275,11 @@ CYBOZU_TEST_AUTO(cubic)
 		CYBOZU_TEST_ASSERT(ppp2 != 0);
 		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsPreprocessing(ppp2), 1);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppp2, 2, &z0), 1);
-		// the opening by one commitment (the keys are converted without the preprocessing)
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppp2, 1), 1);
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsPreprocessing(ppp2), 1);
+		// the opening by two commitments (the keys are converted without the preprocessing)
 		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(ppp2), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppp2, 2), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsIsPreprocessing(ppp2), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsGetKZGOpening(ppp2), 2);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppp2, 2, &z0), 0);
 		{
 			mnovaCompressedSNARK *c1 = mnovaCompressedSNARKProve(ppp2, sp);
@@ -286,15 +287,15 @@ CYBOZU_TEST_AUTO(cubic)
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c1, ppp2, 2, &z0), 1);
 			CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zIVC));
 			mclSize n1 = mnovaCompressedSNARKGetSerializedByteSize(c1);
-			CYBOZU_TEST_ASSERT(n1 < n);
+			CYBOZU_TEST_EQUAL(n1, n + 32);
 			std::vector<uint8_t> buf1(n1);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf1.data(), n1, c1), n1);
-			CYBOZU_TEST_EQUAL(buf1[0], 4);
-			// the other pp is still for two commitments
+			CYBOZU_TEST_EQUAL(buf1[0], 2);
+			// the other pp is still for one commitment
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c1, ppp, 2, &z0), 0);
 			mnovaCompressedSNARKDestroy(c1);
 		}
-		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppp2, 2), 1);
+		CYBOZU_TEST_EQUAL(mnovaPublicParamsSetKZGOpening(ppp2, 1), 1);
 		CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c2, ppp2, 2, &z0), 1);
 		mnovaPublicParamsDestroy(ppp2);
 		mnovaCompressedSNARKDestroy(c2);

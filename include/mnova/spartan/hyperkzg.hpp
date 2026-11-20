@@ -14,12 +14,12 @@
 	Shplonk (Boneh-Drake-Fisch-Gabizon, ePrint 2020/081) instead of the three quotients of Nova.
 	Z(X) = (X - r)(X + r)(X - r^2), R(X) = the polynomial of degree < 3 such that R(u) = B(u) for u in S, h = (B - R) / Z.
 
-	HyperKZGc2 (two commitments, HyperKZG is its alias, the scheme of section 4 of Shplonk) :
+	HyperKZGc2 (two commitments, the scheme of section 4 of Shplonk) :
 	- the prover sends Com(h), and gets z,
 	- L(X) = B(X) - R(z) - Z(z) h(X) vanishes at z, and the prover sends Com(w) for w = L / (X - z),
 	- the verifier makes Com(L) = sum q^i Com(P_i) - R(z) G - Z(z) Com(h) and checks e(Com(L) + z Com(w), H) = e(Com(w), tau H).
 
-	HyperKZGc1 (one commitment, the scheme of section 3 of Shplonk = the batch opening of KZG10 section 3.4) :
+	HyperKZGc1 (one commitment, the default : HyperKZG is its alias, the scheme of section 3 of Shplonk = the batch opening of KZG10 section 3.4) :
 	- the prover sends only W = Com(h),
 	- the verifier checks e(Com(B) - Com(R), H) = e(W, Z(tau) H).
 	  Z(X) = X^3 - r^2 (X^2 + X) + r^4, so it is e(Com(B) - Com(R) - r^4 W, H) e(r^2 W, tau H + tau^2 H) e(-W, tau^3 H) = 1 :
@@ -461,10 +461,6 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 };
 
 
-// the default
-template<class E>
-using HyperKZG = HyperKZGc2<E>;
-
 // the opening by one commitment (three pairings with fixed G2 points)
 template<class E>
 struct HyperKZGc1 : local::HyperKZGBase<E> {
@@ -584,5 +580,9 @@ struct HyperKZGc1 : local::HyperKZGBase<E> {
 		return f.isOne();
 	}
 };
+
+// the default
+template<class E>
+using HyperKZG = HyperKZGc1<E>;
 
 } // mnova

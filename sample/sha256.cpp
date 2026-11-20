@@ -1,14 +1,14 @@
 /*
 	demo of DirectSNARK : a zero-knowledge proof of "I know m such that h = SHA-256(m)"
 
-	sha256 prove  (-m string | -f file) [-o proof.bin] [-kzg | -ptau file.ptau] [-c1]
-	sha256 verify -d digest(hex) -len byteSize [-o proof.bin] [-kzg | -ptau file.ptau] [-c1]
+	sha256 prove  (-m string | -f file) [-o proof.bin] [-kzg | -ptau file.ptau] [-c2]
+	sha256 verify -d digest(hex) -len byteSize [-o proof.bin] [-kzg | -ptau file.ptau] [-c2]
 
 	The prover shows h and the length of m, and writes the proof. The verifier needs only h, the length and the proof.
 	The length of m is public (the circuit depends on it) ; the padding of SHA-256 is a constant of the circuit.
 	One block (64 bytes) of SHA-256 is about 26k constraints.
 	The default is Spartan + IPA (no trusted setup). -kzg (an INSECURE SRS with a fixed tau, for the demo) or
-	-ptau (a snarkjs .ptau file) uses HyperKZG, and -c1 (with one of them) uses HyperKZGc1 (the opening by one commitment).
+	-ptau (a snarkjs .ptau file) uses HyperKZG, and -c2 (with one of them) uses HyperKZGc2 (the opening by two commitments instead of one).
 */
 #include <mnova/mnova.hpp>
 #include <mnova/sha256.hpp>
@@ -129,12 +129,12 @@ static bool verifyT(const DirectPublicParams& pp, const std::vector<uint8_t>& bu
 	return ok;
 }
 
-static const char *kindName(const DirectPublicParams& pp, bool c1)
+static const char *kindName(const DirectPublicParams& pp, bool c2)
 {
-	return pp.isKZG() ? (c1 ? "HyperKZGc1" : "HyperKZG") : "IPA";
+	return pp.isKZG() ? (c2 ? "HyperKZGc2" : "HyperKZG") : "IPA";
 }
 
-static int prove(const std::vector<uint8_t>& m, const char *file, const char *kzgArg, bool c1)
+static int prove(const std::vector<uint8_t>& m, const char *file, const char *kzgArg, bool c2)
 {
 	Sha256PreimageCircuit c(m.data(), m.size());
 	uint8_t h[32];
@@ -147,7 +147,7 @@ static int prove(const std::vector<uint8_t>& m, const char *file, const char *kz
 		return 1;
 	}
 	std::vector<uint8_t> buf;
-	const bool ok = pp.isKZG() ? (c1 ? proveT<DirectSNARKKZGc1>(buf, pp, c) : proveT<DirectSNARKKZG>(buf, pp, c)) : proveT<DirectSNARK>(buf, pp, c);
+	const bool ok = pp.isKZG() ? (c2 ? proveT<DirectSNARKKZGc2>(buf, pp, c) : proveT<DirectSNARKKZG>(buf, pp, c)) : proveT<DirectSNARK>(buf, pp, c);
 	if (!ok) {
 		fprintf(stderr, "prove failed\n");
 		return 1;
@@ -158,11 +158,11 @@ static int prove(const std::vector<uint8_t>& m, const char *file, const char *kz
 		fprintf(stderr, "can't write %s\n", file);
 		return 1;
 	}
-	printf("proof           : %s (%zu bytes, zero-knowledge, %s)\n", file, buf.size(), kindName(pp, c1));
+	printf("proof           : %s (%zu bytes, zero-knowledge, %s)\n", file, buf.size(), kindName(pp, c2));
 	return 0;
 }
 
-static int verify(const uint8_t h[32], size_t len, const char *file, const char *kzgArg, bool c1)
+static int verify(const uint8_t h[32], size_t len, const char *file, const char *kzgArg, bool c2)
 {
 	// the message is not necessary : only the length decides the circuit
 	Sha256PreimageCircuit c(len);
@@ -176,10 +176,10 @@ static int verify(const uint8_t h[32], size_t len, const char *file, const char 
 		fprintf(stderr, "can't read %s\n", file);
 		return 1;
 	}
-	printf("proof           : %s (%zu bytes, %s)\n", file, buf.size(), kindName(pp, c1));
+	printf("proof           : %s (%zu bytes, %s)\n", file, buf.size(), kindName(pp, c2));
 	std::vector<F> X;
 	Gadget::digestToX(X, h);
-	const bool ok = pp.isKZG() ? (c1 ? verifyT<DirectSNARKKZGc1>(pp, buf, X) : verifyT<DirectSNARKKZG>(pp, buf, X)) : verifyT<DirectSNARK>(pp, buf, X);
+	const bool ok = pp.isKZG() ? (c2 ? verifyT<DirectSNARKKZGc2>(pp, buf, X) : verifyT<DirectSNARKKZG>(pp, buf, X)) : verifyT<DirectSNARK>(pp, buf, X);
 	return ok ? 0 : 1;
 }
 
@@ -187,7 +187,7 @@ int main(int argc, char *argv[])
 {
 	std::string cmd, msg, msgFile, digest, file, ptau;
 	size_t len;
-	bool kzg, c1;
+	bool kzg, c2;
 	cybozu::Option opt;
 	opt.appendParam(&cmd, "cmd", ": prove or verify");
 	opt.appendOpt(&msg, "", "m", ": the message (prove)");
@@ -197,9 +197,9 @@ int main(int argc, char *argv[])
 	opt.appendOpt(&file, "proof.bin", "o", ": the proof file");
 	opt.appendBoolOpt(&kzg, "kzg", ": HyperKZG with an INSECURE fixed SRS (demo only)");
 	opt.appendOpt(&ptau, "", "ptau", ": HyperKZG with the snarkjs .ptau file");
-	opt.appendBoolOpt(&c1, "c1", ": HyperKZGc1 (the opening by one commitment, with -kzg or -ptau)");
+	opt.appendBoolOpt(&c2, "c2", ": HyperKZGc2 (the opening by two commitments, with -kzg or -ptau)");
 	opt.appendHelp("h", ": show this message");
-	if (!opt.parse(argc, argv) || (cmd != "prove" && cmd != "verify") || (kzg && !ptau.empty()) || (c1 && !kzg && ptau.empty())) {
+	if (!opt.parse(argc, argv) || (cmd != "prove" && cmd != "verify") || (kzg && !ptau.empty()) || (c2 && !kzg && ptau.empty())) {
 		opt.usage();
 		return 1;
 	}
@@ -218,12 +218,12 @@ int main(int argc, char *argv[])
 		} else {
 			m.assign(msg.begin(), msg.end());
 		}
-		return prove(m, file.c_str(), kzgArg, c1);
+		return prove(m, file.c_str(), kzgArg, c2);
 	}
 	uint8_t h[32];
 	if (!fromHex(h, 32, digest)) {
 		fprintf(stderr, "bad digest (64 hex characters) : %s\n", digest.c_str());
 		return 1;
 	}
-	return verify(h, len, file.c_str(), kzgArg, c1);
+	return verify(h, len, file.c_str(), kzgArg, c2);
 }
