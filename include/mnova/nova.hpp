@@ -430,6 +430,7 @@ private:
 			local::resizeZero(z0, arity);
 			in.setBase(F1(0), z0);
 			ConstraintSystem<F1> cs(true);
+			cs.checkSat = false; // the values are dummy (a step circuit with a witness is not satisfied by z = 0)
 			std::vector<F1> zNext;
 			if (!c1.synthesize(cs, in, zNext)) return false;
 			if (!cs.getShape(shape1)) return false;
