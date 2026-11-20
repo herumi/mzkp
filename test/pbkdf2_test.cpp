@@ -1,6 +1,7 @@
 #include <mnova/mnova.hpp>
 #include <mnova/pbkdf2.hpp>
 #include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <string>
 
@@ -10,7 +11,8 @@ typedef Lin<F> L;
 typedef Pbkdf2Sha256<F> Pbkdf2;
 typedef Pbkdf2::Secret Secret;
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+// CpuClock counts nanoseconds by CYBOZU_BENCH_CHRONO (the default is the TSC, whose frequency depends on the CPU)
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 CYBOZU_TEST_AUTO(init)
 {

@@ -1,6 +1,7 @@
 #include <mnova/mnova.hpp>
 #include <mnova/chacha20.hpp>
 #include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <cybozu/xorshift.hpp>
 #include <string>
@@ -14,7 +15,8 @@ typedef ChaCha::T T;
 
 cybozu::XorShift g_rg;
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+// CpuClock counts nanoseconds by CYBOZU_BENCH_CHRONO (the default is the TSC, whose frequency depends on the CPU)
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 CYBOZU_TEST_AUTO(init)
 {
