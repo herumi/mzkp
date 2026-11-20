@@ -215,13 +215,9 @@ struct IPA {
 					});
 					wt.resize(1);
 				} else {
-					parallelFor(m, 1, [&](size_t begin, size_t end, size_t) {
-						std::vector<G> p(c2);
-						for (size_t i = begin; i < end; i++) {
-							for (size_t t = 0; t < c2; t++) p[t] = base[i + t * m];
-							local::msm(png[i], p.data(), pw, c2);
-						}
-						G::normalizeVec(png + begin, png + begin, end - begin);
+					// the scalars are common to all i : G::foldVec uses the batch affine addition over i
+					parallelFor(m, 32, [&](size_t begin, size_t end, size_t) {
+						G::foldVec(png + begin, base + begin, pw, c2, end - begin, m);
 					});
 					wt.assign(1, F(1));
 				}
