@@ -2,6 +2,7 @@
 #include <mnova/direct.hpp>
 #include <mnova/circom.hpp>
 #include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@ CYBOZU_TEST_AUTO(init)
 	CYBOZU_TEST_ASSERT(initAll());
 }
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 // a writer of the binary format of iden3
 struct BinWriter {

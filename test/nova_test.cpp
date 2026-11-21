@@ -1,5 +1,6 @@
 #include <mnova/mnova.hpp>
 #include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 
@@ -260,7 +261,7 @@ CYBOZU_TEST_AUTO(twoArity)
 		clk.begin();
 		CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
 		clk.end();
-		printf("proveStep %zu : %.2f msec\n", s, clk.getClock() / 3e6);
+		printf("proveStep %zu : %.2f msec\n", s, clk.getClock() / 1e6);
 		step.native(x, y);
 	}
 	std::vector<F> zOut;
@@ -268,7 +269,7 @@ CYBOZU_TEST_AUTO(twoArity)
 	clk.begin();
 	CYBOZU_TEST_ASSERT(snark.verify(zOut, pp, numSteps, z0));
 	clk.end();
-	printf("verify : %.2f msec\n", clk.getClock() / 3e6);
+	printf("verify : %.2f msec\n", clk.getClock() / 1e6);
 	CYBOZU_TEST_EQUAL(zOut[0], x);
 	CYBOZU_TEST_EQUAL(zOut[1], y);
 }

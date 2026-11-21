@@ -1,5 +1,6 @@
 #include <mnova/mnova.hpp>
 #include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 
@@ -24,7 +25,7 @@ struct CubicCircuit : StepCircuit<F> {
 	}
 };
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 CYBOZU_TEST_AUTO(compressed)
 {

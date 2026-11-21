@@ -191,6 +191,7 @@ CYBOZU_TEST_AUTO(ptau)
 
 #include <mnova/spartan/hyperkzg.hpp>
 #include <mnova/spartan/ipa.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 
 // the default is the opening by one commitment
@@ -230,7 +231,7 @@ void testHyperKZG(const char *name, size_t numW, size_t ell, bool timing)
 	Transcript<F> tp("hk");
 	CYBOZU_TEST_ASSERT(HK::prove(proof, ck, pk, tp, comm, poly, point, eval));
 	clk.end();
-	double tProve = clk.getClock() / 3e6;
+	double tProve = clk.getClock() / 1e6;
 	CYBOZU_TEST_EQUAL(proof.com.size(), ell - 1);
 	CYBOZU_TEST_EQUAL(proof.v.size(), 3 * ell);
 	clk.clear();
@@ -238,7 +239,7 @@ void testHyperKZG(const char *name, size_t numW, size_t ell, bool timing)
 	Transcript<F> tv("hk");
 	CYBOZU_TEST_ASSERT(HK::verify(vk, ck, tv, comm, point, eval, proof));
 	clk.end();
-	double tVerify = clk.getClock() / 3e6;
+	double tVerify = clk.getClock() / 1e6;
 	local::Writer w(0, 0);
 	proof.save(w);
 	if (timing) {
@@ -258,14 +259,14 @@ void testHyperKZG(const char *name, size_t numW, size_t ell, bool timing)
 		clk.begin();
 		CYBOZU_TEST_ASSERT(IPA<mcl::G1>::prove(ip, ckp, ipk, t1, c2, poly, point, eval));
 		clk.end();
-		tProve = clk.getClock() / 3e6;
+		tProve = clk.getClock() / 1e6;
 		clk.clear();
 		clk.begin();
 		CYBOZU_TEST_ASSERT(IPA<mcl::G1>::verify(ivk, ckp, t2, c2, point, eval, ip));
 		clk.end();
 		local::Writer w2(0, 0);
 		ip.save(w2);
-		printf("IPA      ell=%zu prove %.1f msec verify %.2f msec proof %zu bytes\n", ell, tProve, clk.getClock() / 3e6, w2.pos);
+		printf("IPA      ell=%zu prove %.1f msec verify %.2f msec proof %zu bytes\n", ell, tProve, clk.getClock() / 1e6, w2.pos);
 	}
 	// wrong eval / point / comm / proof / key
 	{

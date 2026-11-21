@@ -255,6 +255,7 @@ CYBOZU_TEST_AUTO(sumcheckBatched)
 }
 
 #include <mnova/mnova.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 
 template<class E>
@@ -366,7 +367,7 @@ struct CubicStep : StepCircuit<F> {
 	}
 };
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 // the augmented primary circuit with the preprocessing key (N = 2^18)
 CYBOZU_TEST_AUTO(ppAugmented)

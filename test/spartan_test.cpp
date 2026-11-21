@@ -309,6 +309,7 @@ CYBOZU_TEST_AUTO(ipa)
 
 #include <mnova/spartan/snark.hpp>
 #include <mnova/mnova.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 
@@ -463,12 +464,12 @@ CYBOZU_TEST_AUTO(snarkAugmented)
 		clk.begin();
 		CYBOZU_TEST_ASSERT(SNARK::prove(proof, pp.ck1, pk, pp.shape1, snark.rU1, snark.rW1));
 		clk.end();
-		printf("primary prove %.1f msec\n", clk.getClock() / 3e6);
+		printf("primary prove %.1f msec\n", clk.getClock() / 1e6);
 		clk.clear();
 		clk.begin();
 		CYBOZU_TEST_ASSERT(SNARK::verify(proof, vk, pp.ck1, snark.rU1));
 		clk.end();
-		printf("primary verify %.1f msec\n", clk.getClock() / 3e6);
+		printf("primary verify %.1f msec\n", clk.getClock() / 1e6);
 		local::Writer wr(0, 0);
 		proof.save(wr);
 		printf("primary proof size=%zu\n", wr.pos);

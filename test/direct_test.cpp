@@ -1,6 +1,7 @@
 #include <mnova/mnova.hpp>
 #include <mnova/direct.hpp>
 #include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +14,7 @@ CYBOZU_TEST_AUTO(init)
 	CYBOZU_TEST_ASSERT(initAll());
 }
 
-double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 3e6; }
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 // I know x such that y = x^3 + x + 5 (y public)
 template<class F>
