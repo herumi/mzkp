@@ -1,0 +1,517 @@
+#pragma once
+/**
+	@file
+	@brief the circuit of "I have a certificate signed by the CA whose four basic attributes are committed to c"
+	for the certificate for digital signature of JPKI (the Individual Number Card)
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	This header is not included by mnova.hpp.
+
+	The certificate is X.509 signed by RSA-2048 / SHA-256 (PKCS #1 v1.5).
+	The four basic attributes (name, address, the date of birth, gender) are otherName of subjectAltName :
+	  [0] { OID 1.2.392.200149.8.5.5.k, [0] { UTF8String value } }  (k = 1, 5, 4, 3)
+
+	statement : X = (the limbs of the modulus N of the CA, c)
+	witness   : TBSCertificate (the length is secret, at most maxBlocks SHA-256 blocks), the signature s, the offsets of the attributes, blind
+	  1. s^65537 = EM(SHA-256(tbs)) mod N
+	  2. v_i = the value of the i-th attribute in tbs
+	  3. c = Poseidon(m_0, m_1, m_2, m_3, blind) for m_i = attrToScalar(v_i)
+
+	The attribute is found by a secret offset at which the bytes
+	  06 0a <OID> a0 <len> <tag> <len> value
+	are checked (len is the short form or 81 xx). The whole TLV structure from the root is not walked,
+	so the soundness assumes that this pattern does not appear at another place of a certificate signed by the CA
+	(it is not valid UTF-8, so it does not appear in the strings).
+
+	The OIDs, the tags and the formats of the values are not verified against a real card.
+	The possession of the private key, the validity period and the revocation are not treated here.
+*/
+#include <mnova/sha256.hpp>
+#include <mnova/bignum.hpp>
+#include <mnova/gadget.hpp>
+
+namespace mnova {
+
+namespace jpki {
+
+const size_t NUM_ATTR = 4;
+enum {
+	ATTR_NAME = 0,
+	ATTR_ADDRESS = 1,
+	ATTR_BIRTH = 2,
+	ATTR_GENDER = 3
+};
+const size_t RSA_BITS = 2048;
+const size_t RSA_BYTES = RSA_BITS / 8;
+const size_t OID_TLV_SIZE = 12; // 06 0a + 10 bytes
+const size_t PATTERN_SIZE = OID_TLV_SIZE + 1; // + a0
+const size_t PACK_BYTES = 31; // the bytes packed in an element of the field
+
+// the last arc of the OID of the attribute
+inline uint8_t getOidLast(size_t idx)
+{
+	static const uint8_t tbl[NUM_ATTR] = { 1, 5, 4, 3 };
+	return tbl[idx];
+}
+
+// 06 0a (1.2.392.200149.8.5.5.last) a0
+inline void getPattern(uint8_t pat[PATTERN_SIZE], uint8_t last)
+{
+	static const uint8_t oid[OID_TLV_SIZE] = { 0x06, 0x0a, 0x2a, 0x83, 0x08, 0x8c, 0x9b, 0x55, 0x08, 0x05, 0x05, 0x00 };
+	memcpy(pat, oid, OID_TLV_SIZE);
+	pat[OID_TLV_SIZE - 1] = last;
+	pat[OID_TLV_SIZE] = 0xa0;
+}
+
+struct Param {
+	size_t maxBlocks; // the bound of the SHA-256 blocks of tbs
+	size_t w; // the bits of a limb of RSA
+	size_t maxLen[NUM_ATTR]; // the bounds of the bytes of the values (at most 255)
+	uint8_t tag[NUM_ATTR]; // the tags of the values
+	Param()
+		: maxBlocks(32)
+		, w(32)
+	{
+		maxLen[ATTR_NAME] = 124;
+		maxLen[ATTR_ADDRESS] = 248;
+		maxLen[ATTR_BIRTH] = 16;
+		maxLen[ATTR_GENDER] = 4;
+		for (size_t i = 0; i < NUM_ATTR; i++) tag[i] = 0x0c; // UTF8String
+	}
+	size_t maxTbsSize() const { return maxBlocks * 64 - 9; }
+};
+
+/*
+	read the tag and the length of DER at p[0..n)
+	hdr : the size of the header, len : the size of the content
+*/
+inline bool readTL(uint8_t& tag, size_t& hdr, size_t& len, const uint8_t *p, size_t n)
+{
+	if (n < 2) return false;
+	tag = p[0];
+	if (p[1] < 0x80) {
+		hdr = 2;
+		len = p[1];
+	} else {
+		const size_t k = p[1] & 0x7f;
+		if (k == 0 || k > 3 || n < 2 + k) return false;
+		len = 0;
+		for (size_t i = 0; i < k; i++) len = (len << 8) | p[2 + i];
+		hdr = 2 + k;
+	}
+	return len <= n - hdr;
+}
+
+struct AttrPos {
+	size_t off; // the offset of the OID in tbs
+	size_t valOff; // the offset of the value in tbs
+	size_t len; // the size of the value
+};
+
+/*
+	find the attribute in tbs
+	return false if the pattern is not found, is found twice or the value is longer than maxLen
+*/
+inline bool findAttr(AttrPos& pos, const uint8_t *tbs, size_t n, uint8_t last, uint8_t tag, size_t maxLen)
+{
+	uint8_t pat[PATTERN_SIZE];
+	getPattern(pat, last);
+	size_t found = 0;
+	for (size_t i = 0; i + PATTERN_SIZE <= n; i++) {
+		if (memcmp(tbs + i, pat, PATTERN_SIZE) != 0) continue;
+		if (found++) return false;
+		pos.off = i;
+	}
+	if (found != 1) return false;
+	// [0] { tag value }
+	uint8_t t;
+	size_t hdr, len;
+	size_t p = pos.off + OID_TLV_SIZE;
+	if (!readTL(t, hdr, len, tbs + p, n - p) || hdr > 3) return false;
+	p += hdr;
+	size_t hdr2, len2;
+	if (!readTL(t, hdr2, len2, tbs + p, len) || t != tag || hdr2 > 3 || hdr2 + len2 != len) return false;
+	if (len2 > maxLen) return false;
+	pos.valOff = p + hdr2;
+	pos.len = len2;
+	return true;
+}
+
+/*
+	the parts of a certificate : Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
+	tbs is the whole TLV of tbsCertificate (the signed bytes)
+*/
+struct Cert {
+	std::vector<uint8_t> tbs;
+	std::vector<uint8_t> sig; // RSA_BYTES bytes (big endian)
+	bool parse(const uint8_t *der, size_t n)
+	{
+		uint8_t tag;
+		size_t hdr, len;
+		if (!readTL(tag, hdr, len, der, n) || tag != 0x30) return false;
+		const uint8_t *p = der + hdr;
+		size_t rest = len;
+		if (!readTL(tag, hdr, len, p, rest) || tag != 0x30) return false;
+		tbs.assign(p, p + hdr + len);
+		p += hdr + len;
+		rest -= hdr + len;
+		// sha256WithRSAEncryption
+		static const uint8_t alg[] = { 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00 };
+		if (rest < sizeof(alg) || memcmp(p, alg, sizeof(alg)) != 0) return false;
+		p += sizeof(alg);
+		rest -= sizeof(alg);
+		// BIT STRING with no unused bits
+		if (!readTL(tag, hdr, len, p, rest) || tag != 0x03 || len != RSA_BYTES + 1 || p[hdr] != 0) return false;
+		sig.assign(p + hdr + 1, p + hdr + len);
+		return true;
+	}
+};
+
+// the big endian bytes p[0..n) as an integer
+inline BigUint toBigUint(const uint8_t *p, size_t n)
+{
+	std::vector<uint8_t> le(n);
+	for (size_t i = 0; i < n; i++) le[i] = p[n - 1 - i];
+	BigUint x;
+	x.setBytes(le.data(), n);
+	return x;
+}
+
+// the number of the elements which pack maxLen bytes
+inline size_t getNumPack(size_t maxLen) { return (maxLen + PACK_BYTES - 1) / PACK_BYTES; }
+
+/*
+	the scalar of the value v[0..len) of an attribute whose bound is maxLen
+	m = Poseidon(len, e_0, e_1, ...), e_k = sum_{i < 31} 256^i v[31 k + i] (zeros after len)
+	m depends on maxLen only through the number of e_k.
+*/
+template<class F>
+bool attrToScalar(F& m, const void *v, size_t len, size_t maxLen)
+{
+	if (len > maxLen) return false;
+	const uint8_t *p = static_cast<const uint8_t*>(v);
+	const size_t np = getNumPack(maxLen);
+	std::vector<F> in(1 + np);
+	in[0] = uint64_t(len);
+	for (size_t k = 0; k < np; k++) {
+		uint8_t buf[PACK_BYTES];
+		memset(buf, 0, sizeof(buf));
+		for (size_t i = 0; i < PACK_BYTES && PACK_BYTES * k + i < len; i++) buf[i] = p[PACK_BYTES * k + i];
+		in[1 + k].setLittleEndianMod(buf, sizeof(buf));
+	}
+	PoseidonOf<F>::type::hash(m, in.data(), in.size());
+	return true;
+}
+
+// c = Poseidon(m[0], m[1], m[2], m[3], blind)
+template<class F>
+void commit(F& c, const F m[NUM_ATTR], const F& blind)
+{
+	F in[NUM_ATTR + 1];
+	for (size_t i = 0; i < NUM_ATTR; i++) in[i] = m[i];
+	in[NUM_ATTR] = blind;
+	PoseidonOf<F>::type::hash(c, in, NUM_ATTR + 1);
+}
+
+} // jpki
+
+template<class F>
+struct JpkiGadget {
+	typedef ConstraintSystem<F> CS;
+	typedef Lin<F> L;
+	typedef Sha256Gadget<F> Sha;
+	typedef BigNumGadget<F> Big;
+	typedef typename Big::Int Int;
+
+	// the value of a small element
+	static size_t toSize(const F& x)
+	{
+		uint8_t buf[32];
+		memset(buf, 0, sizeof(buf));
+		x.getLittleEndian(buf, sizeof(buf));
+		size_t v = 0;
+		for (size_t i = 0; i < sizeof(size_t); i++) v |= size_t(buf[i]) << (8 * i);
+		return v;
+	}
+	// bytes[i] = sum_j 2^j bits[8 i + j]
+	static void bitsToBytes(std::vector<L>& bytes, const std::vector<L>& bits)
+	{
+		assert(bits.size() % 8 == 0);
+		bytes.assign(bits.size() / 8, L());
+		for (size_t i = 0; i < bytes.size(); i++) {
+			F pw = 1;
+			for (size_t j = 0; j < 8; j++) {
+				bytes[i].addMul(bits[8 * i + j], pw);
+				pw += pw;
+			}
+		}
+	}
+	/*
+		out[i] = in[i + off] for i < outLen (zero out of the range), off = sum_j 2^j offBits[j] (boolean)
+		The barrel shifter from the top bit : the layer of 2^j keeps outLen + 2^j - 1 elements,
+		so it costs about in.size() + outLen (the number of the bits) constraints.
+	*/
+	static void shift(CS& cs, std::vector<L>& out, const std::vector<L>& in, const std::vector<L>& offBits, size_t outLen)
+	{
+		std::vector<L> cur = in;
+		for (size_t j = offBits.size(); j > 0; ) {
+			j--;
+			const size_t s = size_t(1) << j;
+			size_t n = outLen + s - 1;
+			if (n > cur.size()) n = cur.size();
+			std::vector<L> next(n);
+			for (size_t i = 0; i < n; i++) {
+				if (i + s < cur.size()) {
+					cs.select(next[i], offBits[j], cur[i + s], cur[i]);
+				} else {
+					cs.select(next[i], offBits[j], CS::zero(), cur[i]);
+				}
+			}
+			cur.swap(next);
+		}
+		cur.resize(outLen);
+		out.swap(cur);
+	}
+	/*
+		the value of the attribute at the offset off of tbs (the bytes)
+		val[0..maxLen) : the bytes of the value (zeros after len)
+		The window w = tbs[off..] is checked to be
+		  pat (06 0a OID a0) | len1 | tag | len2 | value
+		where len1 and len2 are the short form (< 0x80) or the long form of one byte (81 xx).
+		len1 is not compared with len2 (the certificate is well-formed because it is signed).
+	*/
+	static void getAttr(CS& cs, L& len, std::vector<L>& val, const std::vector<L>& tbs, size_t off, uint8_t last, uint8_t tag, size_t maxLen)
+	{
+		assert(maxLen <= 255);
+		size_t offBits = 0;
+		while ((size_t(1) << offBits) < tbs.size()) offBits++;
+		std::vector<L> ob(offBits);
+		for (size_t i = 0; i < offBits; i++) ob[i] = cs.allocBit((off >> i) & 1);
+		const size_t P = jpki::PATTERN_SIZE;
+		std::vector<L> w;
+		shift(cs, w, tbs, ob, P + 5 + maxLen);
+		// the pattern (13 bytes are packed in an element)
+		{
+			uint8_t pat[jpki::PATTERN_SIZE];
+			jpki::getPattern(pat, last);
+			L x;
+			F expected = 0, pw = 1;
+			for (size_t i = 0; i < P; i++) {
+				x.addMul(w[i], pw);
+				expected += pw * F(pat[i]);
+				pw *= F(256);
+			}
+			cs.assertEqual(x, L(expected));
+		}
+		// a = (len1 is the long form) : the top bit of w[P], which is 0x81 if a = 1
+		std::vector<L> hb;
+		cs.toBits(hb, w[P], 8);
+		const L a = hb[7];
+		cs.enforce(a, w[P] - L(F(0x81)), CS::zero());
+		// y = (w[P + 1..]) or (w[P + 2..]) = tag | len2 | value
+		std::vector<L> y(3 + maxLen);
+		for (size_t i = 0; i < y.size(); i++) cs.select(y[i], a, w[P + 2 + i], w[P + 1 + i]);
+		cs.assertEqual(y[0], L(F(tag)));
+		cs.toBits(hb, y[1], 8);
+		const L b = hb[7];
+		cs.enforce(b, y[1] - L(F(0x81)), CS::zero());
+		// z = (y[1..]) or (y[2..]) = the length | value
+		std::vector<L> z(1 + maxLen);
+		for (size_t i = 0; i < z.size(); i++) cs.select(z[i], b, y[2 + i], y[1 + i]);
+		len = z[0];
+		// the one-hot of len (len <= maxLen) and the mask
+		const size_t vLen = toSize(len.value);
+		L sum, idx, ge; // ge = (i >= len) = sum_{j <= i} eq_j
+		val.resize(maxLen);
+		for (size_t i = 0; i <= maxLen; i++) {
+			const L eq = cs.allocBit(i == vLen);
+			sum += eq;
+			idx.addMul(eq, F(uint64_t(i)));
+			ge += eq;
+			if (i < maxLen) cs.mul(val[i], CS::one() - ge, z[1 + i]);
+		}
+		cs.assertEqual(sum, CS::one());
+		cs.assertEqual(idx, len);
+	}
+	// m = attrToScalar(the value) (see jpki::attrToScalar)
+	static void attrToScalar(CS& cs, L& m, const L& len, const std::vector<L>& val)
+	{
+		const size_t np = jpki::getNumPack(val.size());
+		std::vector<L> in(1 + np);
+		in[0] = len;
+		for (size_t k = 0; k < np; k++) {
+			F pw = 1;
+			for (size_t i = 0; i < jpki::PACK_BYTES && jpki::PACK_BYTES * k + i < val.size(); i++) {
+				in[1 + k].addMul(val[jpki::PACK_BYTES * k + i], pw);
+				pw *= F(256);
+			}
+		}
+		PoseidonGadget<F>::hash(cs, m, in);
+	}
+	/*
+		EM = 00 01 ff ... ff 00 DigestInfo(SHA-256) digest as an integer (PKCS #1 v1.5)
+		digest[8 i + j] = the j-th bit of the i-th byte
+	*/
+	static void makeEM(CS& cs, Int& EM, const std::vector<L>& digest, size_t w)
+	{
+		static const uint8_t prefix[19] = { 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
+		const size_t n = jpki::RSA_BYTES;
+		std::vector<L> bits(8 * n);
+		// k : the position from the top
+		for (size_t k = 0; k < n; k++) {
+			const size_t pos = 8 * (n - 1 - k);
+			if (k >= n - 32) {
+				for (size_t j = 0; j < 8; j++) bits[pos + j] = digest[8 * (k - (n - 32)) + j];
+				continue;
+			}
+			uint8_t c = 0xff;
+			if (k == 0) {
+				c = 0;
+			} else if (k == 1) {
+				c = 1;
+			} else if (k == n - 32 - sizeof(prefix) - 1) {
+				c = 0;
+			} else if (k >= n - 32 - sizeof(prefix)) {
+				c = prefix[k - (n - 32 - sizeof(prefix))];
+			}
+			for (size_t j = 0; j < 8; j++) bits[pos + j] = L(F((c >> j) & 1));
+		}
+		Big::fromBits(cs, EM, bits.data(), bits.size(), w);
+	}
+	/*
+		assert s^65537 = EM(SHA-256(the first len bytes of the message)) mod N
+		padded : the bits of the padded message (see Sha256Gadget::hashVar)
+		return the length as a linear combination by lenOut
+	*/
+	static bool verifyRsaSha256(CS& cs, L& lenOut, const std::vector<L>& padded, size_t len, const Int& N, const Int& S)
+	{
+		std::vector<L> digest;
+		Sha::hashVar(cs, digest, lenOut, padded, len);
+		Int EM;
+		makeEM(cs, EM, digest, N.w);
+		return Big::assertPowMod(cs, S, 65537, N, EM);
+	}
+};
+
+/*
+	the circuit for DirectSNARK
+	X = (the limbs of N (RSA_BITS / w elements), c)
+	The shape depends only on param.
+*/
+template<class F>
+struct JpkiCertCircuitT : Circuit<F> {
+	typedef JpkiGadget<F> Gadget;
+	typedef BigNumGadget<F> Big;
+	typedef typename Big::Int Int;
+	jpki::Param param;
+	BigUint n; // the modulus of the CA (public)
+	// the witness
+	std::vector<uint8_t> tbs;
+	BigUint s;
+	size_t off[jpki::NUM_ATTR];
+	F blind;
+
+	JpkiCertCircuitT() { clearWitness(); }
+	explicit JpkiCertCircuitT(const jpki::Param& _param) : param(_param) { clearWitness(); }
+	void clearWitness()
+	{
+		tbs.clear();
+		s = BigUint();
+		for (size_t i = 0; i < jpki::NUM_ATTR; i++) off[i] = 0;
+		blind.clear();
+	}
+	size_t numLimbs() const { return (jpki::RSA_BITS + param.w - 1) / param.w; }
+	/*
+		set the witness by the certificate (DER) and the modulus of the CA
+		The signature is not verified here (prove fails if it is wrong).
+		return false if the certificate does not fit the parameters or the attributes are not found
+	*/
+	bool set(const uint8_t *der, size_t size, const BigUint& caN, const F& _blind)
+	{
+		jpki::Cert cert;
+		if (!cert.parse(der, size)) return false;
+		if (cert.tbs.size() > param.maxTbsSize()) return false;
+		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
+			jpki::AttrPos pos;
+			if (!jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(i), param.tag[i], param.maxLen[i])) return false;
+			off[i] = pos.off;
+		}
+		tbs.swap(cert.tbs);
+		s = jpki::toBigUint(cert.sig.data(), cert.sig.size());
+		n = caN;
+		blind = _blind;
+		return true;
+	}
+	// the value of the i-th attribute
+	bool getAttr(std::string& v, size_t i) const
+	{
+		jpki::AttrPos pos;
+		if (!jpki::findAttr(pos, tbs.data(), tbs.size(), jpki::getOidLast(i), param.tag[i], param.maxLen[i])) return false;
+		v.assign(reinterpret_cast<const char*>(tbs.data()) + pos.valOff, pos.len);
+		return true;
+	}
+	// the scalars of the attributes
+	bool getScalars(F m[jpki::NUM_ATTR]) const
+	{
+		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
+			std::string v;
+			if (!getAttr(v, i)) return false;
+			if (!jpki::attrToScalar(m[i], v.data(), v.size(), param.maxLen[i])) return false;
+		}
+		return true;
+	}
+	// the public input for the modulus caN and the commitment c
+	void makeX(std::vector<F>& X, const BigUint& caN, const F& c) const
+	{
+		Int N;
+		Big::setConst(N, caN, param.w, numLimbs());
+		X.clear();
+		for (size_t i = 0; i < numLimbs(); i++) X.push_back(N.v[i].value);
+		X.push_back(c);
+	}
+	bool synthesize(ConstraintSystem<F>& cs) const override
+	{
+		typedef Lin<F> L;
+		typedef Sha256Gadget<F> Sha;
+		const size_t w = param.w;
+		const size_t nl = numLimbs();
+		// the modulus
+		Int N, S;
+		{
+			Int t;
+			Big::setConst(t, n.lowBits(jpki::RSA_BITS), w, nl);
+			std::vector<L> x(nl);
+			for (size_t i = 0; i < nl; i++) x[i] = cs.allocInputLin(t.v[i].value);
+			Big::fromLimbs(cs, N, x.data(), nl, jpki::RSA_BITS, w);
+		}
+		Big::alloc(cs, S, s, jpki::RSA_BITS, w);
+		// tbs and the signature
+		std::vector<uint8_t> padded;
+		const bool fit = Sha::makePadded(padded, tbs.data(), tbs.size(), param.maxBlocks);
+		std::vector<L> bits, bytes;
+		Sha::allocBytes(cs, bits, padded.data(), padded.size());
+		L tbsLen;
+		if (!Gadget::verifyRsaSha256(cs, tbsLen, bits, tbs.size(), N, S)) return false;
+		// the attributes
+		Gadget::bitsToBytes(bytes, bits);
+		L in[jpki::NUM_ATTR + 1];
+		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
+			L len;
+			std::vector<L> val;
+			Gadget::getAttr(cs, len, val, bytes, off[i], jpki::getOidLast(i), param.tag[i], param.maxLen[i]);
+			Gadget::attrToScalar(cs, in[i], len, val);
+		}
+		in[jpki::NUM_ATTR] = cs.allocLin(blind);
+		L c;
+		PoseidonGadget<F>::hash(cs, c, in, jpki::NUM_ATTR + 1);
+		const L x = cs.allocInputLin(c.value);
+		cs.assertEqual(c, x);
+		return fit;
+	}
+};
+
+typedef JpkiCertCircuitT<mcl::Fr> JpkiCertCircuit;
+
+} // mnova

@@ -1,0 +1,442 @@
+#include <mnova/mnova.hpp>
+#include <mnova/jpki.hpp>
+#include <cybozu/test.hpp>
+#define CYBOZU_BENCH_CHRONO
+#include <cybozu/benchmark.hpp>
+#include <cybozu/xorshift.hpp>
+#include "jpki_test_cert.hpp"
+
+using namespace mnova;
+typedef mcl::Fr F;
+typedef Lin<F> L;
+typedef Sha256Gadget<F> Sha;
+typedef JpkiGadget<F> Gadget;
+typedef BigNumGadget<F> Big;
+
+cybozu::XorShift g_rg;
+const size_t g_numCert = CYBOZU_NUM_OF_ARRAY(g_jpkiTestCertTbl);
+
+double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
+
+CYBOZU_TEST_AUTO(init)
+{
+	CYBOZU_TEST_ASSERT(initAll());
+}
+
+bool isSat(const ConstraintSystem<F>& cs)
+{
+	if (!cs.ok) return false;
+	R1CSShape<F> S;
+	CYBOZU_TEST_ASSERT(cs.getShape(S));
+	std::vector<F> W, X;
+	cs.getWitness(W, X);
+	const F one = 1;
+	return S.isSatZ(W.data(), one, X.data(), 0);
+}
+
+BigUint getCaN()
+{
+	BigUint n;
+	CYBOZU_TEST_ASSERT(n.setStr(g_jpkiTestCaN));
+	return n;
+}
+
+// the parameters for the test certificates (tbs is at most 1229 bytes)
+jpki::Param getParam()
+{
+	jpki::Param param;
+	param.maxBlocks = 20;
+	return param;
+}
+
+uint8_t getByte(const std::vector<L>& bits, size_t i)
+{
+	uint8_t c = 0;
+	for (size_t j = 0; j < 8; j++) {
+		const F& v = bits[8 * i + j].value;
+		CYBOZU_TEST_ASSERT(v.isZero() || v.isOne());
+		if (v.isOne()) c |= uint8_t(1 << j);
+	}
+	return c;
+}
+
+/*
+	hashVar on padded with the hint len
+	return true if the constraints are satisfied
+*/
+bool runHashVar(uint8_t h[32], size_t *numCons, const std::vector<uint8_t>& padded, size_t len)
+{
+	ConstraintSystem<F> cs(true);
+	std::vector<L> bits, digest;
+	Sha::allocBytes(cs, bits, padded.data(), padded.size());
+	L lenOut;
+	Sha::hashVar(cs, digest, lenOut, bits, len);
+	if (lenOut.value != F(uint64_t(len))) return false;
+	for (size_t i = 0; i < 32; i++) h[i] = getByte(digest, i);
+	if (numCons) *numCons = cs.numCons();
+	return isSat(cs);
+}
+
+CYBOZU_TEST_AUTO(hashVar)
+{
+	const size_t maxBlocks = 3;
+	const size_t lenTbl[] = { 0, 1, 2, 54, 55, 56, 57, 63, 64, 65, 118, 119, 120, 121, 127, 128, 182, 183 };
+	size_t numCons0 = 0;
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(lenTbl); i++) {
+		const size_t len = lenTbl[i];
+		std::vector<uint8_t> m(len), padded;
+		for (size_t j = 0; j < len; j++) m[j] = uint8_t(g_rg.get32());
+		CYBOZU_TEST_ASSERT(Sha::makePadded(padded, m.data(), len, maxBlocks));
+		uint8_t h[32], h2[32];
+		size_t numCons = 0;
+		CYBOZU_TEST_ASSERT(runHashVar(h, &numCons, padded, len));
+		cybozu::Sha256 sha;
+		sha.digest(h2, 32, m.data(), len);
+		CYBOZU_TEST_EQUAL_ARRAY(h, h2, 32);
+		// the shape does not depend on len
+		if (i == 0) {
+			numCons0 = numCons;
+			printf("hashVar maxBlocks=%zu : %zu constraints\n", maxBlocks, numCons);
+		}
+		CYBOZU_TEST_EQUAL(numCons, numCons0);
+		// a wrong length
+		CYBOZU_TEST_ASSERT(!runHashVar(h, 0, padded, len + 1));
+		if (len > 0) CYBOZU_TEST_ASSERT(!runHashVar(h, 0, padded, len - 1));
+		// a wrong padding : each byte after the message
+		for (size_t j = len; j < padded.size(); j++) {
+			std::vector<uint8_t> bad = padded;
+			bad[j] ^= uint8_t(1 << (g_rg.get32() % 8));
+			CYBOZU_TEST_ASSERT(!runHashVar(h, 0, bad, len));
+		}
+	}
+	// too long
+	{
+		std::vector<uint8_t> m(184), padded;
+		CYBOZU_TEST_ASSERT(!Sha::makePadded(padded, m.data(), m.size(), maxBlocks));
+	}
+	// the padding of an extra block (a valid padding of another number of blocks) is rejected
+	{
+		const size_t len = 10;
+		std::vector<uint8_t> m(len, 'a'), padded;
+		CYBOZU_TEST_ASSERT(Sha::makePadded(padded, m.data(), len, maxBlocks));
+		std::vector<uint8_t> bad = padded;
+		bad[63] = 0;
+		bad[127] = len * 8;
+		uint8_t h[32];
+		CYBOZU_TEST_ASSERT(!runHashVar(h, 0, bad, len));
+	}
+}
+
+CYBOZU_TEST_AUTO(shift)
+{
+	const size_t n = 37;
+	const size_t outLenTbl[] = { 1, 5, 37, 50 };
+	for (size_t t = 0; t < CYBOZU_NUM_OF_ARRAY(outLenTbl); t++) {
+		const size_t outLen = outLenTbl[t];
+		for (size_t off = 0; off < 64; off++) {
+			ConstraintSystem<F> cs(true);
+			std::vector<L> in(n), out, ob(6);
+			for (size_t i = 0; i < n; i++) in[i] = cs.allocLin(F(uint64_t(i + 1)));
+			for (size_t i = 0; i < 6; i++) ob[i] = cs.allocBit((off >> i) & 1);
+			Gadget::shift(cs, out, in, ob, outLen);
+			CYBOZU_TEST_EQUAL(out.size(), outLen);
+			for (size_t i = 0; i < outLen; i++) {
+				const uint64_t expected = i + off < n ? i + off + 1 : 0;
+				CYBOZU_TEST_EQUAL(out[i].value, F(expected));
+			}
+			CYBOZU_TEST_ASSERT(isSat(cs));
+		}
+	}
+}
+
+CYBOZU_TEST_AUTO(parse)
+{
+	const jpki::Param param = getParam();
+	for (size_t i = 0; i < g_numCert; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		jpki::Cert cert;
+		CYBOZU_TEST_ASSERT(cert.parse(tc.der, tc.size));
+		CYBOZU_TEST_EQUAL(cert.sig.size(), jpki::RSA_BYTES);
+		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+			jpki::AttrPos pos;
+			CYBOZU_TEST_ASSERT(jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(j), param.tag[j], param.maxLen[j]));
+			const std::string v(reinterpret_cast<const char*>(cert.tbs.data()) + pos.valOff, pos.len);
+			CYBOZU_TEST_EQUAL(v, std::string(tc.attr[j]));
+			// too long
+			if (pos.len > 0) CYBOZU_TEST_ASSERT(!jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(j), param.tag[j], pos.len - 1));
+			// another tag
+			CYBOZU_TEST_ASSERT(!jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(j), 0x13, param.maxLen[j]));
+		}
+		// truncated
+		CYBOZU_TEST_ASSERT(!cert.parse(tc.der, tc.size - 1));
+	}
+}
+
+// getAttr on tbs with the offset off
+bool runGetAttr(std::string& v, size_t *numCons, const std::vector<uint8_t>& tbs, size_t off, size_t idx, const jpki::Param& param)
+{
+	ConstraintSystem<F> cs(true);
+	std::vector<L> bits, bytes, val;
+	Sha::allocBytes(cs, bits, tbs.data(), tbs.size());
+	Gadget::bitsToBytes(bytes, bits);
+	L len;
+	Gadget::getAttr(cs, len, val, bytes, off, jpki::getOidLast(idx), param.tag[idx], param.maxLen[idx]);
+	const size_t n = Gadget::toSize(len.value);
+	v.clear();
+	bool ok = n <= val.size();
+	for (size_t i = 0; i < val.size(); i++) {
+		const size_t c = Gadget::toSize(val[i].value);
+		if (i < n) {
+			v += char(c);
+		} else if (c != 0) {
+			ok = false;
+		}
+	}
+	// the scalar
+	L m;
+	Gadget::attrToScalar(cs, m, len, val);
+	F m2;
+	if (!jpki::attrToScalar(m2, v.data(), v.size(), param.maxLen[idx]) || m.value != m2) ok = false;
+	if (numCons) *numCons = cs.numCons();
+	return isSat(cs) && ok;
+}
+
+CYBOZU_TEST_AUTO(getAttr)
+{
+	const jpki::Param param = getParam();
+	size_t numCons0[jpki::NUM_ATTR] = {};
+	for (size_t i = 0; i < g_numCert; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		jpki::Cert cert;
+		CYBOZU_TEST_ASSERT(cert.parse(tc.der, tc.size));
+		std::vector<uint8_t> tbs = cert.tbs;
+		tbs.resize(param.maxBlocks * 64);
+		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+			jpki::AttrPos pos;
+			CYBOZU_TEST_ASSERT(jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(j), param.tag[j], param.maxLen[j]));
+			std::string v;
+			size_t numCons = 0;
+			CYBOZU_TEST_ASSERT(runGetAttr(v, &numCons, tbs, pos.off, j, param));
+			CYBOZU_TEST_EQUAL(v, std::string(tc.attr[j]));
+			if (i == 0) {
+				numCons0[j] = numCons;
+				printf("getAttr %zu maxLen=%zu : %zu constraints (with the bits of tbs and the scalar)\n", j, param.maxLen[j], numCons);
+			}
+			CYBOZU_TEST_EQUAL(numCons, numCons0[j]);
+			// wrong offsets
+			CYBOZU_TEST_ASSERT(!runGetAttr(v, 0, tbs, pos.off + 1, j, param));
+			CYBOZU_TEST_ASSERT(!runGetAttr(v, 0, tbs, pos.off - 1, j, param));
+			CYBOZU_TEST_ASSERT(!runGetAttr(v, 0, tbs, 0, j, param));
+			// the offset of another attribute
+			CYBOZU_TEST_ASSERT(!runGetAttr(v, 0, tbs, pos.off, (j + 1) % jpki::NUM_ATTR, param));
+			// another tag
+			jpki::Param p2 = param;
+			p2.tag[j] = 0x13;
+			CYBOZU_TEST_ASSERT(!runGetAttr(v, 0, tbs, pos.off, j, p2));
+			// the value is longer than maxLen
+			if (pos.len > 0) {
+				p2 = param;
+				p2.maxLen[j] = pos.len - 1;
+				CYBOZU_TEST_ASSERT(!runGetAttr(v, 0, tbs, pos.off, j, p2));
+			}
+			p2 = param;
+			p2.maxLen[j] = pos.len;
+			CYBOZU_TEST_ASSERT(runGetAttr(v, 0, tbs, pos.off, j, p2));
+		}
+	}
+}
+
+// the expected public input of the circuit
+void getExpectedX(std::vector<F>& X, const JpkiCertCircuit& c, const JpkiTestCert& tc, const F& blind)
+{
+	F m[jpki::NUM_ATTR], com;
+	for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+		CYBOZU_TEST_ASSERT(jpki::attrToScalar(m[j], tc.attr[j], strlen(tc.attr[j]), c.param.maxLen[j]));
+	}
+	jpki::commit(com, m, blind);
+	c.makeX(X, getCaN(), com);
+}
+
+bool synth(std::vector<F> *X, R1CSShape<F> *S, const JpkiCertCircuit& c)
+{
+	ConstraintSystem<F> cs(true);
+	if (!c.synthesize(cs)) return false;
+	if (X) *X = cs.getInputs();
+	if (S) CYBOZU_TEST_ASSERT(cs.getShape(*S));
+	return isSat(cs);
+}
+
+CYBOZU_TEST_AUTO(circuit)
+{
+	const jpki::Param param = getParam();
+	const BigUint n = getCaN();
+	// the shape of the circuit without the witness
+	R1CSShape<F> S0;
+	{
+		JpkiCertCircuit c(param);
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(c.synthesize(cs));
+		CYBOZU_TEST_ASSERT(cs.getShape(S0));
+		printf("JpkiCertCircuit maxBlocks=%zu : %u constraints, %u variables, nnz A %zu B %zu C %zu\n", param.maxBlocks, S0.numCons, S0.numVars, S0.A.nnz(), S0.B.nnz(), S0.C.nnz());
+	}
+	for (size_t i = 0; i < g_numCert; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		JpkiCertCircuit c(param);
+		F blind;
+		blind.setByCSPRNG();
+		CYBOZU_TEST_ASSERT(c.set(tc.der, tc.size, n, blind));
+		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+			std::string v;
+			CYBOZU_TEST_ASSERT(c.getAttr(v, j));
+			CYBOZU_TEST_EQUAL(v, std::string(tc.attr[j]));
+		}
+		std::vector<F> X, X2;
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(synth(&X, &S, c));
+		getExpectedX(X2, c, tc, blind);
+		CYBOZU_TEST_ASSERT(X == X2);
+		// the shape does not depend on the certificate
+		CYBOZU_TEST_EQUAL(S.numCons, S0.numCons);
+		CYBOZU_TEST_EQUAL(S.numVars, S0.numVars);
+		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
+		CYBOZU_TEST_EQUAL(S.A.nnz(), S0.A.nnz());
+		CYBOZU_TEST_EQUAL(S.B.nnz(), S0.B.nnz());
+		CYBOZU_TEST_EQUAL(S.C.nnz(), S0.C.nnz());
+		// the witness without the shape
+		{
+			ConstraintSystem<F> cs(false);
+			CYBOZU_TEST_ASSERT(c.synthesize(cs));
+			CYBOZU_TEST_ASSERT(cs.ok);
+			CYBOZU_TEST_ASSERT(cs.getInputs() == X);
+		}
+		// a wrong signature
+		{
+			JpkiCertCircuit bad = c;
+			bad.s += 1;
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+		}
+		// another modulus
+		{
+			JpkiCertCircuit bad = c;
+			bad.n += 2;
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+		}
+		// a modified tbs : a byte of each attribute and some other bytes
+		for (size_t j = 0; j < jpki::NUM_ATTR + 4; j++) {
+			JpkiCertCircuit bad = c;
+			size_t pos = g_rg.get32() % bad.tbs.size();
+			if (j < jpki::NUM_ATTR) {
+				jpki::AttrPos ap;
+				CYBOZU_TEST_ASSERT(jpki::findAttr(ap, c.tbs.data(), c.tbs.size(), jpki::getOidLast(j), param.tag[j], param.maxLen[j]));
+				pos = ap.valOff;
+			}
+			bad.tbs[pos] ^= 1;
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+		}
+		// a truncated / extended tbs
+		{
+			JpkiCertCircuit bad = c;
+			bad.tbs.pop_back();
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+			bad = c;
+			bad.tbs.push_back(0);
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+		}
+		// wrong offsets
+		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+			JpkiCertCircuit bad = c;
+			bad.off[j]++;
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+			bad = c;
+			bad.off[j] = c.off[(j + 1) % jpki::NUM_ATTR];
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
+		}
+		// another blind gives another commitment
+		{
+			JpkiCertCircuit c2 = c;
+			c2.blind += 1;
+			std::vector<F> X3;
+			CYBOZU_TEST_ASSERT(synth(&X3, 0, c2));
+			CYBOZU_TEST_ASSERT(X3.back() != X.back());
+			X3.back() = X.back();
+			CYBOZU_TEST_ASSERT(X3 == X);
+		}
+	}
+	// a certificate which does not fit
+	{
+		jpki::Param small = param;
+		small.maxBlocks = 14;
+		JpkiCertCircuit c(small);
+		CYBOZU_TEST_ASSERT(!c.set(g_jpkiTestCertTbl[0].der, g_jpkiTestCertTbl[0].size, n, F(1)));
+		small = param;
+		small.maxLen[jpki::ATTR_ADDRESS] = 100;
+		JpkiCertCircuit c2(small);
+		CYBOZU_TEST_ASSERT(c2.set(g_jpkiTestCertTbl[0].der, g_jpkiTestCertTbl[0].size, n, F(1)));
+		CYBOZU_TEST_ASSERT(!c2.set(g_jpkiTestCertTbl[2].der, g_jpkiTestCertTbl[2].size, n, F(1)));
+	}
+}
+
+template<class S>
+void testSnark(const char *name, const KZGSRS *srs)
+{
+	const jpki::Param param = getParam();
+	const BigUint n = getCaN();
+	// the setup needs only the parameters
+	JpkiCertCircuit vc(param);
+	DirectPublicParams pp;
+	cybozu::CpuClock sclk;
+	sclk.begin();
+	if (srs) {
+		CYBOZU_TEST_ASSERT(pp.setupKZG(vc, *srs));
+	} else {
+		CYBOZU_TEST_ASSERT(pp.setup(vc));
+	}
+	typename S::ProverKey pk;
+	typename S::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(S::setup(pk, vk, pp));
+	sclk.end();
+	for (size_t i = 0; i < g_numCert; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		JpkiCertCircuit c(param);
+		F blind;
+		blind.setByCSPRNG();
+		CYBOZU_TEST_ASSERT(c.set(tc.der, tc.size, n, blind));
+		S snark;
+		std::vector<F> X, X2;
+		cybozu::CpuClock clk;
+		clk.begin();
+		CYBOZU_TEST_ASSERT(snark.prove(pp, pk, c, &X));
+		clk.end();
+		// the verifier makes X by the modulus of the CA and the commitment
+		getExpectedX(X2, c, tc, blind);
+		CYBOZU_TEST_ASSERT(X == X2);
+		cybozu::CpuClock vclk;
+		vclk.begin();
+		CYBOZU_TEST_ASSERT(snark.verify(vk, pp, X2));
+		vclk.end();
+		printf("%s cert %zu (tbs %zu bytes) numCons=%u setup %.1f msec, prove %.1f msec, verify %.1f msec, proof %zu bytes\n", name, i, c.tbs.size(), pp.numCons(), msec(sclk), msec(clk), msec(vclk), snark.getSerializedByteSize());
+		// another commitment, another modulus
+		X2.back() += 1;
+		CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, X2));
+		X2 = X;
+		X2[0] += 1;
+		CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, X2));
+		if (i > 0) continue;
+		// a modified certificate
+		c.tbs[c.tbs.size() / 2] ^= 1;
+		S bad;
+		CYBOZU_TEST_ASSERT(!bad.prove(pp, pk, c));
+	}
+}
+
+CYBOZU_TEST_AUTO(snark)
+{
+	testSnark<DirectSNARK>("jpki(IPA)", 0);
+	JpkiCertCircuit c(getParam());
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(c));
+	KZGSRS srs;
+	srs.setupInsecure(pp.keySize(false));
+	testSnark<DirectSNARKKZG>("jpki(HyperKZG)", &srs);
+}

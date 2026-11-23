@@ -302,6 +302,138 @@ struct Sha256Gadget {
 		}
 	}
 	/*
+		the padded message of m[0..len) in maxBlocks blocks (zeros after the padding)
+		return false if it does not fit
+	*/
+	static bool makePadded(std::vector<uint8_t>& padded, const uint8_t *m, size_t len, size_t maxBlocks)
+	{
+		const size_t nb = getNumBlocks(len);
+		padded.assign(maxBlocks * BLOCK_BYTES, 0);
+		if (nb > maxBlocks) return false;
+		if (len) memcpy(padded.data(), m, len);
+		padded[len] = 0x80;
+		const uint64_t bitLen = uint64_t(len) * 8;
+		for (size_t i = 0; i < 8; i++) padded[nb * BLOCK_BYTES - 1 - i] = uint8_t(bitLen >> (8 * i));
+		return true;
+	}
+	/*
+		digest = SHA-256(the first len bytes of the message) where len is secret (only the bound maxBlocks is public)
+		padded : the boolean bits of the padded message of maxBlocks blocks (see makePadded, allocated by allocBytes)
+		len : the value of the length (the hint for the witness)
+		lenOut : the length as a linear combination
+		The following are enforced for the byte B_i of padded, the one-hot eq_i of len and the one-hot e_k of the number of the blocks K :
+		- B_len = 0x80,
+		- B_i = 0 for i > len except the last 8 bytes of the block K, which are the big endian of 8 len,
+		- 64 (K - 1) < len + 9 <= 64 K,
+		and the digest is the state after the block K.
+		All the maxBlocks blocks are compressed. The cost except the compression is about 10 constraints per byte.
+	*/
+	static void hashVar(CS& cs, std::vector<L>& digest, L& lenOut, const std::vector<L>& padded, size_t len)
+	{
+		assert(padded.size() % (8 * BLOCK_BYTES) == 0 && !padded.empty());
+		const size_t total = padded.size() / 8;
+		const size_t maxBlocks = total / BLOCK_BYTES;
+		const size_t nb = getNumBlocks(len);
+		// the one-hot of len and that of the number of the blocks
+		std::vector<L> eq(total), e(maxBlocks);
+		L sumEq, sumE, K;
+		lenOut.clear();
+		for (size_t i = 0; i < total; i++) {
+			eq[i] = cs.allocBit(i == len);
+			sumEq += eq[i];
+			lenOut.addMul(eq[i], F(uint64_t(i)));
+		}
+		cs.assertEqual(sumEq, CS::one());
+		for (size_t k = 0; k < maxBlocks; k++) {
+			e[k] = cs.allocBit(k + 1 == nb);
+			sumE += e[k];
+			K.addMul(e[k], F(uint64_t(k + 1)));
+		}
+		cs.assertEqual(sumE, CS::one());
+		// 0 <= 64 K - (len + 9) < 64
+		{
+			L d = K;
+			d *= F(uint64_t(BLOCK_BYTES));
+			d -= lenOut;
+			d -= F(9);
+			std::vector<L> bits;
+			cs.toBits(bits, d, 6);
+		}
+		// the bits of len
+		size_t lenBits = 0;
+		while ((size_t(1) << lenBits) < total) lenBits++;
+		std::vector<L> lb;
+		cs.toBits(lb, lenOut, lenBits);
+		// lenByte[j] = the j-th byte of the big endian of 8 len (64 bits)
+		L lenByte[8];
+		bool lenByteZero[8];
+		for (size_t j = 0; j < 8; j++) {
+			lenByteZero[j] = true;
+			F pw = 1;
+			for (size_t t = 0; t < 8; t++) {
+				const size_t pos = 8 * (7 - j) + t; // the bit of 8 len
+				if (pos >= 3 && pos - 3 < lenBits) {
+					lenByte[j].addMul(lb[pos - 3], pw);
+					lenByteZero[j] = false;
+				}
+				pw += pw;
+			}
+		}
+		// the padding
+		L gt; // (i > len) = sum_{j < i} eq_j
+		for (size_t i = 0; i < total; i++) {
+			L B;
+			F pw = 1;
+			for (size_t j = 0; j < 8; j++) {
+				B.addMul(padded[8 * i + j], pw);
+				pw += pw;
+			}
+			L rhs;
+			const size_t r = i % BLOCK_BYTES;
+			if (r >= BLOCK_BYTES - 8 && !lenByteZero[r - (BLOCK_BYTES - 8)]) {
+				cs.mul(rhs, e[i / BLOCK_BYTES], lenByte[r - (BLOCK_BYTES - 8)]);
+			}
+			// (gt_i + eq_i) (B_i - 0x80 eq_i - rhs_i) = 0 (rhs_i = 0 at i = len by the condition of K)
+			L t = B - rhs;
+			t.addMul(eq[i], -F(0x80));
+			cs.enforce(gt + eq[i], t, CS::zero());
+			gt += eq[i];
+		}
+		// the compression and the selection of the state
+		Word H[8];
+		setIV(H);
+		L sel[2];
+		for (size_t blk = 0; blk < maxBlocks; blk++) {
+			Word M[16];
+			for (size_t w = 0; w < 16; w++) {
+				for (size_t k = 0; k < 32; k++) M[w][k] = T(padded[8 * (blk * BLOCK_BYTES + w * 4 + 3 - k / 8) + k % 8]);
+			}
+			compress(cs, H, M);
+			// the big endian integers of H[0..4) and H[4..8)
+			for (size_t h = 0; h < 2; h++) {
+				L x;
+				F pw = 1;
+				for (size_t i = 4; i > 0; ) {
+					i--;
+					for (size_t k = 0; k < 32; k++) {
+						x.addMul(H[4 * h + i][k].v, pw);
+						pw += pw;
+					}
+				}
+				L t;
+				cs.mul(t, e[blk], x);
+				sel[h] += t;
+			}
+		}
+		digest.resize(8 * DIGEST_BYTES);
+		for (size_t h = 0; h < 2; h++) {
+			std::vector<L> bits;
+			cs.toBits(bits, sel[h], 128);
+			// the bit t of the integer is the bit t % 8 of the byte 15 - t / 8
+			for (size_t t = 0; t < 128; t++) digest[8 * (16 * h + 15 - t / 8) + t % 8] = bits[t];
+		}
+	}
+	/*
 		out[0] = the big endian integer of the digest bytes [0, 16), out[1] = that of [16, 32)
 		(two elements because a digest does not fit in F)
 	*/
