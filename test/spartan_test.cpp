@@ -309,7 +309,7 @@ CYBOZU_TEST_AUTO(ipa)
 
 #include <mnova/spartan/snark.hpp>
 #include <mnova/mnova.hpp>
-#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
+#define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 

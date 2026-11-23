@@ -191,7 +191,7 @@ CYBOZU_TEST_AUTO(ptau)
 
 #include <mnova/spartan/hyperkzg.hpp>
 #include <mnova/spartan/ipa.hpp>
-#define CYBOZU_BENCH_CHRONO // CpuClock counts nanoseconds (the default is the TSC, whose frequency depends on the CPU)
+#define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 
 // the default is the opening by one commitment
