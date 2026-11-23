@@ -18,6 +18,7 @@
 	  1. s^65537 = EM(SHA-256(tbs)) mod N
 	  2. v_i = the value of the i-th attribute in tbs
 	  3. c = Poseidon(m_0, m_1, m_2, m_3, blind) for m_i = attrToScalar(v_i)
+	     (if Param::birthAsInt, the date of birth must be 8 digits YYYYMMDD and its scalar is the decimal integer)
 
 	The attribute is found by a secret offset at which the bytes
 	  06 0a <OID> a0 <len> <tag> <len> value
@@ -84,10 +85,16 @@ struct Param {
 		true (JpkiIssueCircuit only) : the scalars m[0..NUM_ATTR) are the last public inputs, which are hidden by HiddenInputSNARK
 	*/
 	bool hiddenAttr;
+	/*
+		false : the scalar of the date of birth is attrToScalar of the string as the other attributes
+		true : the string must be 8 digits YYYYMMDD and the scalar is the decimal integer (for the predicates on the age)
+	*/
+	bool birthAsInt;
 	Param()
 		: maxBlocks(32)
 		, w(32)
 		, hiddenAttr(false)
+		, birthAsInt(false)
 	{
 		maxLen[ATTR_NAME] = 124;
 		maxLen[ATTR_ADDRESS] = 248;
@@ -294,6 +301,32 @@ bool attrToScalar(F& m, const void *v, size_t len, size_t maxLen)
 	return true;
 }
 
+const size_t BIRTH_DIGITS = 8;
+
+// m = the decimal integer of v[0..len) (false if it is not 8 digits)
+template<class F>
+bool birthToScalar(F& m, const void *v, size_t len)
+{
+	if (len != BIRTH_DIGITS) return false;
+	const uint8_t *p = static_cast<const uint8_t*>(v);
+	uint64_t x = 0;
+	for (size_t i = 0; i < len; i++) {
+		if (p[i] < '0' || p[i] > '9') return false;
+		x = x * 10 + (p[i] - '0');
+	}
+	m = x;
+	return true;
+}
+
+// the scalar of the value v[0..len) of the idx-th attribute for param
+template<class F>
+bool toScalar(F& m, const Param& param, size_t idx, const void *v, size_t len)
+{
+	if (idx >= NUM_ATTR || len > param.maxLen[idx]) return false;
+	if (idx == ATTR_BIRTH && param.birthAsInt) return birthToScalar(m, v, len);
+	return attrToScalar(m, v, len, param.maxLen[idx]);
+}
+
 // c = Poseidon(m[0], m[1], m[2], m[3], blind)
 template<class F>
 void commit(F& c, const F m[NUM_ATTR], const F& blind)
@@ -445,6 +478,26 @@ struct JpkiGadget {
 		cs.assertEqual(sum, CS::one());
 		cs.assertEqual(idx, len);
 	}
+	// d = the byte - '0' which is asserted to be in [0, 9] : 4 bits and not (b3 and (b2 or b1))
+	static L toDigit(CS& cs, const L& byte)
+	{
+		const L d = byte - L(F('0'));
+		std::vector<L> b;
+		cs.toBits(b, d, 4);
+		cs.enforce(b[3], b[2] + b[1], CS::zero());
+		return d;
+	}
+	// m = the decimal integer of the value, which is asserted to be 8 digits (see jpki::birthToScalar)
+	static void birthToScalar(CS& cs, L& m, const L& len, const std::vector<L>& val)
+	{
+		assert(val.size() >= jpki::BIRTH_DIGITS);
+		cs.assertEqual(len, L(F(uint64_t(jpki::BIRTH_DIGITS))));
+		m.clear();
+		for (size_t i = 0; i < jpki::BIRTH_DIGITS; i++) {
+			m *= F(10);
+			m += toDigit(cs, val[i]);
+		}
+	}
 	// m = attrToScalar(the value) (see jpki::attrToScalar)
 	static void attrToScalar(CS& cs, L& m, const L& len, const std::vector<L>& val)
 	{
@@ -503,13 +556,8 @@ struct JpkiGadget {
 		assertBytesAt(cs, win, pos, val, sizeof(val));
 		t.clear();
 		for (size_t i = 0; i < jpki::TIME_DIGITS; i++) {
-			// d = the byte - '0' in [0, 9] : 4 bits and not (b3 and (b2 or b1))
-			const L d = win[jpki::NOT_AFTER_POS + i] - L(F('0'));
-			std::vector<L> b;
-			cs.toBits(b, d, 4);
-			cs.enforce(b[3], b[2] + b[1], CS::zero());
 			t *= F(10);
-			t += d;
+			t += toDigit(cs, win[jpki::NOT_AFTER_POS + i]);
 		}
 	}
 	// assert now <= notAfter < jpki::TIME_END for notAfter made by getNotAfter
@@ -624,6 +672,8 @@ struct JpkiCertCircuitT : Circuit<F> {
 			jpki::AttrPos pos;
 			if (!jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(i), param.tag[i], param.maxLen[i])) return false;
 			off[i] = pos.off;
+			F m;
+			if (!jpki::toScalar(m, param, i, cert.tbs.data() + pos.valOff, pos.len)) return false;
 		}
 		tbs.swap(cert.tbs);
 		s = jpki::toBigUint(cert.sig.data(), cert.sig.size());
@@ -645,7 +695,7 @@ struct JpkiCertCircuitT : Circuit<F> {
 		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
 			std::string v;
 			if (!getAttr(v, i)) return false;
-			if (!jpki::attrToScalar(m[i], v.data(), v.size(), param.maxLen[i])) return false;
+			if (!jpki::toScalar(m[i], param, i, v.data(), v.size())) return false;
 		}
 		return true;
 	}
@@ -712,7 +762,12 @@ struct JpkiCertCircuitT : Circuit<F> {
 			L len;
 			std::vector<L> val;
 			Gadget::getAttr(cs, len, val, bytes, off[i], jpki::getOidLast(i), param.tag[i], param.maxLen[i]);
-			Gadget::attrToScalar(cs, m[i], len, val);
+			if (i == jpki::ATTR_BIRTH && param.birthAsInt) {
+				if (param.maxLen[i] < jpki::BIRTH_DIGITS) return false;
+				Gadget::birthToScalar(cs, m[i], len, val);
+			} else {
+				Gadget::attrToScalar(cs, m[i], len, val);
+			}
 		}
 		return fit;
 	}

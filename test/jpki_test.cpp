@@ -657,7 +657,87 @@ jpki::Param getHiddenParam()
 {
 	jpki::Param param = getParam();
 	param.hiddenAttr = true;
+	param.birthAsInt = true;
 	return param;
+}
+
+// birthToScalar on the bytes v[0..len) (the bound is 16 bytes)
+bool runBirth(F *m, const char *v, size_t len)
+{
+	ConstraintSystem<F> cs(true);
+	std::vector<uint8_t> buf(16);
+	memcpy(buf.data(), v, len);
+	std::vector<L> bits, bytes;
+	Sha::allocBytes(cs, bits, buf.data(), buf.size());
+	Gadget::bitsToBytes(bytes, bits);
+	L x;
+	Gadget::birthToScalar(cs, x, cs.allocLin(F(uint64_t(len))), bytes);
+	if (m) *m = x.value;
+	return isSat(cs);
+}
+
+CYBOZU_TEST_AUTO(birth)
+{
+	const struct {
+		const char *s;
+		uint64_t v; // 0 : invalid
+	} tbl[] = {
+		{ "19800229", 19800229 },
+		{ "20001231", 20001231 },
+		{ "00010101", 10101 },
+		{ "99999999", 99999999 },
+		{ "1980022", 0 },
+		{ "198002290", 0 },
+		{ "", 0 },
+		{ "1980022a", 0 },
+		{ "1980-2-9", 0 },
+		{ "19800:29", 0 },
+		{ "/9800229", 0 },
+		{ "S5502290", 0 },
+	};
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+		const size_t len = strlen(tbl[i].s);
+		F m, m2;
+		const bool ok = jpki::birthToScalar(m, tbl[i].s, len);
+		CYBOZU_TEST_EQUAL(ok, tbl[i].v != 0);
+		CYBOZU_TEST_EQUAL(runBirth(&m2, tbl[i].s, len), ok);
+		if (ok) {
+			CYBOZU_TEST_EQUAL(m, F(tbl[i].v));
+			CYBOZU_TEST_EQUAL(m2, m);
+		}
+	}
+	// each byte of a digit
+	for (int c = 0; c < 256; c++) {
+		char s[9] = "19800229";
+		s[3] = char(c);
+		CYBOZU_TEST_EQUAL(runBirth(0, s, 8), '0' <= c && c <= '9');
+	}
+	// toScalar
+	jpki::Param param = getParam();
+	F m, m2;
+	CYBOZU_TEST_ASSERT(jpki::toScalar(m, param, jpki::ATTR_BIRTH, "19800229", 8));
+	CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2, "19800229", 8, param.maxLen[jpki::ATTR_BIRTH]));
+	CYBOZU_TEST_EQUAL(m, m2);
+	param.birthAsInt = true;
+	CYBOZU_TEST_ASSERT(jpki::toScalar(m, param, jpki::ATTR_BIRTH, "19800229", 8));
+	CYBOZU_TEST_EQUAL(m, F(19800229));
+	CYBOZU_TEST_ASSERT(!jpki::toScalar(m, param, jpki::ATTR_BIRTH, "1980", 4));
+	CYBOZU_TEST_ASSERT(jpki::toScalar(m, param, jpki::ATTR_NAME, "1980", 4));
+	CYBOZU_TEST_ASSERT(!jpki::toScalar(m, param, jpki::NUM_ATTR, "1980", 4));
+	// birthAsInt with the public commitment
+	{
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[0];
+		JpkiCertCircuit c(param);
+		CYBOZU_TEST_ASSERT(c.set(tc.der, tc.size, getCaN(), F(7)));
+		std::vector<F> X, X2;
+		CYBOZU_TEST_ASSERT(synth(&X, 0, c));
+		F ms[jpki::NUM_ATTR], com;
+		CYBOZU_TEST_ASSERT(c.getScalars(ms));
+		CYBOZU_TEST_EQUAL(ms[jpki::ATTR_BIRTH], F(19800229));
+		jpki::commit(com, ms, F(7));
+		c.makeX(X2, getCaN(), com);
+		CYBOZU_TEST_ASSERT(X == X2);
+	}
 }
 
 // the circuit whose attributes are the hidden public inputs
@@ -697,11 +777,13 @@ CYBOZU_TEST_AUTO(hiddenAttr)
 		CYBOZU_TEST_ASSERT(c.getScalars(m));
 		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
 			F m2;
-			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2, tc.attr[j], strlen(tc.attr[j]), param.maxLen[j]));
+			CYBOZU_TEST_ASSERT(jpki::toScalar(m2, param, j, tc.attr[j], strlen(tc.attr[j])));
 			CYBOZU_TEST_EQUAL(m[j], m2);
 			X2.push_back(m[j]);
 		}
 		CYBOZU_TEST_ASSERT(X == X2);
+		// the date of birth is an integer
+		CYBOZU_TEST_EQUAL(m[jpki::ATTR_BIRTH], F(uint64_t(atol(tc.attr[jpki::ATTR_BIRTH]))));
 		// the blind is not used
 		c.blind = 5;
 		std::vector<F> X3;
@@ -789,6 +871,13 @@ void testBbs(const char *name, const KZGSRS *srs)
 			// another name
 			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[0], "x", 1, param.maxLen[jpki::ATTR_NAME]));
 			CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, dm, disc, 2, nonce, strlen(nonce)));
+			// only the date of birth is disclosed as an integer
+			const size_t disc2[] = { jpki::ATTR_BIRTH };
+			CYBOZU_TEST_ASSERT(prf.prove(bp, pub, sig, m, jpki::NUM_ATTR, s, disc2, 1, nonce, strlen(nonce)));
+			F birth = uint64_t(atol(tc.attr[jpki::ATTR_BIRTH]));
+			CYBOZU_TEST_ASSERT(prf.verify(bp, pub, &birth, disc2, 1, nonce, strlen(nonce)));
+			birth += 1;
+			CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, &birth, disc2, 1, nonce, strlen(nonce)));
 		}
 		// the signature is not that of other attributes
 		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
@@ -801,7 +890,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 		{
 			F m2[jpki::NUM_ATTR];
 			for (size_t k = 0; k < jpki::NUM_ATTR; k++) m2[k] = m[k];
-			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2[jpki::ATTR_BIRTH], "20100101", 8, param.maxLen[jpki::ATTR_BIRTH]));
+			m2[jpki::ATTR_BIRTH] = 20100101;
 			CYBOZU_TEST_ASSERT(bp.commit(C2, m2, jpki::NUM_ATTR, s));
 			CYBOZU_TEST_ASSERT(!proof.verify(vk, pp, bp.key, X, C2));
 			std::vector<F> X2;
