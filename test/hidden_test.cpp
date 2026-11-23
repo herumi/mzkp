@@ -698,3 +698,118 @@ CYBOZU_TEST_AUTO(bbsRange)
 		CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, hk, RangeCircuit(bits, lo, hi2, m[1]), t));
 	}
 }
+
+// the issuer adds its messages and the holder proves the ranges of two hidden messages by a circuit
+CYBOZU_TEST_AUTO(bbsIssuerMsg)
+{
+	const char *nonce = "nonce";
+	const size_t nonceSize = strlen(nonce);
+	const size_t n = 5, hn = 3, bits = 27;
+	bbs::Params params;
+	params.setup(n);
+	bbs::SecretKey sec;
+	bbs::PublicKey pub;
+	sec.init();
+	sec.getPublicKey(pub, params);
+	CommitmentKey<G> sub;
+	CYBOZU_TEST_ASSERT(!params.getSubKey(sub, n + 1));
+	CYBOZU_TEST_ASSERT(params.getSubKey(sub, hn));
+	CYBOZU_TEST_EQUAL(sub.size(), hn);
+	// the holder commits m[0..hn) and the issuer sets m[hn..n)
+	F m[n], s;
+	m[0].setByCSPRNG();
+	m[1] = 19800229;
+	m[2].setByCSPRNG();
+	m[3].setByCSPRNG();
+	m[4] = 20261223;
+	s.setByCSPRNG();
+	G C, C2;
+	CYBOZU_TEST_ASSERT(sub.commit(C, m, hn, s));
+	bbs::Signature sig;
+	CYBOZU_TEST_ASSERT(!sig.blindSign(params, sec, C, m, n + 1));
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C, m + hn, n - hn));
+	CYBOZU_TEST_ASSERT(sig.verify(params, pub, m, n, s));
+	CYBOZU_TEST_ASSERT(params.commit(C2, m, n, s));
+	CYBOZU_TEST_ASSERT(sig.verifyCommitted(params, pub, C2));
+	CYBOZU_TEST_ASSERT(!sig.verifyCommitted(params, pub, C));
+	for (size_t i = 0; i < n; i++) {
+		F m2[n];
+		for (size_t j = 0; j < n; j++) m2[j] = m[j];
+		m2[i] += 1;
+		CYBOZU_TEST_ASSERT(!sig.verify(params, pub, m2, n, s));
+	}
+	// no message of the issuer
+	{
+		bbs::Signature sig2;
+		CYBOZU_TEST_ASSERT(params.commit(C2, m, n, s));
+		CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, C2, 0, 0));
+		CYBOZU_TEST_ASSERT(sig2.verify(params, pub, m, n, s));
+	}
+	// the ranges of m[1] and m[4]
+	CommitmentKey<G> hk;
+	hk.setup("mnova.bbs.pred2", 2);
+	RangeCircuit vc(bits, 2);
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(vc));
+	printf("RangeCircuit bits=%zu n=2 : %u constraints\n", bits, pp.numCons());
+	HiddenInputSNARK::ProverKey pk;
+	HiddenInputSNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(HiddenInputSNARK::setup(pk, vk, pp));
+	const size_t com[] = { 1, 4 };
+	const F x[] = { m[1], m[4] };
+	const F lo[] = { F(0), F(20261123) };
+	const F hi[] = { F(20061123), F(99999999) };
+	F t;
+	t.setByCSPRNG();
+	bbs::Proof prf;
+	CYBOZU_TEST_ASSERT(prf.proveWithCommitment(params, pub, sig, m, n, s, 0, 0, nonce, nonceSize, hk, com, 2, t));
+	HiddenInputSNARK snark;
+	CYBOZU_TEST_ASSERT(snark.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, x, 2), t));
+	std::vector<F> X;
+	RangeCircuit::makeX(X, lo, hi, 2);
+	CYBOZU_TEST_EQUAL(X.size(), 4u);
+	CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 2));
+	CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, prf.commX));
+	printf("bbs proof with a commitment of two messages %zu bytes, the range proof %zu bytes\n", prf.getSerializedByteSize(), snark.getSerializedByteSize());
+	// each bound
+	for (size_t i = 0; i < X.size(); i++) {
+		std::vector<F> X2 = X;
+		X2[i] += 1;
+		CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, hk, X2, prf.commX));
+	}
+	// each value is on the boundary or out of the range
+	for (size_t i = 0; i < 2; i++) {
+		for (int k = 0; k < 4; k++) {
+			F lo2[] = { lo[0], lo[1] };
+			F hi2[] = { hi[0], hi[1] };
+			// k = 0 : lo = x, 1 : hi = x, 2 : lo = x + 1, 3 : hi = x - 1
+			if (k == 0) lo2[i] = x[i];
+			if (k == 1) hi2[i] = x[i];
+			if (k == 2) lo2[i] = x[i] + 1;
+			if (k == 3) hi2[i] = x[i] - 1;
+			HiddenInputSNARK s2;
+			const bool ok = s2.prove(pp, pk, hk, RangeCircuit(bits, lo2, hi2, x, 2), t);
+			CYBOZU_TEST_EQUAL(ok, k < 2);
+			if (!ok) continue;
+			RangeCircuit::makeX(X, lo2, hi2, 2);
+			CYBOZU_TEST_ASSERT(s2.verify(vk, pp, hk, X, prf.commX));
+		}
+	}
+	// the swapped values do not fit the commitment
+	{
+		const F x2[] = { F(20000101), m[4] };
+		HiddenInputSNARK s2;
+		G c2;
+		CYBOZU_TEST_ASSERT(s2.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, x2, 2), t, 0, &c2));
+		RangeCircuit::makeX(X, lo, hi, 2);
+		CYBOZU_TEST_ASSERT(s2.verify(vk, pp, hk, X, c2));
+		CYBOZU_TEST_ASSERT(!s2.verify(vk, pp, hk, X, prf.commX));
+	}
+	// the sizes of the vectors are inconsistent
+	{
+		RangeCircuit bad(bits, lo, hi, x, 2);
+		bad.hi.pop_back();
+		HiddenInputSNARK s2;
+		CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, hk, bad, t));
+	}
+}

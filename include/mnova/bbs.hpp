@@ -16,6 +16,8 @@
 	the commitment of the messages m[0..L) with the blinding factor s :
 	  C = sum_j m[j] H_j + s Q (= Params::key.commit(m, s), the same form as commX of HiddenInputSNARK)
 	blindSign : the issuer takes a random e and A = (1 / (x + e)) (P1 + C). The signature is (A, e).
+	  The issuer can add its own messages (e.g. the expiration date) to the last generators :
+	  the holder commits the first messages by Params::getSubKey and the issuer signs C + sum_k im[k] H_{L - n + k}.
 	verify : e(A, X + e P2) = e(P1 + C, P2). The holder keeps (A, e, s) and the messages.
 
 	The issuer must be convinced that the prover knows the opening of C before blindSign
@@ -69,6 +71,15 @@ struct Params {
 		if (n != numMsg()) return false;
 		return key.commit(C, m, n, s);
 	}
+	// hk = the key of the first n generators and Q (the key of the commitment of the holder when the issuer sets the other messages)
+	bool getSubKey(CommitmentKey<G1>& hk, size_t n) const
+	{
+		if (n > numMsg()) return false;
+		hk.kzgG2.clear();
+		hk.gen.assign(key.gen.begin(), key.gen.begin() + n);
+		hk.h = key.h;
+		return true;
+	}
 };
 
 struct PublicKey {
@@ -103,6 +114,21 @@ struct Signature {
 		G1 B = params.P1 + C;
 		G1::mul(A, B, t);
 		return !A.isZero();
+	}
+	/*
+		the signature of (the messages committed by C, im[0..n))
+		C is the commitment of the first numMsg() - n messages by Params::getSubKey and im are the messages which the issuer sets.
+	*/
+	bool blindSign(const Params& params, const SecretKey& sec, const G1& C, const Fr *im, size_t n)
+	{
+		const size_t L = params.numMsg();
+		if (n > L || !C.isValid()) return false;
+		G1 C2 = C, t;
+		for (size_t k = 0; k < n; k++) {
+			G1::mul(t, params.key.gen[L - n + k], im[k]);
+			C2 += t;
+		}
+		return blindSign(params, sec, C2);
 	}
 	// verify for the commitment C of the messages
 	bool verifyCommitted(const Params& params, const PublicKey& pub, const G1& C) const

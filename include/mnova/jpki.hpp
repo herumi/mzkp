@@ -259,6 +259,32 @@ inline bool findValidity(size_t& off, uint64_t& notAfter, const uint8_t *tbs, si
 	return true;
 }
 
+/*
+	the head of tbsCertificate of v3 whose length is 256 or more :
+	  30 82 xx xx | a0 03 02 01 02 (version) | 02 len | serialNumber (len bytes, 1 <= len <= SERIAL_MAX)
+*/
+const size_t SERIAL_POS = 9; // the position of the tag of serialNumber
+const size_t SERIAL_MAX = 20;
+
+/*
+	serial = the content of serialNumber of tbs as an unsigned big endian integer (less than 2^160)
+	false if the head of tbs is not the form above
+*/
+template<class F>
+bool getSerial(F& serial, const uint8_t *tbs, size_t n)
+{
+	static const uint8_t ver[] = { 0xa0, 0x03, 0x02, 0x01, 0x02, 0x02 };
+	if (n < SERIAL_POS + 2 || tbs[0] != 0x30 || tbs[1] != 0x82 || memcmp(tbs + 4, ver, sizeof(ver)) != 0) return false;
+	const size_t len = tbs[SERIAL_POS + 1];
+	if (len == 0 || len > SERIAL_MAX || n < SERIAL_POS + 2 + len) return false;
+	serial = 0;
+	for (size_t i = 0; i < len; i++) {
+		serial *= F(256);
+		serial += F(tbs[SERIAL_POS + 2 + i]);
+	}
+	return true;
+}
+
 // YYMMDDHHMMSS (UTC) of the time for 2000 <= year < 2050
 inline uint64_t makeTime(int year, int month, int day, int hour = 0, int min = 0, int sec = 0)
 {
@@ -319,6 +345,7 @@ bool birthToScalar(F& m, const void *v, size_t len)
 }
 
 const size_t BIRTH_BITS = 27; // 10^8 < 2^27
+const uint64_t DATE_MAX = 99999999; // the maximum of a date YYYYMMDD
 
 /*
 	the latest date of birth (YYYYMMDD) of a person who is at least `years` years old on the day today (YYYYMMDD)
@@ -579,6 +606,33 @@ struct JpkiGadget {
 		cs.toBits(b, L(F(jpki::TIME_END - 1)) - notAfter, jpki::TIME_BITS);
 	}
 	/*
+		serial = serialNumber at the head of tbs (the bytes) (see jpki::getSerial)
+		The position is fixed, so no offset is necessary. The length is selected by its one-hot.
+	*/
+	static void getSerial(CS& cs, L& serial, const std::vector<L>& tbs)
+	{
+		assert(tbs.size() >= jpki::SERIAL_POS + 2 + jpki::SERIAL_MAX);
+		static const size_t pos[] = { 0, 1, 4, 5, 6, 7, 8, 9 };
+		static const uint8_t val[] = { 0x30, 0x82, 0xa0, 0x03, 0x02, 0x01, 0x02, 0x02 };
+		assertBytesAt(cs, tbs, pos, val, sizeof(val));
+		const L& len = tbs[jpki::SERIAL_POS + 1];
+		const size_t vLen = toSize(len.value);
+		L sum, idx, prefix;
+		serial.clear();
+		for (size_t k = 1; k <= jpki::SERIAL_MAX; k++) {
+			prefix *= F(256);
+			prefix += tbs[jpki::SERIAL_POS + 1 + k];
+			const L eq = cs.allocBit(k == vLen);
+			sum += eq;
+			idx.addMul(eq, F(uint64_t(k)));
+			L t;
+			cs.mul(t, eq, prefix);
+			serial += t;
+		}
+		cs.assertEqual(sum, CS::one());
+		cs.assertEqual(idx, len);
+	}
+	/*
 		the bits of the digest of the two elements h[0], h[1] (see Sha256Gadget::pack)
 		digest[8 i + j] = the j-th bit of the i-th byte
 	*/
@@ -788,10 +842,11 @@ typedef JpkiCertCircuitT<mcl::Fr> JpkiCertCircuit;
 
 /*
 	JpkiCertCircuit + the possession of the private key + the validity period
-	X = (the limbs of N, c, h[0], h[1], now)
-	h = Sha256Gadget::digestToX(SHA-256(msg)), now = jpki::makeTime(...) (UTC)
+	X = (the limbs of N, c, h[0], h[1], now, serial)
+	h = Sha256Gadget::digestToX(SHA-256(msg)), now = jpki::makeTime(...) (UTC), serial = jpki::getSerial(tbs)
+	The serial number is public : the verifier (the issuer of a credential) checks the revocation and the double issuance by it.
 
-	If param.hiddenAttr, X = (the limbs of N, h[0], h[1], now, m[0], ..., m[NUM_ATTR - 1]) without c and blind.
+	If param.hiddenAttr, X = (the limbs of N, h[0], h[1], now, serial, m[0], ..., m[NUM_ATTR - 1]) without c and blind.
 	The scalars m are hidden by HiddenInputSNARK with the generators of BBS (jpki::NUM_ATTR hidden inputs),
 	then the commitment of m which the verifier gets is that of the blind issuance of BBS.
 */
@@ -827,6 +882,8 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 	{
 		if (!Base::set(der, size, caN, _blind)) return false;
 		uint64_t notAfter;
+		F serial;
+		if (!getSerial(serial)) return false;
 		if (!jpki::findSpki(spkiOff, this->tbs.data(), this->tbs.size())) return false;
 		if (!jpki::findValidity(validityOff, notAfter, this->tbs.data(), this->tbs.size())) return false;
 		cybozu::Sha256 sha;
@@ -840,14 +897,19 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 		size_t off;
 		return jpki::findValidity(off, notAfter, this->tbs.data(), this->tbs.size());
 	}
-	// the public input without the hidden ones for param.hiddenAttr
-	void makePublicX(std::vector<F>& X, const BigUint& caN, const void *msg, size_t msgSize, uint64_t _now) const
+	// the serial number of the certificate
+	bool getSerial(F& serial) const
 	{
-		makeX(X, caN, F(0), msg, msgSize, _now);
+		return jpki::getSerial(serial, this->tbs.data(), this->tbs.size());
+	}
+	// the public input without the hidden ones for param.hiddenAttr
+	void makePublicX(std::vector<F>& X, const BigUint& caN, const void *msg, size_t msgSize, uint64_t _now, const F& serial) const
+	{
+		makeX(X, caN, F(0), msg, msgSize, _now, serial);
 		X.erase(X.begin() + this->numLimbs());
 	}
-	// the public input for the modulus caN, the commitment c, the message and the time
-	void makeX(std::vector<F>& X, const BigUint& caN, const F& c, const void *msg, size_t msgSize, uint64_t _now) const
+	// the public input for the modulus caN, the commitment c, the message, the time and the serial number
+	void makeX(std::vector<F>& X, const BigUint& caN, const F& c, const void *msg, size_t msgSize, uint64_t _now, const F& serial) const
 	{
 		Base::makeX(X, caN, c);
 		uint8_t h[32];
@@ -858,6 +920,7 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 		X.push_back(hx[0]);
 		X.push_back(hx[1]);
 		X.push_back(F(_now));
+		X.push_back(serial);
 	}
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
@@ -873,6 +936,13 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 		h[0] = cs.allocInputLin(hx[0]);
 		h[1] = cs.allocInputLin(hx[1]);
 		const L t = cs.allocInputLin(F(now));
+		// the serial number
+		{
+			L serial;
+			Gadget::getSerial(cs, serial, bytes);
+			const L x = cs.allocInputLin(serial.value);
+			cs.assertEqual(serial, x);
+		}
 		// the signature of the card
 		Int N, S;
 		if (!Gadget::getPublicKey(cs, N, bytes, spkiOff, this->param.w)) return false;

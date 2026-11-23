@@ -252,36 +252,54 @@ public:
 };
 
 /*
-	"lo <= x <= hi" for the hidden x of less than 2^bits : X = (lo, hi, x) and x is the hidden input (a key of one generator)
+	"lo[i] <= x[i] <= hi[i]" (i < n) for the hidden x[i] of less than 2^bits :
+	X = (lo[0], hi[0], ..., lo[n-1], hi[n-1], x[0], ..., x[n-1]) and x are the hidden inputs (a key of n generators)
 	lo and hi must be less than 2^bits (the verifier makes them).
-	2 (bits + 1) constraints
+	2 n (bits + 1) constraints
 */
 template<class F>
 struct RangeCircuitT : Circuit<F> {
 	size_t bits;
-	F lo, hi, x;
-	explicit RangeCircuitT(size_t _bits = 32) : bits(_bits)
+	std::vector<F> lo, hi, x;
+	explicit RangeCircuitT(size_t _bits = 32, size_t n = 1) : bits(_bits), lo(n), hi(n), x(n)
 	{
-		lo.clear();
-		hi.clear();
-		x.clear();
+		for (size_t i = 0; i < n; i++) {
+			lo[i].clear();
+			hi[i].clear();
+			x[i].clear();
+		}
 	}
-	RangeCircuitT(size_t _bits, const F& _lo, const F& _hi, const F& _x) : bits(_bits), lo(_lo), hi(_hi), x(_x) {}
-	static void makeX(std::vector<F>& X, const F& _lo, const F& _hi)
+	RangeCircuitT(size_t _bits, const F& _lo, const F& _hi, const F& _x) : bits(_bits), lo(1, _lo), hi(1, _hi), x(1, _x) {}
+	RangeCircuitT(size_t _bits, const F *_lo, const F *_hi, const F *_x, size_t n) : bits(_bits), lo(_lo, _lo + n), hi(_hi, _hi + n), x(_x, _x + n) {}
+	// the public input without the hidden ones
+	static void makeX(std::vector<F>& X, const F *_lo, const F *_hi, size_t n)
 	{
 		X.clear();
-		X.push_back(_lo);
-		X.push_back(_hi);
+		for (size_t i = 0; i < n; i++) {
+			X.push_back(_lo[i]);
+			X.push_back(_hi[i]);
+		}
+	}
+	static void makeX(std::vector<F>& X, const F& _lo, const F& _hi)
+	{
+		makeX(X, &_lo, &_hi, 1);
 	}
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
 		typedef Lin<F> L;
-		const L llo = cs.allocInputLin(lo);
-		const L lhi = cs.allocInputLin(hi);
-		const L lx = cs.allocInputLin(x);
-		std::vector<L> b;
-		cs.toBits(b, lx - llo, bits);
-		cs.toBits(b, lhi - lx, bits);
+		const size_t n = x.size();
+		if (lo.size() != n || hi.size() != n) return false;
+		std::vector<L> llo(n), lhi(n);
+		for (size_t i = 0; i < n; i++) {
+			llo[i] = cs.allocInputLin(lo[i]);
+			lhi[i] = cs.allocInputLin(hi[i]);
+		}
+		for (size_t i = 0; i < n; i++) {
+			const L lx = cs.allocInputLin(x[i]);
+			std::vector<L> b;
+			cs.toBits(b, lx - llo[i], bits);
+			cs.toBits(b, lhi[i] - lx, bits);
+		}
 		return true;
 	}
 };
