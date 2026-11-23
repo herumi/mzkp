@@ -2,6 +2,7 @@
 #include <mnova/hidden.hpp>
 #include <mnova/bbs.hpp>
 #include <cybozu/test.hpp>
+#include <algorithm>
 
 using namespace mnova;
 typedef mcl::Fr F;
@@ -433,5 +434,267 @@ CYBOZU_TEST_AUTO(bbsProof)
 			bbs::Proof p2;
 			CYBOZU_TEST_ASSERT(!p2.prove(params, pub, sig, m.data(), n - 1, s, 0, 0, nonce, nonceSize));
 		}
+	}
+}
+
+// the range of a hidden input
+CYBOZU_TEST_AUTO(range)
+{
+	const size_t bits = 27;
+	RangeCircuit vc(bits);
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(vc));
+	printf("RangeCircuit bits=%zu : %u constraints\n", bits, pp.numCons());
+	HiddenInputSNARK::ProverKey pk;
+	HiddenInputSNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(HiddenInputSNARK::setup(pk, vk, pp));
+	CommitmentKey<G> hk;
+	hk.setup("range_test", 1);
+	const struct {
+		uint64_t lo, hi, x;
+		bool ok;
+	} tbl[] = {
+		{ 0, 20061123, 19800229, true },
+		{ 0, 20061123, 20061123, true },
+		{ 0, 20061123, 20061124, false },
+		{ 0, 20061123, 99999999, false },
+		{ 0, 20061123, 0, true },
+		{ 100, 200, 100, true },
+		{ 100, 200, 200, true },
+		{ 100, 200, 99, false },
+		{ 100, 200, 201, false },
+		{ 5, 5, 5, true },
+		{ 6, 5, 5, false },
+		{ 0, (uint64_t(1) << bits) - 1, (uint64_t(1) << bits) - 1, true },
+		{ 0, uint64_t(1) << bits, 0, false },
+	};
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+		const F lo = tbl[i].lo, hi = tbl[i].hi, x = tbl[i].x;
+		RangeCircuit c(bits, lo, hi, x);
+		F t;
+		t.setByCSPRNG();
+		HiddenInputSNARK snark;
+		std::vector<F> Xpub, X;
+		G commX, expected;
+		CYBOZU_TEST_EQUAL(snark.prove(pp, pk, hk, c, t, &Xpub, &commX), tbl[i].ok);
+		if (!tbl[i].ok) continue;
+		CYBOZU_TEST_ASSERT(hk.commit(expected, &x, 1, t));
+		CYBOZU_TEST_EQUAL(commX, expected);
+		RangeCircuit::makeX(X, lo, hi);
+		CYBOZU_TEST_ASSERT(X == Xpub);
+		CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, commX));
+		// another range
+		RangeCircuit::makeX(X, lo, hi + 1);
+		CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, hk, X, commX));
+		// the commitment of another value
+		const F x2 = x + 1;
+		CYBOZU_TEST_ASSERT(hk.commit(expected, &x2, 1, t));
+		CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, hk, Xpub, expected));
+	}
+	// a negative value (a large element of the field)
+	{
+		RangeCircuit c(bits, F(0), F(100), F(-1));
+		HiddenInputSNARK snark;
+		CYBOZU_TEST_ASSERT(!snark.prove(pp, pk, hk, c, F(1)));
+	}
+}
+
+// the BBS proof with the commitment of hidden messages
+CYBOZU_TEST_AUTO(bbsCommit)
+{
+	const char *nonce = "nonce";
+	const size_t nonceSize = strlen(nonce);
+	const size_t n = 4;
+	bbs::Params params;
+	params.setup(n);
+	bbs::SecretKey sec;
+	bbs::PublicKey pub;
+	sec.init();
+	sec.getPublicKey(pub, params);
+	std::vector<F> m(n);
+	F s;
+	for (size_t i = 0; i < n; i++) m[i].setByCSPRNG();
+	s.setByCSPRNG();
+	G C;
+	CYBOZU_TEST_ASSERT(params.commit(C, m.data(), n, s));
+	bbs::Signature sig;
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
+	// all the pairs of the disjoint sets (disclosed, committed) where the committed set is not empty
+	size_t count = 0;
+	for (size_t dmask = 0; dmask < (size_t(1) << n); dmask++) {
+		for (size_t cmask = 1; cmask < (size_t(1) << n); cmask++) {
+			std::vector<size_t> disc, com;
+			std::vector<F> dm, cm;
+			for (size_t i = 0; i < n; i++) {
+				if ((dmask >> i) & 1) {
+					disc.push_back(i);
+					dm.push_back(m[i]);
+				}
+				if ((cmask >> i) & 1) {
+					com.push_back(i);
+					cm.push_back(m[i]);
+				}
+			}
+			const size_t dn = disc.size(), cn = com.size();
+			CommitmentKey<G> hk;
+			hk.setup("bbs_commit_test", cn);
+			F t;
+			t.setByCSPRNG();
+			bbs::Proof prf;
+			const bool disjoint = (dmask & cmask) == 0;
+			CYBOZU_TEST_EQUAL(prf.proveWithCommitment(params, pub, sig, m.data(), n, s, disc.data(), dn, nonce, nonceSize, hk, com.data(), cn, t), disjoint);
+			if (!disjoint) continue;
+			count++;
+			G expected;
+			CYBOZU_TEST_ASSERT(hk.commit(expected, cm.data(), cn, t));
+			CYBOZU_TEST_ASSERT(prf.hasCommit);
+			CYBOZU_TEST_EQUAL(prf.commX, expected);
+			CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+			// it is not a proof without the commitment
+			CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			// the commitment of another value / another blinding factor
+			{
+				bbs::Proof bad = prf;
+				std::vector<F> cm2 = cm;
+				cm2[cn - 1] += 1;
+				CYBOZU_TEST_ASSERT(hk.commit(bad.commX, cm2.data(), cn, t));
+				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+				CYBOZU_TEST_ASSERT(hk.commit(bad.commX, cm.data(), cn, t + 1));
+				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+				bad = prf;
+				bad.zt += 1;
+				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+				bad = prf;
+				bad.zm[0] += 1;
+				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+			}
+			// another key, other indexes of the committed messages
+			{
+				CommitmentKey<G> hk2;
+				hk2.setup("bbs_commit_test2", cn);
+				CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk2, com.data(), cn));
+				for (size_t i = 0; i < n; i++) {
+					if (((dmask | cmask) >> i) & 1) continue;
+					// another hidden message at the last position
+					std::vector<size_t> com2 = com;
+					com2[cn - 1] = i;
+					std::sort(com2.begin(), com2.end());
+					CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com2.data(), cn));
+				}
+				if (dn > 0) {
+					// a disclosed message as a committed one
+					std::vector<size_t> com2 = com;
+					com2[0] = disc[0];
+					std::sort(com2.begin(), com2.end());
+					CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com2.data(), cn));
+				}
+				CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn - 1));
+			}
+			// another nonce, another disclosed message
+			CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize - 1, hk, com.data(), cn));
+			if (dn > 0) {
+				std::vector<F> bad = dm;
+				bad[0] += 1;
+				CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, bad.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+			}
+			// the serialization
+			{
+				std::vector<uint8_t> buf(prf.getSerializedByteSize());
+				CYBOZU_TEST_EQUAL(prf.serialize(buf.data(), buf.size()), buf.size());
+				bbs::Proof t2;
+				CYBOZU_TEST_EQUAL(t2.deserialize(buf.data(), buf.size()), buf.size());
+				CYBOZU_TEST_ASSERT(t2 == prf);
+				CYBOZU_TEST_ASSERT(t2.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+			}
+			// the size of the key
+			{
+				CommitmentKey<G> hk2;
+				hk2.setup("bbs_commit_test", cn + 1);
+				bbs::Proof p2;
+				CYBOZU_TEST_ASSERT(!p2.proveWithCommitment(params, pub, sig, m.data(), n, s, disc.data(), dn, nonce, nonceSize, hk2, com.data(), cn, t));
+			}
+		}
+	}
+	CYBOZU_TEST_EQUAL(count, 65u); // 3^4 - 2^4
+	// a proof without the commitment is not accepted as one with it
+	{
+		CommitmentKey<G> hk;
+		hk.setup("bbs_commit_test", 1);
+		const size_t com[] = { 0 };
+		bbs::Proof prf;
+		CYBOZU_TEST_ASSERT(prf.prove(params, pub, sig, m.data(), n, s, 0, 0, nonce, nonceSize));
+		CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+		prf.hasCommit = true;
+		CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+	}
+}
+
+/*
+	a predicate on a hidden message : the BBS proof commits the message and HiddenInputSNARK proves its range
+*/
+CYBOZU_TEST_AUTO(bbsRange)
+{
+	const char *nonce = "nonce";
+	const size_t nonceSize = strlen(nonce);
+	const size_t n = 3, bits = 27;
+	bbs::Params params;
+	params.setup(n);
+	bbs::SecretKey sec;
+	bbs::PublicKey pub;
+	sec.init();
+	sec.getPublicKey(pub, params);
+	F m[n], s;
+	m[0].setByCSPRNG();
+	m[1] = 19800229;
+	m[2].setByCSPRNG();
+	s.setByCSPRNG();
+	G C;
+	CYBOZU_TEST_ASSERT(params.commit(C, m, n, s));
+	bbs::Signature sig;
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
+	// the parameters of the predicate
+	CommitmentKey<G> hk;
+	hk.setup("mnova.bbs.pred", 1);
+	RangeCircuit vc(bits);
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(vc));
+	HiddenInputSNARK::ProverKey pk;
+	HiddenInputSNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(HiddenInputSNARK::setup(pk, vk, pp));
+	const size_t com[] = { 1 };
+	const F lo = 0, hi = 20061123;
+	// the prover
+	F t;
+	t.setByCSPRNG();
+	bbs::Proof prf;
+	CYBOZU_TEST_ASSERT(prf.proveWithCommitment(params, pub, sig, m, n, s, 0, 0, nonce, nonceSize, hk, com, 1, t));
+	HiddenInputSNARK snark;
+	G commX;
+	CYBOZU_TEST_ASSERT(snark.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, m[1]), t, 0, &commX));
+	CYBOZU_TEST_EQUAL(commX, prf.commX);
+	// the verifier
+	std::vector<F> X;
+	RangeCircuit::makeX(X, lo, hi);
+	CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+	CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, prf.commX));
+	printf("bbs proof with a commitment %zu bytes, the range proof %zu bytes\n", prf.getSerializedByteSize(), snark.getSerializedByteSize());
+	// the range proof of another value does not fit the commitment of the BBS proof
+	{
+		F t2;
+		t2.setByCSPRNG();
+		HiddenInputSNARK s2;
+		G c2;
+		CYBOZU_TEST_ASSERT(s2.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, F(19000101)), t2, 0, &c2));
+		CYBOZU_TEST_ASSERT(s2.verify(vk, pp, hk, X, c2));
+		CYBOZU_TEST_ASSERT(!s2.verify(vk, pp, hk, X, prf.commX));
+		bbs::Proof bad = prf;
+		bad.commX = c2;
+		CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+	}
+	// the signed value is out of the range
+	{
+		const F hi2 = 19800228;
+		HiddenInputSNARK s2;
+		CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, hk, RangeCircuit(bits, lo, hi2, m[1]), t));
 	}
 }

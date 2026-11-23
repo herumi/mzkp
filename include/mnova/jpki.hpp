@@ -318,6 +318,17 @@ bool birthToScalar(F& m, const void *v, size_t len)
 	return true;
 }
 
+const size_t BIRTH_BITS = 27; // 10^8 < 2^27
+
+/*
+	the latest date of birth (YYYYMMDD) of a person who is at least `years` years old on the day today (YYYYMMDD)
+	"the age >= years" is "the date of birth <= birthLimit(today, years)" (the same month and day are compared as integers)
+*/
+inline uint64_t birthLimit(uint64_t today, uint64_t years)
+{
+	return today - years * 10000;
+}
+
 // the scalar of the value v[0..len) of the idx-th attribute for param
 template<class F>
 bool toScalar(F& m, const Param& param, size_t idx, const void *v, size_t len)

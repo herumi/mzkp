@@ -798,6 +798,21 @@ CYBOZU_TEST_AUTO(hiddenAttr)
 	}
 }
 
+// the parameters of the predicate on the date of birth (the range of one hidden input)
+CommitmentKey<mcl::G1> g_predKey;
+DirectPublicParams g_predPP;
+HiddenInputSNARK::ProverKey g_predPK;
+HiddenInputSNARK::VerifierKey g_predVK;
+
+CYBOZU_TEST_AUTO(predSetup)
+{
+	g_predKey.setup("mnova.jpki.birth", 1);
+	RangeCircuit vc(jpki::BIRTH_BITS);
+	CYBOZU_TEST_ASSERT(g_predPP.setup(vc));
+	CYBOZU_TEST_ASSERT(HiddenInputSNARK::setup(g_predPK, g_predVK, g_predPP));
+	CYBOZU_TEST_EQUAL(jpki::birthLimit(20261123, 20), 20061123u);
+}
+
 /*
 	the blind issuance of BBS :
 	the holder proves the statement of JpkiIssueCircuit for the committed scalars C of the attributes,
@@ -878,6 +893,41 @@ void testBbs(const char *name, const KZGSRS *srs)
 			CYBOZU_TEST_ASSERT(prf.verify(bp, pub, &birth, disc2, 1, nonce, strlen(nonce)));
 			birth += 1;
 			CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, &birth, disc2, 1, nonce, strlen(nonce)));
+		}
+		// the presentation of the age : the date of birth is hidden and "at least 20 years old on 2026-11-23" is proved
+		{
+			const char *nonce = "age nonce";
+			const size_t com[] = { jpki::ATTR_BIRTH };
+			const uint64_t today = 20261123;
+			const uint64_t birth = uint64_t(atol(tc.attr[jpki::ATTR_BIRTH]));
+			for (uint64_t years = 20; years <= 80; years += 30) {
+				const F lo = 0, hi = jpki::birthLimit(today, years);
+				const bool expected = birth <= today - years * 10000;
+				// the holder
+				F t;
+				t.setByCSPRNG();
+				bbs::Proof prf;
+				cybozu::CpuClock clk;
+				clk.begin();
+				CYBOZU_TEST_ASSERT(prf.proveWithCommitment(bp, pub, sig, m, jpki::NUM_ATTR, s, 0, 0, nonce, strlen(nonce), g_predKey, com, 1, t));
+				HiddenInputSNARK age;
+				const bool ok = age.prove(g_predPP, g_predPK, g_predKey, RangeCircuit(jpki::BIRTH_BITS, lo, hi, m[jpki::ATTR_BIRTH]), t);
+				clk.end();
+				CYBOZU_TEST_EQUAL(ok, expected);
+				if (!ok) continue;
+				// the verifier
+				std::vector<F> Xr;
+				RangeCircuit::makeX(Xr, lo, hi);
+				cybozu::CpuClock vclk;
+				vclk.begin();
+				CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(bp, pub, 0, 0, 0, nonce, strlen(nonce), g_predKey, com, 1));
+				CYBOZU_TEST_ASSERT(age.verify(g_predVK, g_predPP, g_predKey, Xr, prf.commX));
+				vclk.end();
+				if (srs == 0) printf("age >= %d (birth %s) : prove %.1f msec, verify %.1f msec, the BBS proof %zu bytes + the range proof %zu bytes\n", int(years), tc.attr[jpki::ATTR_BIRTH], msec(clk), msec(vclk), prf.getSerializedByteSize(), age.getSerializedByteSize());
+				// a larger age with the same proof
+				RangeCircuit::makeX(Xr, lo, jpki::birthLimit(today, years + 1));
+				CYBOZU_TEST_ASSERT(!age.verify(g_predVK, g_predPP, g_predKey, Xr, prf.commX));
+			}
 		}
 		// the signature is not that of other attributes
 		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {

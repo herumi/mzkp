@@ -251,6 +251,43 @@ public:
 	}
 };
 
+/*
+	"lo <= x <= hi" for the hidden x of less than 2^bits : X = (lo, hi, x) and x is the hidden input (a key of one generator)
+	lo and hi must be less than 2^bits (the verifier makes them).
+	2 (bits + 1) constraints
+*/
+template<class F>
+struct RangeCircuitT : Circuit<F> {
+	size_t bits;
+	F lo, hi, x;
+	explicit RangeCircuitT(size_t _bits = 32) : bits(_bits)
+	{
+		lo.clear();
+		hi.clear();
+		x.clear();
+	}
+	RangeCircuitT(size_t _bits, const F& _lo, const F& _hi, const F& _x) : bits(_bits), lo(_lo), hi(_hi), x(_x) {}
+	static void makeX(std::vector<F>& X, const F& _lo, const F& _hi)
+	{
+		X.clear();
+		X.push_back(_lo);
+		X.push_back(_hi);
+	}
+	bool synthesize(ConstraintSystem<F>& cs) const override
+	{
+		typedef Lin<F> L;
+		const L llo = cs.allocInputLin(lo);
+		const L lhi = cs.allocInputLin(hi);
+		const L lx = cs.allocInputLin(x);
+		std::vector<L> b;
+		cs.toBits(b, lx - llo, bits);
+		cs.toBits(b, lhi - lx, bits);
+		return true;
+	}
+};
+
+typedef RangeCircuitT<mcl::Fr> RangeCircuit;
+
 // Pedersen + IPA
 typedef HiddenInputSNARKT<BnEngine> HiddenInputSNARK;
 // HyperKZG (DirectPublicParams::setupKZG) ; hk is still a Pedersen key
