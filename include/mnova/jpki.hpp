@@ -25,8 +25,17 @@
 	so the soundness assumes that this pattern does not appear at another place of a certificate signed by the CA
 	(it is not valid UTF-8, so it does not appear in the strings).
 
+	JpkiIssueCircuit adds the possession of the private key and the validity period :
+	statement : X = (N, c, h (2 elements), now)
+	witness   : + the signature sig of the card, the offsets of the public key and the validity
+	  4. n' = the modulus of subjectPublicKeyInfo in tbs (RSA-2048, e = 65537)
+	  5. sig^65537 = EM(h) mod n' where h = SHA-256(msg) is computed out of the circuit (msg is public)
+	  6. now <= notAfter < 2050 (UTCTime, YYMMDDHHMMSS as a decimal integer)
+	msg should contain the nonce of the verifier and c so that the signature is bound to the session.
+	notAfter is kept secret (it may be related to the birthday). notBefore is not compared.
+
 	The OIDs, the tags and the formats of the values are not verified against a real card.
-	The possession of the private key, the validity period and the revocation are not treated here.
+	The revocation is not treated here.
 */
 #include <mnova/sha256.hpp>
 #include <mnova/bignum.hpp>
@@ -169,6 +178,80 @@ struct Cert {
 	}
 };
 
+/*
+	subjectPublicKeyInfo of RSA-2048 with e = 65537 :
+	  30 82 01 22 (30 0d 06 09 rsaEncryption 05 00) 03 82 01 0f 00 30 82 01 0a 02 82 01 01 00 | modulus (256 bytes) | 02 03 01 00 01
+*/
+const size_t SPKI_PREFIX_SIZE = 33;
+const size_t SPKI_SUFFIX_SIZE = 5;
+const size_t SPKI_SIZE = SPKI_PREFIX_SIZE + RSA_BYTES + SPKI_SUFFIX_SIZE;
+inline const uint8_t *getSpkiPrefix()
+{
+	static const uint8_t tbl[SPKI_PREFIX_SIZE] = {
+		0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+		0x03, 0x82, 0x01, 0x0f, 0x00, 0x30, 0x82, 0x01, 0x0a, 0x02, 0x82, 0x01, 0x01, 0x00,
+	};
+	return tbl;
+}
+inline const uint8_t *getSpkiSuffix()
+{
+	static const uint8_t tbl[SPKI_SUFFIX_SIZE] = { 0x02, 0x03, 0x01, 0x00, 0x01 };
+	return tbl;
+}
+/*
+	Validity of two UTCTime :
+	  30 1e 17 0d | notBefore (YYMMDDHHMMSS Z) | 17 0d | notAfter (YYMMDDHHMMSS Z)
+*/
+const size_t VALIDITY_SIZE = 32;
+const size_t TIME_DIGITS = 12;
+const size_t NOT_AFTER_POS = 19; // the position of the digits of notAfter
+const size_t TIME_BITS = 40; // 10^12 < 2^40
+const uint64_t TIME_END = 500000000000ull; // the year 50 of UTCTime is 1950
+
+inline bool isValidity(const uint8_t *p)
+{
+	if (p[0] != 0x30 || p[1] != 0x1e || p[2] != 0x17 || p[3] != 0x0d) return false;
+	if (p[16] != 'Z' || p[17] != 0x17 || p[18] != 0x0d || p[31] != 'Z') return false;
+	for (size_t i = 0; i < TIME_DIGITS; i++) {
+		if (p[NOT_AFTER_POS + i] < '0' || p[NOT_AFTER_POS + i] > '9') return false;
+	}
+	return true;
+}
+
+// off = the offset of subjectPublicKeyInfo in tbs (false if it is not found or is found twice)
+inline bool findSpki(size_t& off, const uint8_t *tbs, size_t n)
+{
+	size_t found = 0;
+	for (size_t i = 0; i + SPKI_SIZE <= n; i++) {
+		if (memcmp(tbs + i, getSpkiPrefix(), SPKI_PREFIX_SIZE) != 0) continue;
+		if (memcmp(tbs + i + SPKI_PREFIX_SIZE + RSA_BYTES, getSpkiSuffix(), SPKI_SUFFIX_SIZE) != 0) continue;
+		if (found++) return false;
+		off = i;
+	}
+	return found == 1;
+}
+
+// off = the offset of Validity in tbs, notAfter = YYMMDDHHMMSS (false if it is not found or is found twice)
+inline bool findValidity(size_t& off, uint64_t& notAfter, const uint8_t *tbs, size_t n)
+{
+	size_t found = 0;
+	for (size_t i = 0; i + VALIDITY_SIZE <= n; i++) {
+		if (!isValidity(tbs + i)) continue;
+		if (found++) return false;
+		off = i;
+	}
+	if (found != 1) return false;
+	notAfter = 0;
+	for (size_t i = 0; i < TIME_DIGITS; i++) notAfter = notAfter * 10 + (tbs[off + NOT_AFTER_POS + i] - '0');
+	return true;
+}
+
+// YYMMDDHHMMSS (UTC) of the time for 2000 <= year < 2050
+inline uint64_t makeTime(int year, int month, int day, int hour = 0, int min = 0, int sec = 0)
+{
+	return ((((uint64_t(year - 2000) * 100 + month) * 100 + day) * 100 + hour) * 100 + min) * 100 + sec;
+}
+
 // the big endian bytes p[0..n) as an integer
 inline BigUint toBigUint(const uint8_t *p, size_t n)
 {
@@ -274,6 +357,38 @@ struct JpkiGadget {
 		cur.resize(outLen);
 		out.swap(cur);
 	}
+	// w = tbs[off..off + len) for the secret off (the bits of off are allocated)
+	static void getWindow(CS& cs, std::vector<L>& w, const std::vector<L>& tbs, size_t off, size_t len)
+	{
+		size_t offBits = 0;
+		while ((size_t(1) << offBits) < tbs.size()) offBits++;
+		std::vector<L> ob(offBits);
+		for (size_t i = 0; i < offBits; i++) ob[i] = cs.allocBit((off >> i) & 1);
+		shift(cs, w, tbs, ob, len);
+	}
+	// assert sum_i 256^i w[pos[i]] = sum_i 256^i val[i] for the bytes w (n <= 31)
+	static void assertBytesAt(CS& cs, const std::vector<L>& w, const size_t *pos, const uint8_t *val, size_t n)
+	{
+		assert(n <= jpki::PACK_BYTES);
+		L x;
+		F expected = 0, pw = 1;
+		for (size_t i = 0; i < n; i++) {
+			x.addMul(w[pos[i]], pw);
+			expected += pw * F(val[i]);
+			pw *= F(256);
+		}
+		cs.assertEqual(x, L(expected));
+	}
+	// assert w[from..from + n) = val[0..n) for the bytes w
+	static void assertBytes(CS& cs, const std::vector<L>& w, size_t from, const uint8_t *val, size_t n)
+	{
+		for (size_t i = 0; i < n; i += jpki::PACK_BYTES) {
+			size_t pos[jpki::PACK_BYTES];
+			const size_t m = n - i < jpki::PACK_BYTES ? n - i : jpki::PACK_BYTES;
+			for (size_t j = 0; j < m; j++) pos[j] = from + i + j;
+			assertBytesAt(cs, w, pos, val + i, m);
+		}
+	}
 	/*
 		the value of the attribute at the offset off of tbs (the bytes)
 		val[0..maxLen) : the bytes of the value (zeros after len)
@@ -285,25 +400,14 @@ struct JpkiGadget {
 	static void getAttr(CS& cs, L& len, std::vector<L>& val, const std::vector<L>& tbs, size_t off, uint8_t last, uint8_t tag, size_t maxLen)
 	{
 		assert(maxLen <= 255);
-		size_t offBits = 0;
-		while ((size_t(1) << offBits) < tbs.size()) offBits++;
-		std::vector<L> ob(offBits);
-		for (size_t i = 0; i < offBits; i++) ob[i] = cs.allocBit((off >> i) & 1);
 		const size_t P = jpki::PATTERN_SIZE;
 		std::vector<L> w;
-		shift(cs, w, tbs, ob, P + 5 + maxLen);
+		getWindow(cs, w, tbs, off, P + 5 + maxLen);
 		// the pattern (13 bytes are packed in an element)
 		{
 			uint8_t pat[jpki::PATTERN_SIZE];
 			jpki::getPattern(pat, last);
-			L x;
-			F expected = 0, pw = 1;
-			for (size_t i = 0; i < P; i++) {
-				x.addMul(w[i], pw);
-				expected += pw * F(pat[i]);
-				pw *= F(256);
-			}
-			cs.assertEqual(x, L(expected));
+			assertBytes(cs, w, 0, pat, P);
 		}
 		// a = (len1 is the long form) : the top bit of w[P], which is 0x81 if a = 1
 		std::vector<L> hb;
@@ -351,6 +455,85 @@ struct JpkiGadget {
 		PoseidonGadget<F>::hash(cs, m, in);
 	}
 	/*
+		N = the modulus of subjectPublicKeyInfo at the offset off of tbs (the bytes)
+		The window is checked to be the fixed form of RSA-2048 with e = 65537 (see jpki::getSpkiPrefix).
+		The limbs of N are linear combinations of the bytes. w must be a multiple of 8.
+	*/
+	static bool getPublicKey(CS& cs, Int& N, const std::vector<L>& tbs, size_t off, size_t w)
+	{
+		if (w == 0 || w % 8 != 0) return false;
+		std::vector<L> win;
+		getWindow(cs, win, tbs, off, jpki::SPKI_SIZE);
+		assertBytes(cs, win, 0, jpki::getSpkiPrefix(), jpki::SPKI_PREFIX_SIZE);
+		assertBytes(cs, win, jpki::SPKI_PREFIX_SIZE + jpki::RSA_BYTES, jpki::getSpkiSuffix(), jpki::SPKI_SUFFIX_SIZE);
+		const size_t n = jpki::RSA_BYTES, wb = w / 8;
+		const size_t nl = (n + wb - 1) / wb;
+		N.v.assign(nl, L());
+		for (size_t i = 0; i < nl; i++) {
+			F pw = 1;
+			// k : the position from the bottom
+			for (size_t k = i * wb; k < (i + 1) * wb && k < n; k++) {
+				N.v[i].addMul(win[jpki::SPKI_PREFIX_SIZE + n - 1 - k], pw);
+				pw *= F(256);
+			}
+		}
+		N.w = w;
+		N.c = false;
+		N.bits.clear();
+		N.limbMax = Big::pow2(w < 8 * n ? w : 8 * n) - 1;
+		N.maxVal = Big::pow2(8 * n) - 1;
+		return true;
+	}
+	/*
+		t = notAfter (YYMMDDHHMMSS as a decimal integer) of Validity at the offset off of tbs (the bytes)
+		The window is checked to be two UTCTime (see jpki::isValidity) and the 12 bytes of notAfter are checked to be digits.
+	*/
+	static void getNotAfter(CS& cs, L& t, const std::vector<L>& tbs, size_t off)
+	{
+		std::vector<L> win;
+		getWindow(cs, win, tbs, off, jpki::VALIDITY_SIZE);
+		static const size_t pos[] = { 0, 1, 2, 3, 16, 17, 18, 31 };
+		static const uint8_t val[] = { 0x30, 0x1e, 0x17, 0x0d, 'Z', 0x17, 0x0d, 'Z' };
+		assertBytesAt(cs, win, pos, val, sizeof(val));
+		t.clear();
+		for (size_t i = 0; i < jpki::TIME_DIGITS; i++) {
+			// d = the byte - '0' in [0, 9] : 4 bits and not (b3 and (b2 or b1))
+			const L d = win[jpki::NOT_AFTER_POS + i] - L(F('0'));
+			std::vector<L> b;
+			cs.toBits(b, d, 4);
+			cs.enforce(b[3], b[2] + b[1], CS::zero());
+			t *= F(10);
+			t += d;
+		}
+	}
+	// assert now <= notAfter < jpki::TIME_END for notAfter made by getNotAfter
+	static void assertValid(CS& cs, const L& notAfter, const L& now)
+	{
+		std::vector<L> b;
+		cs.toBits(b, notAfter - now, jpki::TIME_BITS);
+		cs.toBits(b, L(F(jpki::TIME_END - 1)) - notAfter, jpki::TIME_BITS);
+	}
+	/*
+		the bits of the digest of the two elements h[0], h[1] (see Sha256Gadget::pack)
+		digest[8 i + j] = the j-th bit of the i-th byte
+	*/
+	static void unpackDigest(CS& cs, std::vector<L>& digest, const L h[2])
+	{
+		digest.resize(8 * Sha::DIGEST_BYTES);
+		for (size_t k = 0; k < 2; k++) {
+			std::vector<L> bits;
+			cs.toBits(bits, h[k], 128);
+			for (size_t t = 0; t < 128; t++) digest[8 * (16 * k + 15 - t / 8) + t % 8] = bits[t];
+		}
+	}
+	// assert s^65537 = EM(digest) mod N
+	static bool verifyRsaDigest(CS& cs, const std::vector<L>& digest, const Int& N, const Int& S)
+	{
+		Int EM;
+		makeEM(cs, EM, digest, N.w);
+		return Big::assertPowMod(cs, S, 65537, N, EM);
+	}
+	/*
 		EM = 00 01 ff ... ff 00 DigestInfo(SHA-256) digest as an integer (PKCS #1 v1.5)
 		digest[8 i + j] = the j-th bit of the i-th byte
 	*/
@@ -389,9 +572,7 @@ struct JpkiGadget {
 	{
 		std::vector<L> digest;
 		Sha::hashVar(cs, digest, lenOut, padded, len);
-		Int EM;
-		makeEM(cs, EM, digest, N.w);
-		return Big::assertPowMod(cs, S, 65537, N, EM);
+		return verifyRsaDigest(cs, digest, N, S);
 	}
 };
 
@@ -473,6 +654,12 @@ struct JpkiCertCircuitT : Circuit<F> {
 	}
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
+		std::vector<Lin<F> > bytes;
+		return synthesizeCert(cs, bytes);
+	}
+	// bytes : the bytes of the padded tbs
+	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bytes) const
+	{
 		typedef Lin<F> L;
 		typedef Sha256Gadget<F> Sha;
 		const size_t w = param.w;
@@ -490,7 +677,7 @@ struct JpkiCertCircuitT : Circuit<F> {
 		// tbs and the signature
 		std::vector<uint8_t> padded;
 		const bool fit = Sha::makePadded(padded, tbs.data(), tbs.size(), param.maxBlocks);
-		std::vector<L> bits, bytes;
+		std::vector<L> bits;
 		Sha::allocBytes(cs, bits, padded.data(), padded.size());
 		L tbsLen;
 		if (!Gadget::verifyRsaSha256(cs, tbsLen, bits, tbs.size(), N, S)) return false;
@@ -513,5 +700,96 @@ struct JpkiCertCircuitT : Circuit<F> {
 };
 
 typedef JpkiCertCircuitT<mcl::Fr> JpkiCertCircuit;
+
+/*
+	JpkiCertCircuit + the possession of the private key + the validity period
+	X = (the limbs of N, c, h[0], h[1], now)
+	h = Sha256Gadget::digestToX(SHA-256(msg)), now = jpki::makeTime(...) (UTC)
+*/
+template<class F>
+struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
+	typedef JpkiCertCircuitT<F> Base;
+	typedef JpkiGadget<F> Gadget;
+	typedef BigNumGadget<F> Big;
+	typedef typename Big::Int Int;
+	uint8_t msgDigest[32]; // SHA-256(msg) (public)
+	uint64_t now; // (public)
+	// the witness
+	BigUint sig;
+	size_t spkiOff;
+	size_t validityOff;
+
+	JpkiIssueCircuitT() { clearIssue(); }
+	explicit JpkiIssueCircuitT(const jpki::Param& _param) : Base(_param) { clearIssue(); }
+	void clearIssue()
+	{
+		memset(msgDigest, 0, sizeof(msgDigest));
+		now = 0;
+		sig = BigUint();
+		spkiOff = 0;
+		validityOff = 0;
+	}
+	/*
+		set the witness by the certificate (DER), the modulus of the CA and
+		the signature _sig[0..RSA_BYTES) (big endian) of msg by the private key of the certificate
+		The signatures and the validity are not verified here (prove fails if they are wrong).
+	*/
+	bool set(const uint8_t *der, size_t size, const BigUint& caN, const F& _blind, const void *msg, size_t msgSize, const uint8_t *_sig, uint64_t _now)
+	{
+		if (!Base::set(der, size, caN, _blind)) return false;
+		uint64_t notAfter;
+		if (!jpki::findSpki(spkiOff, this->tbs.data(), this->tbs.size())) return false;
+		if (!jpki::findValidity(validityOff, notAfter, this->tbs.data(), this->tbs.size())) return false;
+		cybozu::Sha256 sha;
+		sha.digest(msgDigest, sizeof(msgDigest), msg, msgSize);
+		sig = jpki::toBigUint(_sig, jpki::RSA_BYTES);
+		now = _now;
+		return true;
+	}
+	bool getNotAfter(uint64_t& notAfter) const
+	{
+		size_t off;
+		return jpki::findValidity(off, notAfter, this->tbs.data(), this->tbs.size());
+	}
+	// the public input for the modulus caN, the commitment c, the message and the time
+	void makeX(std::vector<F>& X, const BigUint& caN, const F& c, const void *msg, size_t msgSize, uint64_t _now) const
+	{
+		Base::makeX(X, caN, c);
+		uint8_t h[32];
+		cybozu::Sha256 sha;
+		sha.digest(h, sizeof(h), msg, msgSize);
+		std::vector<F> hx;
+		Sha256Gadget<F>::digestToX(hx, h);
+		X.push_back(hx[0]);
+		X.push_back(hx[1]);
+		X.push_back(F(_now));
+	}
+	bool synthesize(ConstraintSystem<F>& cs) const override
+	{
+		typedef Lin<F> L;
+		std::vector<L> bytes;
+		const bool ok = this->synthesizeCert(cs, bytes);
+		std::vector<F> hx;
+		Sha256Gadget<F>::digestToX(hx, msgDigest);
+		L h[2];
+		h[0] = cs.allocInputLin(hx[0]);
+		h[1] = cs.allocInputLin(hx[1]);
+		const L t = cs.allocInputLin(F(now));
+		// the signature of the card
+		Int N, S;
+		if (!Gadget::getPublicKey(cs, N, bytes, spkiOff, this->param.w)) return false;
+		Big::alloc(cs, S, sig, jpki::RSA_BITS, this->param.w);
+		std::vector<L> digest;
+		Gadget::unpackDigest(cs, digest, h);
+		if (!Gadget::verifyRsaDigest(cs, digest, N, S)) return false;
+		// the validity
+		L notAfter;
+		Gadget::getNotAfter(cs, notAfter, bytes, validityOff);
+		Gadget::assertValid(cs, notAfter, t);
+		return ok;
+	}
+};
+
+typedef JpkiIssueCircuitT<mcl::Fr> JpkiIssueCircuit;
 
 } // mnova

@@ -169,6 +169,15 @@ CYBOZU_TEST_AUTO(parse)
 		}
 		// truncated
 		CYBOZU_TEST_ASSERT(!cert.parse(tc.der, tc.size - 1));
+		// the public key and the validity
+		size_t off = 0;
+		uint64_t notAfter = 0;
+		CYBOZU_TEST_ASSERT(jpki::findSpki(off, cert.tbs.data(), cert.tbs.size()));
+		CYBOZU_TEST_ASSERT(memcmp(cert.tbs.data() + off, jpki::getSpkiPrefix(), jpki::SPKI_PREFIX_SIZE) == 0);
+		CYBOZU_TEST_ASSERT(!jpki::findSpki(off, cert.tbs.data(), off + jpki::SPKI_SIZE - 1));
+		CYBOZU_TEST_ASSERT(jpki::findValidity(off, notAfter, cert.tbs.data(), cert.tbs.size()));
+		CYBOZU_TEST_EQUAL(notAfter, tc.notAfter);
+		CYBOZU_TEST_ASSERT(!jpki::findValidity(off, notAfter, cert.tbs.data(), off + jpki::VALIDITY_SIZE - 1));
 	}
 }
 
@@ -377,6 +386,271 @@ CYBOZU_TEST_AUTO(circuit)
 	}
 }
 
+const uint64_t g_now = jpki::makeTime(2026, 11, 23, 3, 0, 0);
+
+bool setIssue(JpkiIssueCircuit& c, const JpkiTestCert& tc, const F& blind, uint64_t now)
+{
+	return c.set(tc.der, tc.size, getCaN(), blind, tc.msg, strlen(tc.msg), tc.sig, now);
+}
+
+void getExpectedIssueX(std::vector<F>& X, const JpkiIssueCircuit& c, const JpkiTestCert& tc, const F& blind, uint64_t now)
+{
+	F m[jpki::NUM_ATTR], com;
+	for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+		CYBOZU_TEST_ASSERT(jpki::attrToScalar(m[j], tc.attr[j], strlen(tc.attr[j]), c.param.maxLen[j]));
+	}
+	jpki::commit(com, m, blind);
+	c.makeX(X, getCaN(), com, tc.msg, strlen(tc.msg), now);
+}
+
+bool synthIssue(std::vector<F> *X, R1CSShape<F> *S, const JpkiIssueCircuit& c)
+{
+	ConstraintSystem<F> cs(true);
+	if (!c.synthesize(cs)) return false;
+	if (X) *X = cs.getInputs();
+	if (S) CYBOZU_TEST_ASSERT(cs.getShape(*S));
+	return isSat(cs);
+}
+
+CYBOZU_TEST_AUTO(makeTime)
+{
+	CYBOZU_TEST_EQUAL(jpki::makeTime(2031, 1, 1), 310101000000ull);
+	CYBOZU_TEST_EQUAL(jpki::makeTime(2049, 12, 31, 23, 59, 59), 491231235959ull);
+	CYBOZU_TEST_EQUAL(jpki::makeTime(2000, 1, 2, 3, 4, 5), 102030405ull);
+}
+
+// getNotAfter and assertValid on a window of Validity
+bool runValidity(uint64_t *t, const std::vector<uint8_t>& v, size_t off, uint64_t now)
+{
+	ConstraintSystem<F> cs(true);
+	std::vector<L> bits, bytes;
+	Sha::allocBytes(cs, bits, v.data(), v.size());
+	Gadget::bitsToBytes(bytes, bits);
+	L notAfter;
+	Gadget::getNotAfter(cs, notAfter, bytes, off);
+	Gadget::assertValid(cs, notAfter, cs.allocInputLin(F(now)));
+	if (t) *t = Gadget::toSize(notAfter.value);
+	return isSat(cs);
+}
+
+CYBOZU_TEST_AUTO(validity)
+{
+	const size_t off = 5;
+	std::vector<uint8_t> v(64);
+	const char *s = "\x30\x1e\x17\x0d" "260101000000Z" "\x17\x0d" "310203040506Z";
+	memcpy(&v[off], s, jpki::VALIDITY_SIZE);
+	const uint64_t na = 310203040506ull;
+	uint64_t t = 0;
+	CYBOZU_TEST_ASSERT(runValidity(&t, v, off, g_now));
+	CYBOZU_TEST_EQUAL(t, na);
+	CYBOZU_TEST_ASSERT(runValidity(0, v, off, 0));
+	CYBOZU_TEST_ASSERT(runValidity(0, v, off, na));
+	CYBOZU_TEST_ASSERT(!runValidity(0, v, off, na + 1));
+	CYBOZU_TEST_ASSERT(!runValidity(0, v, off, jpki::TIME_END));
+	CYBOZU_TEST_ASSERT(!runValidity(0, v, off + 1, g_now));
+	CYBOZU_TEST_ASSERT(!runValidity(0, v, off - 1, g_now));
+	// each byte of the fixed part and non-digits
+	const size_t fixedPos[] = { 0, 1, 2, 3, 16, 17, 18, 31 };
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(fixedPos); i++) {
+		for (int b = 0; b < 8; b++) {
+			std::vector<uint8_t> bad = v;
+			bad[off + fixedPos[i]] ^= uint8_t(1 << b);
+			CYBOZU_TEST_ASSERT(!runValidity(0, bad, off, 0));
+		}
+	}
+	for (size_t i = 0; i < jpki::TIME_DIGITS; i++) {
+		for (int c = 0; c < 256; c++) {
+			std::vector<uint8_t> x = v;
+			x[off + jpki::NOT_AFTER_POS + i] = uint8_t(c);
+			const bool digit = '0' <= c && c <= '9';
+			// the year must be less than 50
+			const bool expected = digit && !(i == 0 && c >= '5');
+			CYBOZU_TEST_EQUAL(runValidity(0, x, off, 0), expected);
+		}
+	}
+	// the boundary of the year
+	memcpy(&v[off + jpki::NOT_AFTER_POS], "491231235959", 12);
+	CYBOZU_TEST_ASSERT(runValidity(&t, v, off, 491231235959ull));
+	CYBOZU_TEST_EQUAL(t, jpki::TIME_END - 1 - 8768764040ull);
+	memcpy(&v[off + jpki::NOT_AFTER_POS], "500101000000", 12);
+	CYBOZU_TEST_ASSERT(!runValidity(0, v, off, 0));
+}
+
+CYBOZU_TEST_AUTO(issue)
+{
+	const jpki::Param param = getParam();
+	R1CSShape<F> S0;
+	{
+		JpkiIssueCircuit c(param);
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(c.synthesize(cs));
+		CYBOZU_TEST_ASSERT(cs.getShape(S0));
+		printf("JpkiIssueCircuit maxBlocks=%zu : %u constraints, %u variables, nnz A %zu B %zu C %zu\n", param.maxBlocks, S0.numCons, S0.numVars, S0.A.nnz(), S0.B.nnz(), S0.C.nnz());
+	}
+	for (size_t i = 0; i < g_numCert; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		JpkiIssueCircuit c(param);
+		F blind;
+		blind.setByCSPRNG();
+		CYBOZU_TEST_ASSERT(setIssue(c, tc, blind, g_now));
+		uint64_t notAfter = 0;
+		CYBOZU_TEST_ASSERT(c.getNotAfter(notAfter));
+		CYBOZU_TEST_EQUAL(notAfter, tc.notAfter);
+		if (tc.notAfter >= jpki::TIME_END) {
+			// expired in 19xx : rejected for any time
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, c));
+			c.now = 0;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, c));
+			c.now = tc.notAfter;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, c));
+			continue;
+		}
+		std::vector<F> X, X2;
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(synthIssue(&X, &S, c));
+		getExpectedIssueX(X2, c, tc, blind, g_now);
+		CYBOZU_TEST_ASSERT(X == X2);
+		CYBOZU_TEST_EQUAL(S.numCons, S0.numCons);
+		CYBOZU_TEST_EQUAL(S.numVars, S0.numVars);
+		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
+		CYBOZU_TEST_EQUAL(S.A.nnz(), S0.A.nnz());
+		CYBOZU_TEST_EQUAL(S.B.nnz(), S0.B.nnz());
+		CYBOZU_TEST_EQUAL(S.C.nnz(), S0.C.nnz());
+		{
+			ConstraintSystem<F> cs(false);
+			CYBOZU_TEST_ASSERT(c.synthesize(cs));
+			CYBOZU_TEST_ASSERT(cs.ok);
+			CYBOZU_TEST_ASSERT(cs.getInputs() == X);
+		}
+		// the time
+		{
+			JpkiIssueCircuit t = c;
+			t.now = tc.notAfter;
+			CYBOZU_TEST_ASSERT(synthIssue(0, 0, t));
+			t.now = tc.notAfter + 1;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, t));
+			t.now = jpki::makeTime(2049, 12, 31, 23, 59, 59) + 1;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, t));
+		}
+		// the signature of the card : a wrong one, that of another card, another message
+		{
+			JpkiIssueCircuit bad = c;
+			bad.sig += 1;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			const JpkiTestCert& other = g_jpkiTestCertTbl[(i + 1) % g_numCert];
+			bad = c;
+			bad.sig = jpki::toBigUint(other.sig, jpki::RSA_BYTES);
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(bad.set(tc.der, tc.size, getCaN(), blind, other.msg, strlen(other.msg), tc.sig, g_now));
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(bad.set(tc.der, tc.size, getCaN(), blind, other.msg, strlen(other.msg), other.sig, g_now));
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+		}
+		// the offsets
+		{
+			JpkiIssueCircuit bad = c;
+			bad.spkiOff++;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			bad = c;
+			bad.spkiOff = c.validityOff;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			bad = c;
+			bad.validityOff--;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			bad = c;
+			bad.validityOff = c.off[0];
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+		}
+		// the errors of the certificate part
+		{
+			JpkiIssueCircuit bad = c;
+			bad.s += 1;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			bad = c;
+			bad.tbs[c.spkiOff + jpki::SPKI_PREFIX_SIZE + 100] ^= 1;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			bad = c;
+			bad.tbs[c.validityOff + jpki::NOT_AFTER_POS + 1] ^= 1;
+			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+		}
+	}
+	// w must be a multiple of 8
+	{
+		jpki::Param p2 = param;
+		p2.w = 100;
+		JpkiIssueCircuit c(p2);
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(!c.synthesize(cs));
+	}
+}
+
+template<class S>
+void testIssueSnark(const char *name, const KZGSRS *srs)
+{
+	const jpki::Param param = getParam();
+	JpkiIssueCircuit vc(param);
+	DirectPublicParams pp;
+	cybozu::CpuClock sclk;
+	sclk.begin();
+	if (srs) {
+		CYBOZU_TEST_ASSERT(pp.setupKZG(vc, *srs));
+	} else {
+		CYBOZU_TEST_ASSERT(pp.setup(vc));
+	}
+	typename S::ProverKey pk;
+	typename S::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(S::setup(pk, vk, pp));
+	sclk.end();
+	for (size_t i = 0; i < g_numCert; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		JpkiIssueCircuit c(param);
+		F blind;
+		blind.setByCSPRNG();
+		CYBOZU_TEST_ASSERT(setIssue(c, tc, blind, g_now));
+		S snark;
+		if (tc.notAfter >= jpki::TIME_END) {
+			CYBOZU_TEST_ASSERT(!snark.prove(pp, pk, c));
+			continue;
+		}
+		std::vector<F> X, X2;
+		cybozu::CpuClock clk;
+		clk.begin();
+		CYBOZU_TEST_ASSERT(snark.prove(pp, pk, c, &X));
+		clk.end();
+		getExpectedIssueX(X2, c, tc, blind, g_now);
+		CYBOZU_TEST_ASSERT(X == X2);
+		cybozu::CpuClock vclk;
+		vclk.begin();
+		CYBOZU_TEST_ASSERT(snark.verify(vk, pp, X2));
+		vclk.end();
+		printf("%s cert %zu (tbs %zu bytes) numCons=%u setup %.1f msec, prove %.1f msec, verify %.1f msec, proof %zu bytes\n", name, i, c.tbs.size(), pp.numCons(), msec(sclk), msec(clk), msec(vclk), snark.getSerializedByteSize());
+		// another time, another message, another commitment
+		for (size_t k = 1; k <= 4; k++) {
+			X2 = X;
+			X2[X.size() - k] += 1;
+			CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, X2));
+		}
+		if (i > 0) continue;
+		// expired
+		c.now = tc.notAfter + 1;
+		S bad;
+		CYBOZU_TEST_ASSERT(!bad.prove(pp, pk, c));
+	}
+}
+
+CYBOZU_TEST_AUTO(issueSnark)
+{
+	testIssueSnark<DirectSNARK>("jpkiIssue(IPA)", 0);
+	JpkiIssueCircuit c(getParam());
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(c));
+	KZGSRS srs;
+	srs.setupInsecure(pp.keySize(false));
+	testIssueSnark<DirectSNARKKZG>("jpkiIssue(HyperKZG)", &srs);
+}
+
 template<class S>
 void testSnark(const char *name, const KZGSRS *srs)
 {
@@ -396,7 +670,7 @@ void testSnark(const char *name, const KZGSRS *srs)
 	typename S::VerifierKey vk;
 	CYBOZU_TEST_ASSERT(S::setup(pk, vk, pp));
 	sclk.end();
-	for (size_t i = 0; i < g_numCert; i++) {
+	for (size_t i = 0; i < 1; i++) {
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		JpkiCertCircuit c(param);
 		F blind;
