@@ -79,9 +79,15 @@ struct Param {
 	size_t w; // the bits of a limb of RSA
 	size_t maxLen[NUM_ATTR]; // the bounds of the bytes of the values (at most 255)
 	uint8_t tag[NUM_ATTR]; // the tags of the values
+	/*
+		false : the commitment c = Poseidon(m, blind) is a public input
+		true (JpkiIssueCircuit only) : the scalars m[0..NUM_ATTR) are the last public inputs, which are hidden by HiddenInputSNARK
+	*/
+	bool hiddenAttr;
 	Param()
 		: maxBlocks(32)
 		, w(32)
+		, hiddenAttr(false)
 	{
 		maxLen[ATTR_NAME] = 124;
 		maxLen[ATTR_ADDRESS] = 248;
@@ -654,11 +660,30 @@ struct JpkiCertCircuitT : Circuit<F> {
 	}
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
+		if (param.hiddenAttr) return false;
 		std::vector<Lin<F> > bytes;
-		return synthesizeCert(cs, bytes);
+		Lin<F> m[jpki::NUM_ATTR];
+		const bool ok = synthesizeCert(cs, bytes, m);
+		allocCommitment(cs, m);
+		return ok;
 	}
-	// bytes : the bytes of the padded tbs
-	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bytes) const
+	// the public input c = Poseidon(m, blind)
+	void allocCommitment(ConstraintSystem<F>& cs, const Lin<F> m[jpki::NUM_ATTR]) const
+	{
+		typedef Lin<F> L;
+		L in[jpki::NUM_ATTR + 1];
+		for (size_t i = 0; i < jpki::NUM_ATTR; i++) in[i] = m[i];
+		in[jpki::NUM_ATTR] = cs.allocLin(blind);
+		L c;
+		PoseidonGadget<F>::hash(cs, c, in, jpki::NUM_ATTR + 1);
+		const L x = cs.allocInputLin(c.value);
+		cs.assertEqual(c, x);
+	}
+	/*
+		the public inputs N, the signature of the CA and the attributes
+		bytes : the bytes of the padded tbs, m : the scalars of the attributes
+	*/
+	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bytes, Lin<F> m[jpki::NUM_ATTR]) const
 	{
 		typedef Lin<F> L;
 		typedef Sha256Gadget<F> Sha;
@@ -683,18 +708,12 @@ struct JpkiCertCircuitT : Circuit<F> {
 		if (!Gadget::verifyRsaSha256(cs, tbsLen, bits, tbs.size(), N, S)) return false;
 		// the attributes
 		Gadget::bitsToBytes(bytes, bits);
-		L in[jpki::NUM_ATTR + 1];
 		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
 			L len;
 			std::vector<L> val;
 			Gadget::getAttr(cs, len, val, bytes, off[i], jpki::getOidLast(i), param.tag[i], param.maxLen[i]);
-			Gadget::attrToScalar(cs, in[i], len, val);
+			Gadget::attrToScalar(cs, m[i], len, val);
 		}
-		in[jpki::NUM_ATTR] = cs.allocLin(blind);
-		L c;
-		PoseidonGadget<F>::hash(cs, c, in, jpki::NUM_ATTR + 1);
-		const L x = cs.allocInputLin(c.value);
-		cs.assertEqual(c, x);
 		return fit;
 	}
 };
@@ -705,6 +724,10 @@ typedef JpkiCertCircuitT<mcl::Fr> JpkiCertCircuit;
 	JpkiCertCircuit + the possession of the private key + the validity period
 	X = (the limbs of N, c, h[0], h[1], now)
 	h = Sha256Gadget::digestToX(SHA-256(msg)), now = jpki::makeTime(...) (UTC)
+
+	If param.hiddenAttr, X = (the limbs of N, h[0], h[1], now, m[0], ..., m[NUM_ATTR - 1]) without c and blind.
+	The scalars m are hidden by HiddenInputSNARK with the generators of BBS (jpki::NUM_ATTR hidden inputs),
+	then the commitment of m which the verifier gets is that of the blind issuance of BBS.
 */
 template<class F>
 struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
@@ -751,6 +774,12 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 		size_t off;
 		return jpki::findValidity(off, notAfter, this->tbs.data(), this->tbs.size());
 	}
+	// the public input without the hidden ones for param.hiddenAttr
+	void makePublicX(std::vector<F>& X, const BigUint& caN, const void *msg, size_t msgSize, uint64_t _now) const
+	{
+		makeX(X, caN, F(0), msg, msgSize, _now);
+		X.erase(X.begin() + this->numLimbs());
+	}
 	// the public input for the modulus caN, the commitment c, the message and the time
 	void makeX(std::vector<F>& X, const BigUint& caN, const F& c, const void *msg, size_t msgSize, uint64_t _now) const
 	{
@@ -768,7 +797,10 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 	{
 		typedef Lin<F> L;
 		std::vector<L> bytes;
-		const bool ok = this->synthesizeCert(cs, bytes);
+		L m[jpki::NUM_ATTR];
+		const bool ok = this->synthesizeCert(cs, bytes, m);
+		const bool hidden = this->param.hiddenAttr;
+		if (!hidden) this->allocCommitment(cs, m);
 		std::vector<F> hx;
 		Sha256Gadget<F>::digestToX(hx, msgDigest);
 		L h[2];
@@ -786,6 +818,12 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 		L notAfter;
 		Gadget::getNotAfter(cs, notAfter, bytes, validityOff);
 		Gadget::assertValid(cs, notAfter, t);
+		if (hidden) {
+			for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
+				const L x = cs.allocInputLin(m[i].value);
+				cs.assertEqual(m[i], x);
+			}
+		}
 		return ok;
 	}
 };

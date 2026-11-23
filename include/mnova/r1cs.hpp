@@ -1197,8 +1197,9 @@ struct R1CS {
 		a uniformly random satisfying relaxed pair : Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
 		abc (optional) receives AZ, BZ, CZ
 		zeroX : X = 0 instead of random (W and u are still random ; see DirectSNARK)
+		numRandomX : the last numRandomX elements of X are random even if zeroX (see HiddenInputSNARK)
 	*/
-	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0, bool zeroX = false)
+	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0, bool zeroX = false, size_t numRandomX = 0)
 	{
 		local::poolTake(w.W, S.numVars);
 		// the size of the circuit : one seed of the OS expanded by AES-CTR (mnova/random.hpp)
@@ -1206,7 +1207,7 @@ struct R1CS {
 		U.u.setByCSPRNG();
 		U.X.resize(S.numIO);
 		for (size_t i = 0; i < U.X.size(); i++) {
-			if (zeroX) {
+			if (zeroX && i + numRandomX < U.X.size()) {
 				U.X[i].clear();
 			} else {
 				U.X[i].setByCSPRNG();

@@ -1,5 +1,7 @@
 #include <mnova/mnova.hpp>
 #include <mnova/jpki.hpp>
+#include <mnova/hidden.hpp>
+#include <mnova/bbs.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
@@ -649,6 +651,177 @@ CYBOZU_TEST_AUTO(issueSnark)
 	KZGSRS srs;
 	srs.setupInsecure(pp.keySize(false));
 	testIssueSnark<DirectSNARKKZG>("jpkiIssue(HyperKZG)", &srs);
+}
+
+jpki::Param getHiddenParam()
+{
+	jpki::Param param = getParam();
+	param.hiddenAttr = true;
+	return param;
+}
+
+// the circuit whose attributes are the hidden public inputs
+CYBOZU_TEST_AUTO(hiddenAttr)
+{
+	const jpki::Param param = getHiddenParam();
+	// JpkiCertCircuit does not have this mode
+	{
+		JpkiCertCircuit c(param);
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(!c.synthesize(cs));
+	}
+	R1CSShape<F> S0;
+	{
+		JpkiIssueCircuit c(param);
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(c.synthesize(cs));
+		CYBOZU_TEST_ASSERT(cs.getShape(S0));
+		printf("JpkiIssueCircuit(hiddenAttr) maxBlocks=%zu : %u constraints, %u variables, %u public inputs\n", param.maxBlocks, S0.numCons, S0.numVars, S0.numIO);
+	}
+	for (size_t i = 0; i < 3; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		JpkiIssueCircuit c(param);
+		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
+		std::vector<F> X, X2;
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(synthIssue(&X, &S, c));
+		CYBOZU_TEST_EQUAL(S.numCons, S0.numCons);
+		CYBOZU_TEST_EQUAL(S.numVars, S0.numVars);
+		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
+		// X = (the public part, m)
+		c.makePublicX(X2, getCaN(), tc.msg, strlen(tc.msg), g_now);
+		CYBOZU_TEST_EQUAL(X2.size() + jpki::NUM_ATTR, X.size());
+		F m[jpki::NUM_ATTR];
+		CYBOZU_TEST_ASSERT(c.getScalars(m));
+		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+			F m2;
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2, tc.attr[j], strlen(tc.attr[j]), param.maxLen[j]));
+			CYBOZU_TEST_EQUAL(m[j], m2);
+			X2.push_back(m[j]);
+		}
+		CYBOZU_TEST_ASSERT(X == X2);
+		// the blind is not used
+		c.blind = 5;
+		std::vector<F> X3;
+		CYBOZU_TEST_ASSERT(synthIssue(&X3, 0, c));
+		CYBOZU_TEST_ASSERT(X3 == X);
+		JpkiIssueCircuit bad = c;
+		bad.off[1]++;
+		CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+		bad = c;
+		bad.sig += 1;
+		CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+	}
+}
+
+/*
+	the blind issuance of BBS :
+	the holder proves the statement of JpkiIssueCircuit for the committed scalars C of the attributes,
+	the issuer verifies it and signs C, and the holder gets the signature of the scalars.
+*/
+template<class S>
+void testBbs(const char *name, const KZGSRS *srs)
+{
+	const jpki::Param param = getHiddenParam();
+	const BigUint n = getCaN();
+	// the parameters
+	bbs::Params bp;
+	bp.setup(jpki::NUM_ATTR);
+	bbs::SecretKey sec;
+	bbs::PublicKey pub;
+	sec.init();
+	sec.getPublicKey(pub, bp);
+	JpkiIssueCircuit vc(param);
+	DirectPublicParams pp;
+	if (srs) {
+		CYBOZU_TEST_ASSERT(pp.setupKZG(vc, *srs));
+	} else {
+		CYBOZU_TEST_ASSERT(pp.setup(vc));
+	}
+	typename S::ProverKey pk;
+	typename S::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(S::setup(pk, vk, pp));
+	for (size_t i = 0; i < 3; i++) {
+		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
+		// the holder
+		JpkiIssueCircuit c(param);
+		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
+		F m[jpki::NUM_ATTR], s;
+		CYBOZU_TEST_ASSERT(c.getScalars(m));
+		s.setByCSPRNG();
+		S snark;
+		mcl::G1 C, C2;
+		cybozu::CpuClock clk;
+		clk.begin();
+		CYBOZU_TEST_ASSERT(snark.prove(pp, pk, bp.key, c, s, 0, &C));
+		clk.end();
+		CYBOZU_TEST_ASSERT(bp.commit(C2, m, jpki::NUM_ATTR, s));
+		CYBOZU_TEST_EQUAL(C, C2);
+		std::vector<uint8_t> buf(snark.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(snark.serialize(buf.data(), buf.size()), buf.size());
+		// the issuer : the public inputs are made by the modulus of the CA, the message and the time
+		S proof;
+		CYBOZU_TEST_EQUAL(proof.deserialize(buf.data(), buf.size()), buf.size());
+		std::vector<F> X;
+		vc.makePublicX(X, n, tc.msg, strlen(tc.msg), g_now);
+		cybozu::CpuClock vclk;
+		vclk.begin();
+		CYBOZU_TEST_ASSERT(proof.verify(vk, pp, bp.key, X, C));
+		vclk.end();
+		bbs::Signature sig;
+		CYBOZU_TEST_ASSERT(sig.blindSign(bp, sec, C));
+		// the holder
+		CYBOZU_TEST_ASSERT(sig.verify(bp, pub, m, jpki::NUM_ATTR, s));
+		printf("%s cert %zu numCons=%u prove %.1f msec, verify %.1f msec, proof %zu bytes\n", name, i, pp.numCons(), msec(clk), msec(vclk), buf.size());
+		// the signature is not that of other attributes
+		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
+			F m2[jpki::NUM_ATTR];
+			for (size_t k = 0; k < jpki::NUM_ATTR; k++) m2[k] = m[k];
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2[j], "x", 1, param.maxLen[j]));
+			CYBOZU_TEST_ASSERT(!sig.verify(bp, pub, m2, jpki::NUM_ATTR, s));
+		}
+		// the issuer rejects : another commitment, another time, another message, another modulus
+		{
+			F m2[jpki::NUM_ATTR];
+			for (size_t k = 0; k < jpki::NUM_ATTR; k++) m2[k] = m[k];
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2[jpki::ATTR_BIRTH], "20100101", 8, param.maxLen[jpki::ATTR_BIRTH]));
+			CYBOZU_TEST_ASSERT(bp.commit(C2, m2, jpki::NUM_ATTR, s));
+			CYBOZU_TEST_ASSERT(!proof.verify(vk, pp, bp.key, X, C2));
+			std::vector<F> X2;
+			vc.makePublicX(X2, n, tc.msg, strlen(tc.msg), g_now + 1);
+			CYBOZU_TEST_ASSERT(!proof.verify(vk, pp, bp.key, X2, C));
+			vc.makePublicX(X2, n, tc.msg, strlen(tc.msg) - 1, g_now);
+			CYBOZU_TEST_ASSERT(!proof.verify(vk, pp, bp.key, X2, C));
+			vc.makePublicX(X2, n + 2, tc.msg, strlen(tc.msg), g_now);
+			CYBOZU_TEST_ASSERT(!proof.verify(vk, pp, bp.key, X2, C));
+		}
+		if (i > 0) continue;
+		// the holder can not prove with a modified certificate or after the expiration
+		{
+			JpkiIssueCircuit bad = c;
+			jpki::AttrPos ap;
+			CYBOZU_TEST_ASSERT(jpki::findAttr(ap, c.tbs.data(), c.tbs.size(), jpki::getOidLast(jpki::ATTR_BIRTH), param.tag[jpki::ATTR_BIRTH], param.maxLen[jpki::ATTR_BIRTH]));
+			bad.tbs[ap.valOff] ^= 1;
+			S s2;
+			CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, bp.key, bad, s));
+			bad = c;
+			bad.now = tc.notAfter + 1;
+			CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, bp.key, bad, s));
+		}
+	}
+}
+
+CYBOZU_TEST_AUTO(bbs)
+{
+	testBbs<HiddenInputSNARK>("jpkiBbs(IPA)", 0);
+	JpkiIssueCircuit c(getHiddenParam());
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(c));
+	KZGSRS srs;
+	srs.setupInsecure(pp.keySize(false));
+	testBbs<HiddenInputSNARKKZG>("jpkiBbs(HyperKZG)", &srs);
 }
 
 template<class S>

@@ -1,0 +1,259 @@
+#pragma once
+/**
+	@file
+	@brief HiddenInputSNARK : DirectSNARK whose last public inputs are hidden and given by a Pedersen commitment (commit-and-prove)
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	This header is not included by mnova.hpp.
+
+	The public inputs of the circuit are X = (X_pub, X_hid) where X_hid is the last k elements.
+	The verifier gets X_pub and commX = Com_hk(X_hid ; rX) = sum_j X_hid[j] hk.gen[j] + rX hk.h for a key hk of k generators,
+	which is independent of the commitment key of the SNARK (e.g. the generators of BBS).
+
+	DirectSNARK folds a random satisfying relaxed pair (U_r, W_r) whose public inputs are zero.
+	Here the hidden part of the public inputs of the random pair is random (X_r = (0, X_rhid)) and committed, commXr = Com_hk(X_rhid ; rXr).
+	The proof has commXr, the folded hidden inputs Xh = X_hid + r X_rhid and the folded blinding factor rXh = rX + r rXr
+	for the challenge r of the folding. The verifier checks
+	  commX + r commXr = Com_hk(Xh ; rXh)
+	and verifies the SNARK of the folded instance whose public inputs are (X_pub, Xh).
+	The challenge r absorbs hk, commX and commXr with the instances whose hidden inputs are replaced by zero.
+
+	- soundness : the equation for two challenges gives the openings of commX and commXr, so the public inputs of the two instances
+	  are fixed before r as in the folding of public instances. The rest is the soundness of DirectSNARK.
+	- zero knowledge : Xh and rXh are uniformly random because X_rhid and rXr are. commX and commXr are hiding.
+	  The folded pair is a uniformly random satisfying pair of the folded instance as DirectSNARK,
+	  and it is simulated by the folded instance, which the verifier knows.
+
+	rX must be uniformly random. A proof and the opening (X_hid, rX) are bound to commX,
+	so the same commX can be used by another protocol on the same group (e.g. the blind signature of BBS).
+*/
+#include <mnova/direct.hpp>
+
+namespace mnova {
+
+template<class E, class S = RelaxedR1CSSNARK<E> >
+struct HiddenInputSNARKT {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef DirectPublicParamsT<E> PP;
+	typedef DirectSNARKT<E, S> Direct;
+	typedef typename Direct::ProverKey ProverKey;
+	typedef typename Direct::VerifierKey VerifierKey;
+	typedef CommitmentKey<G> HK;
+	typedef NIFSRelaxed<E, ROTranscript<E> > NIFS;
+
+	// the proof
+	G commW; // the commitment of the witness (blinded)
+	RelaxedR1CSInstance<E> Ur; // the random relaxed instance (Ur.X is empty)
+	G T; // the cross term
+	F blindW, blindE; // the blinding factors taken out of the folded witness
+	G commXr; // the commitment of the hidden inputs of the random instance
+	std::vector<F> Xh; // the folded hidden inputs
+	F rXh; // the folded blinding factor of the hidden inputs
+	typename S::Proof snark;
+
+	static bool setup(ProverKey& pk, VerifierKey& vk, const PP& pp)
+	{
+		return Direct::setup(pk, vk, pp);
+	}
+private:
+	static void updatePoint(cybozu::Sha256& h, const G& P)
+	{
+		uint8_t buf[128];
+		const size_t n = P.serialize(buf, sizeof(buf));
+		h.update(buf, n);
+	}
+	// the digest for the folding : the parameters, hk and the commitments of the hidden inputs
+	static void makeDigest(F& d, const PP& pp, const HK& hk, const G& commX, const G& commXr)
+	{
+		cybozu::Sha256 h;
+		h.update("mnova.hidden", 12);
+		h.update(pp.digest, 32);
+		hk.update(h);
+		updatePoint(h, commX);
+		updatePoint(h, commXr);
+		uint8_t md[32];
+		h.digest(md, sizeof(md), 0, 0);
+		md[31] &= 0x03;
+		bool b;
+		d.setArray(&b, md, 32);
+		assert(b); (void)b;
+	}
+	/*
+		the folding scalar
+		U1, U2 : the instances whose hidden inputs are zero
+	*/
+	static void computeScalar(F& r, const PP& pp, const HK& hk, const G& commX, const G& commXr,
+		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& T)
+	{
+		F d;
+		makeDigest(d, pp, hk, commX, commXr);
+		NIFS::computeScalar(r, d, U1, U2, T);
+	}
+	static void clearTail(std::vector<F>& X, size_t k)
+	{
+		for (size_t i = X.size() - k; i < X.size(); i++) X[i].clear();
+	}
+public:
+	/*
+		prove : the circuit c holds the values of the public inputs and the private witness
+		The last hk.size() public inputs are hidden.
+		rX : the blinding factor of commX (uniformly random)
+		Xpub (optional) receives the public inputs which are not hidden
+		commX (optional) receives Com_hk(X_hid ; rX)
+	*/
+	bool prove(const PP& pp, const ProverKey& pk, const HK& hk, const Circuit<F>& c, const F& rX, std::vector<F> *Xpub = 0, G *commX = 0)
+	{
+		const size_t k = hk.size();
+		if (k == 0 || k > pp.shape.numIO) return false;
+		R1CSInstance<E> u;
+		R1CSWitness<E> w;
+		{
+			ConstraintSystem<F> cs(false);
+			if (!c.synthesize(cs)) return false;
+			if (!cs.ok) return false;
+			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
+			cs.getWitness(w.W, u.X);
+		}
+		const size_t numPub = u.X.size() - k;
+		if (Xpub) Xpub->assign(u.X.begin(), u.X.begin() + numPub);
+		G cX;
+		if (!hk.commit(cX, u.X.data() + numPub, k, rX)) return false;
+		if (commX) *commX = cX;
+		// 1. the strict pair
+		w.rW.setByCSPRNG();
+		if (!w.commit(u.commW, pp.ck)) return false;
+		commW = u.commW;
+		RelaxedR1CSInstance<E> U1;
+		RelaxedR1CSWitness<E> W1;
+		U1.setFromR1CS(u);
+		W1.setFromR1CS(pp.shape, std::move(w));
+		// 2. fold a random relaxed pair whose hidden inputs are random
+		R1CSProducts<F> abc, abcR;
+		{
+			RelaxedR1CSWitness<E> Wr;
+			if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck, &abcR, true, k)) return false;
+			F rXr;
+			rXr.setByCSPRNG();
+			if (!hk.commit(commXr, Ur.X.data() + numPub, k, rXr)) return false;
+			F rT;
+			rT.setByCSPRNG();
+			std::vector<F> Tv;
+			local::PoolGuard<F> gT(Tv);
+			if (!R1CS<E>::commitTrelaxed(Tv, T, pp.shape, pp.ck, U1, W1, Ur, Wr, rT, &abc, &abcR)) return false;
+			F r;
+			{
+				RelaxedR1CSInstance<E> V1 = U1, V2 = Ur;
+				clearTail(V1.X, k);
+				clearTail(V2.X, k);
+				computeScalar(r, pp, hk, cX, commXr, V1, V2, T);
+			}
+			U1.foldRelaxed(Ur, T, r);
+			W1.foldRelaxed(Wr, Tv, rT, r);
+			abc.addMul(abcR, r);
+			Xh.assign(U1.X.begin() + numPub, U1.X.end());
+			F::mul(rXh, rXr, r);
+			rXh += rX;
+			Ur.X.clear(); // not a part of the proof
+		}
+		// 3. derandomize
+		W1.derandomize(blindW, blindE);
+		U1.derandomize(pp.ck.h, blindW, blindE);
+		// 4. the SNARK
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, U1, W1, &abc);
+	}
+	/*
+		verify the proof with the public inputs Xpub and the commitment commX of the hidden inputs
+	*/
+	bool verify(const VerifierKey& vk, const PP& pp, const HK& hk, const std::vector<F>& Xpub, const G& commX) const
+	{
+		const size_t k = hk.size();
+		if (k == 0 || k > pp.shape.numIO) return false;
+		const size_t numPub = pp.shape.numIO - k;
+		if (Xpub.size() != numPub || Xh.size() != k || !Ur.X.empty()) return false;
+		if (!commW.isValid() || !Ur.commW.isValid() || !Ur.commE.isValid() || !T.isValid() || !commXr.isValid() || !commX.isValid()) return false;
+		F zero;
+		zero.clear();
+		RelaxedR1CSInstance<E> U1;
+		{
+			R1CSInstance<E> u;
+			u.commW = commW;
+			u.X = Xpub;
+			u.X.resize(pp.shape.numIO, zero);
+			U1.setFromR1CS(u);
+		}
+		RelaxedR1CSInstance<E> Uz = Ur;
+		Uz.X.assign(pp.shape.numIO, zero);
+		F r;
+		computeScalar(r, pp, hk, commX, commXr, U1, Uz, T);
+		// commX + r commXr = Com_hk(Xh ; rXh)
+		{
+			G lhs, rhs;
+			G::mul(lhs, commXr, r);
+			lhs += commX;
+			if (!hk.commit(rhs, Xh.data(), k, rXh)) return false;
+			if (lhs != rhs) return false;
+		}
+		RelaxedR1CSInstance<E> Un = U1;
+		Un.foldRelaxed(Uz, T, r);
+		for (size_t i = 0; i < k; i++) Un.X[numPub + i] = Xh[i];
+		Un.derandomize(pp.ck.h, blindW, blindE);
+		return S::verify(snark, vk.vk, pp.ck, Un);
+	}
+	bool operator==(const HiddenInputSNARKT& rhs) const
+	{
+		return commW == rhs.commW && Ur == rhs.Ur && T == rhs.T && blindW == rhs.blindW && blindE == rhs.blindE
+			&& commXr == rhs.commXr && Xh == rhs.Xh && rXh == rhs.rXh && snark == rhs.snark;
+	}
+	static constexpr uint32_t MAGIC = 0x7368766e; // "nvhs"
+	static constexpr uint32_t VERSION = 1;
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeElem(commW);
+		w.writeElem(Ur.commW);
+		w.writeElem(Ur.commE);
+		w.writeElem(Ur.u);
+		w.writeElem(T);
+		w.writeElem(blindW);
+		w.writeElem(blindE);
+		w.writeElem(commXr);
+		w.writeVec(Xh);
+		w.writeElem(rXh);
+		snark.save(w);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		HiddenInputSNARKT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		r.readElem(t.commW);
+		r.readElem(t.Ur.commW);
+		r.readElem(t.Ur.commE);
+		r.readElem(t.Ur.u);
+		r.readElem(t.T);
+		r.readElem(t.blindW);
+		r.readElem(t.blindE);
+		r.readElem(t.commXr);
+		r.readVec(t.Xh);
+		r.readElem(t.rXh);
+		t.snark.load(r);
+		if (!r.ok) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
+};
+
+// Pedersen + IPA
+typedef HiddenInputSNARKT<BnEngine> HiddenInputSNARK;
+// HyperKZG (DirectPublicParams::setupKZG) ; hk is still a Pedersen key
+typedef HiddenInputSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > HiddenInputSNARKKZG;
+
+} // mnova
