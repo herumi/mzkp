@@ -20,7 +20,17 @@
 
 	The issuer must be convinced that the prover knows the opening of C before blindSign
 	(HiddenInputSNARK::verify shows it together with the statement of the circuit on the messages).
-	The proof of the selective disclosure is not implemented yet.
+
+	Proof : the proof of the knowledge of a signature which discloses a subset of the messages (the same form as ProofGen of the draft).
+	  B = P1 + C. The prover takes random r1, r2 and
+	    D = r2 B, Abar = r1 r2 A, Bbar = r1 D - e Abar (= x Abar)
+	  and proves the knowledge of (e, r1, r3 = 1 / r2, s, the hidden messages) such that
+	    Bbar = r1 D - e Abar,
+	    P1 + sum_{disclosed} m[i] H_i = r3 D - s Q - sum_{hidden} m[j] H_j
+	  by the Schnorr protocol with the Fiat-Shamir challenge, which absorbs the parameters, the public key,
+	  the disclosed messages and the nonce of the verifier.
+	  The verifier checks them and e(Abar, X) = e(Bbar, P2).
+	  s is always hidden. Two proofs of the same signature are not linkable.
 */
 #include <mnova/r1cs.hpp>
 
@@ -114,6 +124,215 @@ struct Signature {
 		G1 C;
 		if (!params.commit(C, m, n, s)) return false;
 		return verifyCommitted(params, pub, C);
+	}
+};
+
+struct Proof {
+	G1 Abar, Bbar, D;
+	Fr c; // the challenge
+	Fr ze, zr1, zr3, zs; // the responses
+	std::vector<Fr> zm; // the responses of the hidden messages (in the increasing order of the index)
+private:
+	// disc[0..discN) must be strictly increasing and less than n
+	static bool isValidIndex(const size_t *disc, size_t discN, size_t n)
+	{
+		if (discN > n) return false;
+		for (size_t i = 0; i < discN; i++) {
+			if (disc[i] >= n) return false;
+			if (i > 0 && disc[i - 1] >= disc[i]) return false;
+		}
+		return true;
+	}
+	static void updatePoint(cybozu::Sha256& h, const G1& P)
+	{
+		uint8_t buf[128];
+		const size_t n = P.serialize(buf, sizeof(buf));
+		h.update(buf, n);
+	}
+	static void updateU64(cybozu::Sha256& h, uint64_t v)
+	{
+		h.update(&v, sizeof(v));
+	}
+	// the challenge
+	static void makeChallenge(Fr& c, const Params& params, const PublicKey& pub, const G1& Abar, const G1& Bbar, const G1& D, const G1& T1, const G1& T2,
+		const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize)
+	{
+		cybozu::Sha256 h;
+		h.update("mnova.bbs.proof", 15);
+		params.key.update(h);
+		updatePoint(h, params.P1);
+		uint8_t buf[256];
+		size_t n = params.P2.serialize(buf, sizeof(buf));
+		h.update(buf, n);
+		n = pub.X.serialize(buf, sizeof(buf));
+		h.update(buf, n);
+		updatePoint(h, Abar);
+		updatePoint(h, Bbar);
+		updatePoint(h, D);
+		updatePoint(h, T1);
+		updatePoint(h, T2);
+		updateU64(h, discN);
+		for (size_t i = 0; i < discN; i++) {
+			updateU64(h, disc[i]);
+			n = discMsg[i].serialize(buf, sizeof(buf));
+			h.update(buf, n);
+		}
+		updateU64(h, nonceSize);
+		uint8_t md[32];
+		h.digest(md, sizeof(md), nonce, nonceSize);
+		md[31] &= 0x03;
+		bool b;
+		c.setArray(&b, md, 32);
+		assert(b); (void)b;
+	}
+	// P = a D - b Abar
+	static void lin2(G1& P, const G1& D, const Fr& a, const G1& Abar, const Fr& b)
+	{
+		G1 t;
+		G1::mul(P, D, a);
+		G1::mul(t, Abar, b);
+		P -= t;
+	}
+public:
+	/*
+		make the proof of the signature sig of the messages m[0..n) and the blinding factor s
+		disc[0..discN) : the indexes of the disclosed messages (strictly increasing)
+		nonce : given by the verifier
+	*/
+	bool prove(const Params& params, const PublicKey& pub, const Signature& sig, const Fr *m, size_t n, const Fr& s,
+		const size_t *disc, size_t discN, const void *nonce, size_t nonceSize)
+	{
+		if (n != params.numMsg() || !isValidIndex(disc, discN, n)) return false;
+		G1 C;
+		if (!params.commit(C, m, n, s)) return false;
+		const G1 B = params.P1 + C;
+		Fr r1, r2, r3;
+		do {
+			r1.setByCSPRNG();
+		} while (r1.isZero());
+		do {
+			r2.setByCSPRNG();
+		} while (r2.isZero());
+		Fr::inv(r3, r2);
+		G1::mul(D, B, r2);
+		G1::mul(Abar, sig.A, r1 * r2);
+		lin2(Bbar, D, r1, Abar, sig.e);
+		// the commitments of the Schnorr protocol
+		Fr te, tr1, tr3, ts;
+		te.setByCSPRNG();
+		tr1.setByCSPRNG();
+		tr3.setByCSPRNG();
+		ts.setByCSPRNG();
+		const size_t hidN = n - discN;
+		std::vector<Fr> tm(hidN), discMsg(discN);
+		std::vector<size_t> hid(hidN);
+		for (size_t i = 0, d = 0, k = 0; i < n; i++) {
+			if (d < discN && disc[d] == i) {
+				discMsg[d++] = m[i];
+			} else {
+				hid[k] = i;
+				tm[k++].setByCSPRNG();
+			}
+		}
+		G1 T1, T2, t;
+		lin2(T1, D, tr1, Abar, te);
+		lin2(T2, D, tr3, params.key.h, ts);
+		for (size_t k = 0; k < hidN; k++) {
+			G1::mul(t, params.key.gen[hid[k]], tm[k]);
+			T2 -= t;
+		}
+		makeChallenge(c, params, pub, Abar, Bbar, D, T1, T2, discMsg.data(), disc, discN, nonce, nonceSize);
+		ze = te + c * sig.e;
+		zr1 = tr1 + c * r1;
+		zr3 = tr3 + c * r3;
+		zs = ts + c * s;
+		zm.resize(hidN);
+		for (size_t k = 0; k < hidN; k++) zm[k] = tm[k] + c * m[hid[k]];
+		return true;
+	}
+	/*
+		verify the proof for the disclosed messages discMsg[i] of the index disc[i] (i < discN)
+	*/
+	bool verify(const Params& params, const PublicKey& pub, const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize) const
+	{
+		const size_t n = params.numMsg();
+		if (!isValidIndex(disc, discN, n) || zm.size() != n - discN) return false;
+		if (!Abar.isValid() || !Bbar.isValid() || !D.isValid() || Abar.isZero() || D.isZero()) return false;
+		// T1 = zr1 D - ze Abar - c Bbar
+		G1 T1, T2, t;
+		lin2(T1, D, zr1, Abar, ze);
+		G1::mul(t, Bbar, c);
+		T1 -= t;
+		// T2 = zr3 D - zs Q - sum_{hidden} zm[k] H_j - c (P1 + sum_{disclosed} m[i] H_i)
+		lin2(T2, D, zr3, params.key.h, zs);
+		G1 pubPart = params.P1;
+		for (size_t i = 0, d = 0, k = 0; i < n; i++) {
+			if (d < discN && disc[d] == i) {
+				G1::mul(t, params.key.gen[i], discMsg[d++]);
+				pubPart += t;
+			} else {
+				G1::mul(t, params.key.gen[i], zm[k++]);
+				T2 -= t;
+			}
+		}
+		G1::mul(t, pubPart, c);
+		T2 -= t;
+		Fr c2;
+		makeChallenge(c2, params, pub, Abar, Bbar, D, T1, T2, discMsg, disc, discN, nonce, nonceSize);
+		if (c != c2) return false;
+		// e(Abar, X) e(-Bbar, P2) = 1
+		G1 Ps[2];
+		G2 Qs[2];
+		Ps[0] = Abar;
+		Qs[0] = pub.X;
+		G1::neg(Ps[1], Bbar);
+		Qs[1] = params.P2;
+		mcl::GT f;
+		mcl::millerLoopVec(f, Ps, Qs, 2);
+		mcl::finalExp(f, f);
+		return f.isOne();
+	}
+	bool operator==(const Proof& rhs) const
+	{
+		return Abar == rhs.Abar && Bbar == rhs.Bbar && D == rhs.D && c == rhs.c && ze == rhs.ze && zr1 == rhs.zr1 && zr3 == rhs.zr3 && zs == rhs.zs && zm == rhs.zm;
+	}
+	static constexpr uint32_t MAGIC = 0x7062766e; // "nvbp"
+	static constexpr uint32_t VERSION = 1;
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeElem(Abar);
+		w.writeElem(Bbar);
+		w.writeElem(D);
+		w.writeElem(c);
+		w.writeElem(ze);
+		w.writeElem(zr1);
+		w.writeElem(zr3);
+		w.writeElem(zs);
+		w.writeVec(zm);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		Proof t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		r.readElem(t.Abar);
+		r.readElem(t.Bbar);
+		r.readElem(t.D);
+		r.readElem(t.c);
+		r.readElem(t.ze);
+		r.readElem(t.zr1);
+		r.readElem(t.zr3);
+		r.readElem(t.zs);
+		r.readVec(t.zm);
+		if (!r.ok) return 0;
+		*this = std::move(t);
+		return r.pos;
 	}
 };
 

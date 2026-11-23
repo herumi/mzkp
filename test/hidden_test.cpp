@@ -278,3 +278,160 @@ CYBOZU_TEST_AUTO(bbs)
 	CYBOZU_TEST_ASSERT(sig2.verify(params, pub, m, n, s));
 	CYBOZU_TEST_ASSERT(sig2.e != sig.e);
 }
+
+// the proof of the selective disclosure for all the subsets of the messages
+CYBOZU_TEST_AUTO(bbsProof)
+{
+	const char *nonce = "nonce of the verifier";
+	const size_t nonceSize = strlen(nonce);
+	for (size_t n = 1; n <= 4; n++) {
+		bbs::Params params;
+		params.setup(n);
+		bbs::SecretKey sec;
+		bbs::PublicKey pub;
+		sec.init();
+		sec.getPublicKey(pub, params);
+		std::vector<F> m(n);
+		F s;
+		for (size_t i = 0; i < n; i++) m[i].setByCSPRNG();
+		s.setByCSPRNG();
+		G C;
+		CYBOZU_TEST_ASSERT(params.commit(C, m.data(), n, s));
+		bbs::Signature sig;
+		CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
+		for (size_t mask = 0; mask < (size_t(1) << n); mask++) {
+			std::vector<size_t> disc;
+			std::vector<F> dm;
+			for (size_t i = 0; i < n; i++) {
+				if ((mask >> i) & 1) {
+					disc.push_back(i);
+					dm.push_back(m[i]);
+				}
+			}
+			const size_t dn = disc.size();
+			bbs::Proof prf;
+			CYBOZU_TEST_ASSERT(prf.prove(params, pub, sig, m.data(), n, s, disc.data(), dn, nonce, nonceSize));
+			CYBOZU_TEST_EQUAL(prf.zm.size(), n - dn);
+			CYBOZU_TEST_ASSERT(prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			if (mask == 0) printf("bbs proof n=%zu : %zu bytes (nothing is disclosed)\n", n, prf.getSerializedByteSize());
+			// the signature itself does not appear
+			CYBOZU_TEST_ASSERT(prf.Abar != sig.A);
+			// another nonce
+			CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize - 1));
+			CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn, "Nonce of the verifier", nonceSize));
+			// another disclosed message
+			for (size_t i = 0; i < dn; i++) {
+				std::vector<F> bad = dm;
+				bad[i] += 1;
+				CYBOZU_TEST_ASSERT(!prf.verify(params, pub, bad.data(), disc.data(), dn, nonce, nonceSize));
+			}
+			// other sets of the indexes
+			if (dn > 0) {
+				CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn - 1, nonce, nonceSize));
+				std::vector<size_t> bad = disc;
+				bad[0] = n;
+				CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), bad.data(), dn, nonce, nonceSize));
+			}
+			if (dn >= 2) {
+				// not increasing
+				std::vector<size_t> bad = disc;
+				std::swap(bad[0], bad[1]);
+				std::vector<F> bm = dm;
+				std::swap(bm[0], bm[1]);
+				CYBOZU_TEST_ASSERT(!prf.verify(params, pub, bm.data(), bad.data(), dn, nonce, nonceSize));
+				bad = disc;
+				bad[1] = bad[0];
+				CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), bad.data(), dn, nonce, nonceSize));
+				bbs::Proof p2;
+				CYBOZU_TEST_ASSERT(!p2.prove(params, pub, sig, m.data(), n, s, bad.data(), dn, nonce, nonceSize));
+			}
+			if (dn < n) {
+				// a hidden message is claimed to be disclosed with another index set
+				for (size_t i = 0; i < n; i++) {
+					if ((mask >> i) & 1) continue;
+					std::vector<size_t> d2;
+					std::vector<F> m2;
+					for (size_t j = 0; j < n; j++) {
+						if (((mask >> j) & 1) || j == i) {
+							d2.push_back(j);
+							m2.push_back(m[j]);
+						}
+					}
+					CYBOZU_TEST_ASSERT(!prf.verify(params, pub, m2.data(), d2.data(), d2.size(), nonce, nonceSize));
+				}
+			}
+			// another public key, other parameters
+			{
+				bbs::SecretKey sec2;
+				bbs::PublicKey pub2;
+				sec2.init();
+				sec2.getPublicKey(pub2, params);
+				CYBOZU_TEST_ASSERT(!prf.verify(params, pub2, dm.data(), disc.data(), dn, nonce, nonceSize));
+				bbs::Params p2;
+				p2.setup(n, "mnova.bbs2");
+				CYBOZU_TEST_ASSERT(!prf.verify(p2, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			}
+			// modified proofs
+			for (int k = 0; k < 10; k++) {
+				bbs::Proof bad = prf;
+				switch (k) {
+				case 0: bad.Abar += params.P1; break;
+				case 1: bad.Bbar += params.P1; break;
+				case 2: bad.D += params.P1; break;
+				case 3: bad.c += 1; break;
+				case 4: bad.ze += 1; break;
+				case 5: bad.zr1 += 1; break;
+				case 6: bad.zr3 += 1; break;
+				case 7: bad.zs += 1; break;
+				case 8: if (bad.zm.empty()) continue; bad.zm[0] += 1; break;
+				case 9: bad.Abar.clear(); bad.Bbar.clear(); break;
+				}
+				CYBOZU_TEST_ASSERT(!bad.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			}
+			// the serialization
+			{
+				std::vector<uint8_t> buf(prf.getSerializedByteSize());
+				CYBOZU_TEST_EQUAL(prf.serialize(buf.data(), buf.size()), buf.size());
+				bbs::Proof t;
+				CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size()), buf.size());
+				CYBOZU_TEST_ASSERT(t == prf);
+				CYBOZU_TEST_ASSERT(t.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size() - 1), 0u);
+			}
+			// two proofs of the same signature share nothing
+			{
+				bbs::Proof p2;
+				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig, m.data(), n, s, disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_ASSERT(p2.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_ASSERT(p2.Abar != prf.Abar);
+				CYBOZU_TEST_ASSERT(p2.Bbar != prf.Bbar);
+				CYBOZU_TEST_ASSERT(p2.D != prf.D);
+				CYBOZU_TEST_ASSERT(p2.c != prf.c);
+				CYBOZU_TEST_ASSERT(p2.zs != prf.zs);
+			}
+			// without a valid signature : a wrong message, a wrong blinding factor, a signature by another key
+			{
+				std::vector<F> m2 = m;
+				m2[n - 1] += 1;
+				std::vector<F> dm2;
+				for (size_t i = 0; i < dn; i++) dm2.push_back(m2[disc[i]]);
+				bbs::Proof p2;
+				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig, m2.data(), n, s, disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_ASSERT(!p2.verify(params, pub, dm2.data(), disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig, m.data(), n, s + 1, disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_ASSERT(!p2.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+				bbs::SecretKey sec2;
+				sec2.init();
+				bbs::Signature sig2;
+				CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec2, C));
+				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig2, m.data(), n, s, disc.data(), dn, nonce, nonceSize));
+				CYBOZU_TEST_ASSERT(!p2.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			}
+		}
+		// the number of the messages
+		{
+			bbs::Proof p2;
+			CYBOZU_TEST_ASSERT(!p2.prove(params, pub, sig, m.data(), n - 1, s, 0, 0, nonce, nonceSize));
+		}
+	}
+}

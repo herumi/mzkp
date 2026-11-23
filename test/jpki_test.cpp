@@ -775,6 +775,21 @@ void testBbs(const char *name, const KZGSRS *srs)
 		// the holder
 		CYBOZU_TEST_ASSERT(sig.verify(bp, pub, m, jpki::NUM_ATTR, s));
 		printf("%s cert %zu numCons=%u prove %.1f msec, verify %.1f msec, proof %zu bytes\n", name, i, pp.numCons(), msec(clk), msec(vclk), buf.size());
+		// the presentation : the name and the gender are disclosed, the verifier makes the scalars from the strings
+		{
+			const char *nonce = "presentation nonce";
+			const size_t disc[] = { jpki::ATTR_NAME, jpki::ATTR_GENDER };
+			bbs::Proof prf;
+			CYBOZU_TEST_ASSERT(prf.prove(bp, pub, sig, m, jpki::NUM_ATTR, s, disc, 2, nonce, strlen(nonce)));
+			F dm[2];
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[0], tc.attr[jpki::ATTR_NAME], strlen(tc.attr[jpki::ATTR_NAME]), param.maxLen[jpki::ATTR_NAME]));
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[1], tc.attr[jpki::ATTR_GENDER], strlen(tc.attr[jpki::ATTR_GENDER]), param.maxLen[jpki::ATTR_GENDER]));
+			CYBOZU_TEST_ASSERT(prf.verify(bp, pub, dm, disc, 2, nonce, strlen(nonce)));
+			if (i == 0) printf("%s presentation : %zu bytes\n", name, prf.getSerializedByteSize());
+			// another name
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[0], "x", 1, param.maxLen[jpki::ATTR_NAME]));
+			CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, dm, disc, 2, nonce, strlen(nonce)));
+		}
 		// the signature is not that of other attributes
 		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
 			F m2[jpki::NUM_ATTR];
