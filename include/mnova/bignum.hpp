@@ -307,11 +307,11 @@ public:
 	{
 		for (size_t i = 0; i < n; i++) p[i] = i / 4 < v_.size() ? uint8_t(v_[i / 4] >> (8 * (i % 4))) : 0;
 	}
-	// the value of an element of a field (at most 256 bits)
+	// the value of an element of a field
 	template<class F>
 	void setF(const F& x)
 	{
-		uint8_t buf[32];
+		uint8_t buf[FIELD_BYTE];
 		memset(buf, 0, sizeof(buf));
 		x.getLittleEndian(buf, sizeof(buf));
 		setBytes(buf, sizeof(buf));
@@ -320,7 +320,7 @@ public:
 	template<class F>
 	void getF(F& x) const
 	{
-		uint8_t buf[32];
+		uint8_t buf[FIELD_BYTE];
 		getBytes(buf, sizeof(buf));
 		x.setLittleEndianMod(buf, sizeof(buf));
 	}

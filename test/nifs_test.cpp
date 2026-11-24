@@ -169,9 +169,9 @@ void testNIFS()
 		G commT = ck.h;
 		F r;
 		N::computeChallenge(r, ppDigest, U, u, commT);
-		uint8_t buf[32];
-		mnova::local::toLE32B(buf, r);
-		for (size_t i = CHALLENGE_BIT / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
+		uint8_t buf[FIELD_BYTE];
+		mnova::local::toLE(buf, r);
+		for (size_t i = CHALLENGE_BIT / 8; i < FIELD_BYTE; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
 		CYBOZU_TEST_ASSERT(!r.isZero());
 	}
 }
@@ -237,9 +237,9 @@ void testNIFSRelaxed()
 		N::computeChallenge(c0, ppDigest, U1, U2, commT);
 		N::computeChallenge(c, ppDigest, U1, U2, commT);
 		CYBOZU_TEST_EQUAL(c, c0);
-		uint8_t buf[32];
-		local::toLE32B(buf, c0);
-		for (size_t i = CHALLENGE_BIT / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
+		uint8_t buf[FIELD_BYTE];
+		local::toLE(buf, c0);
+		for (size_t i = CHALLENGE_BIT / 8; i < FIELD_BYTE; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
 		N::computeChallenge(c, ppDigest + 1, U1, U2, commT);
 		CYBOZU_TEST_ASSERT(c != c0);
 		N::computeChallenge(c, ppDigest, U2, U1, commT);

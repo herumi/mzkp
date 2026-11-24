@@ -101,8 +101,8 @@ struct KZGSRS {
 	}
 	/*
 		load from a snarkjs .ptau file (Powers of Tau of Hermez / Perpetual Powers of Tau) the first n G1 points and H, tau H, tau^2 H, tau^3 H
-		The points are stored as Montgomery form little endian (32 bytes per Fp, G1 = x || y, G2 = x.a || x.b || y.a || y.b).
-		return false if the file is not a ptau of BN254, or the power is not enough for n (or less than 2 : the file has 2^power points of G2), or a point is invalid
+		The points are stored as Montgomery form little endian (FIELD_BYTE bytes per Fp, G1 = x || y, G2 = x.a || x.b || y.a || y.b).
+		return false if the file is not a ptau of the curve of mnova (BN254 or BN382), or the power is not enough for n (or less than 2 : the file has 2^power points of G2), or a point is invalid
 	*/
 	bool loadPtau(const char *path, size_t n)
 	{
@@ -138,20 +138,20 @@ struct KZGSRS {
 		// header : n8, modulus, power
 		if (fseek(fp, posHeader, SEEK_SET) != 0) return false;
 		uint32_t n8, power;
-		if (!readU32(n8, fp) || n8 != 32) return false;
-		uint8_t mod[32];
-		if (fread(mod, 1, 32, fp) != 32) return false;
+		if (!readU32(n8, fp) || n8 != FIELD_BYTE) return false;
+		uint8_t mod[FIELD_BYTE];
+		if (fread(mod, 1, FIELD_BYTE, fp) != FIELD_BYTE) return false;
 		{
-			uint8_t pbuf[32];
+			uint8_t pbuf[FIELD_BYTE];
 			const mcl::Vint& p = mcl::Fp::getOp().mp;
-			if (!mcl::fp::convertArrayAsLE(pbuf, 32, p.getUnit(), p.getUnitSize()) || memcmp(mod, pbuf, 32) != 0) return false; // not BN254
+			if (!mcl::fp::convertArrayAsLE(pbuf, FIELD_BYTE, p.getUnit(), p.getUnitSize()) || memcmp(mod, pbuf, FIELD_BYTE) != 0) return false; // not the curve of mnova
 		}
 		if (!readU32(power, fp)) return false;
 		(void)sizeHeader;
 		if (power < 2 || power >= 32 || n > ((size_t(1) << (power + 1)) - 1)) return false;
-		// Montgomery R = 2^256 mod p
+		// Montgomery R = 2^(8 FIELD_BYTE) mod p
 		mcl::Fp R = 1;
-		for (int i = 0; i < 256; i++) R += R;
+		for (size_t i = 0; i < FIELD_BYTE * 8; i++) R += R;
 		mcl::Fp Rinv;
 		mcl::Fp::inv(Rinv, R);
 		// G1
@@ -194,24 +194,24 @@ struct KZGSRS {
 		const size_t nG1 = (size_t(1) << (power + 1)) - 1;
 		const size_t nG2 = size_t(1) << power;
 		mcl::Fp R = 1;
-		for (int i = 0; i < 256; i++) R += R;
+		for (size_t i = 0; i < FIELD_BYTE * 8; i++) R += R;
 		if (fwrite("ptau", 1, 4, fp) != 4) return false;
 		writeU32(1, fp);
 		writeU32(3, fp); // 3 sections
 		// section 1 : header
 		writeU32(1, fp);
-		writeU64(4 + 32 + 4 + 4, fp);
-		writeU32(32, fp);
+		writeU64(4 + FIELD_BYTE + 4 + 4, fp);
+		writeU32(uint32_t(FIELD_BYTE), fp);
 		{
-			uint8_t pbuf[32];
+			uint8_t pbuf[FIELD_BYTE];
 			const mcl::Vint& p = mcl::Fp::getOp().mp;
-			if (!mcl::fp::convertArrayAsLE(pbuf, 32, p.getUnit(), p.getUnitSize()) || fwrite(pbuf, 1, 32, fp) != 32) return false;
+			if (!mcl::fp::convertArrayAsLE(pbuf, FIELD_BYTE, p.getUnit(), p.getUnitSize()) || fwrite(pbuf, 1, FIELD_BYTE, fp) != FIELD_BYTE) return false;
 		}
 		writeU32(power, fp);
 		writeU32(power, fp); // ceremony power
 		// section 2 : tauG1
 		writeU32(2, fp);
-		writeU64(uint64_t(nG1) * 64, fp);
+		writeU64(uint64_t(nG1) * (2 * FIELD_BYTE), fp);
 		for (size_t i = 0; i < nG1; i++) {
 			mcl::G1 P = tauG1[std::min(i, tauG1.size() - 1)];
 			P.normalize();
@@ -219,7 +219,7 @@ struct KZGSRS {
 		}
 		// section 3 : tauG2 (H, tau H, tau^2 H, tau^3 H, then repeated)
 		writeU32(3, fp);
-		writeU64(uint64_t(nG2) * 128, fp);
+		writeU64(uint64_t(nG2) * (4 * FIELD_BYTE), fp);
 		for (size_t i = 0; i < nG2; i++) {
 			mcl::G2 Q = i == 0 ? g2 : i == 1 ? tauG2 : i == 2 ? tau2G2 : tau3G2;
 			Q.normalize();
@@ -245,10 +245,10 @@ private:
 	{
 		mcl::Fp v;
 		mcl::Fp::mul(v, x, R);
-		uint8_t t[32];
-		memset(t, 0, 32);
-		v.getLittleEndian(t, 32);
-		return fwrite(t, 1, 32, fp) == 32;
+		uint8_t t[FIELD_BYTE];
+		memset(t, 0, FIELD_BYTE);
+		v.getLittleEndian(t, FIELD_BYTE);
+		return fwrite(t, 1, FIELD_BYTE, fp) == FIELD_BYTE;
 	}
 	static bool readU32(uint32_t& v, FILE *fp)
 	{
@@ -269,10 +269,10 @@ private:
 	// a Montgomery form little endian Fp : x = v Rinv
 	static bool readFp(mcl::Fp& x, FILE *fp, const mcl::Fp& Rinv)
 	{
-		uint8_t t[32];
-		if (fread(t, 1, 32, fp) != 32) return false;
+		uint8_t t[FIELD_BYTE];
+		if (fread(t, 1, FIELD_BYTE, fp) != FIELD_BYTE) return false;
 		bool b;
-		x.setArray(&b, t, 32);
+		x.setArray(&b, t, FIELD_BYTE);
 		if (!b) return false;
 		x *= Rinv;
 		return true;

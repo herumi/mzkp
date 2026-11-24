@@ -11,13 +11,13 @@
 	fillRandom takes one 256-bit seed from the OS and expands it by AES-256-CTR with the rejection sampling :
 	- the elements are split into segments of RANDOM_SEGMENT elements and the segment s has its own keystream
 	  (the counter block is the 128-bit big endian integer s 2^64 + (the block index in the segment)),
-	- a candidate is 32 bytes of the keystream (little endian) masked to the bit size of r ;
+	- a candidate is FIELD_BYTE (32 or 48) bytes of the keystream (little endian) masked to the bit size of r ;
 	  it is accepted if it is less than r (about 76% for BN254), so the accepted values are exactly uniform
-	  (no reduction mod r : 256 bits mod r is biased, and a 512-bit reduction costs more than AES),
+	  (no reduction mod r : 8 FIELD_BYTE bits mod r is biased, and a reduction of the double size costs more than AES),
 	- the j-th accepted candidate c of the keystream is used as the internal (Montgomery) representation
-	  of the j-th element of the segment (F::setArrayRaw), i.e., the element is c 2^-256 mod r.
-	  x -> x 2^-256 is a bijection, so the elements are still exactly uniform and the Montgomery conversion is not necessary.
-	  (2^256 is R of mcl for both the 32-bit and the 64-bit Unit if MCL_FP_BIT = 256)
+	  of the j-th element of the segment (F::setArrayRaw), i.e., the element is c / R mod r where R = 2^(8 FIELD_BYTE).
+	  x -> x / R is a bijection, so the elements are still exactly uniform and the Montgomery conversion is not necessary.
+	  (R is that of mcl for both the 32-bit and the 64-bit Unit if MCL_FP_BIT = 8 FIELD_BYTE)
 	An element depends only on the seed and its index, so the segments are generated in parallel and
 	the result does not depend on the number of threads.
 	The seed and the keystream are cleared after use.
@@ -25,6 +25,7 @@
 	Define MNOVA_DONT_USE_AES to use F::setByCSPRNG for each element
 	(cybozu/aes.hpp needs AES-NI on x64, CommonCrypto on macOS, bcrypt on Windows / ARM64 and OpenSSL on the others).
 */
+#include <mnova/config.hpp>
 #include <mcl/bn.hpp>
 #include <mnova/parallel.hpp>
 #ifndef MNOVA_DONT_USE_AES
@@ -55,8 +56,8 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 	const size_t byteSize = F::getByteSize();
 	const size_t N = F::getUnitSize();
 	const uint8_t topMask = uint8_t(0xff >> (byteSize * 8 - F::getBitSize()));
-	// a candidate is 32 bytes and R must be 2^256
-	if (byteSize != 32 || N * sizeof(mcl::Unit) != 32) return false;
+	// a candidate is FIELD_BYTE bytes and R must be 2^(8 FIELD_BYTE)
+	if (byteSize != FIELD_BYTE || N * sizeof(mcl::Unit) != FIELD_BYTE) return false;
 	Cipher aes(Cipher::N_AES256_CTR);
 	if (!aes.isValid()) return false;
 	// the counter block : segIdx (big endian) and the block index 0
@@ -66,8 +67,8 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 	bool b;
 	aes.setup(&b, Cipher::Encoding, seed, RANDOM_SEED_SIZE, iv, sizeof(iv));
 	if (!b) return false;
-	uint8_t buf[32 * BATCH];
-	mcl::Unit u[32 / sizeof(mcl::Unit)];
+	uint8_t buf[FIELD_BYTE * BATCH];
+	mcl::Unit u[FIELD_BYTE / sizeof(mcl::Unit)];
 	bool ok = true;
 	size_t pos = 0;
 	while (pos < n) {
@@ -78,7 +79,7 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 			break;
 		}
 		for (size_t c = 0; c < BATCH && pos < n; c++) {
-			uint8_t *p = buf + 32 * c;
+			uint8_t *p = buf + FIELD_BYTE * c;
 			p[byteSize - 1] &= topMask;
 			mcl::fp::convertArrayAsLE(u, N, p, byteSize);
 			if (out[pos].setArrayRaw(u)) pos++; // rejected if the candidate >= r

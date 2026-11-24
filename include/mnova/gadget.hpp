@@ -323,7 +323,7 @@ struct PointGadget {
 	an element of the other field S (the scalar field of the points) in the circuit field F
 	Two representations :
 	- Limbs : N_LIMBS limbs of LIMB_BIT bits (range checked when allocated). Used for the values multiplied by the challenge in foldMod.
-	- Chunks : N_CHUNKS chunks of CHUNK_BIT bits (lo, hi). Used for the running values (hashed and folded) ; the chunks are the elements absorbed by the random oracle.
+	- Chunks : N_CHUNKS chunks of CHUNK_BIT bits (the lowest first). Used for the running values (hashed and folded) ; the chunks are the elements absorbed by the random oracle.
 	The value is not required to be less than the modulus of S (see foldMod).
 */
 template<class F>
@@ -353,10 +353,10 @@ struct LimbsGadget {
 		for (size_t i = 0; i < bits; i++) t += t;
 		return t;
 	}
-	static void le32BToVint(mcl::Vint& v, const uint8_t buf[32])
+	static void leToVint(mcl::Vint& v, const uint8_t buf[FIELD_BYTE])
 	{
 		bool b;
-		v.setArray(&b, buf, 32);
+		v.setArray(&b, buf, FIELD_BYTE);
 		assert(b); (void)b;
 	}
 	static void setLE(F& v, const uint8_t *buf, size_t n)
@@ -365,12 +365,12 @@ struct LimbsGadget {
 		v.setArray(&b, buf, n);
 		assert(b); (void)b;
 	}
-	// allocate the limbs of the 32-byte little endian value with the range checks (N_LIMBS (B + 1) constraints)
-	static void allocLE32B(CS& cs, Limbs& x, const uint8_t le32B[32])
+	// allocate the limbs of the little endian value of FIELD_BYTE bytes with the range checks (N_LIMBS (B + 1) constraints)
+	static void allocLE(CS& cs, Limbs& x, const uint8_t le[FIELD_BYTE])
 	{
 		for (size_t i = 0; i < N_LIMBS; i++) {
 			F v;
-			setLE(v, le32B + i * (B / 8), B / 8);
+			setLE(v, le + i * (B / 8), B / 8);
 			x.l[i] = cs.allocLin(v);
 			cs.assertRange(x.l[i], B);
 		}
@@ -378,26 +378,26 @@ struct LimbsGadget {
 	template<class S>
 	static void alloc(CS& cs, Limbs& x, const S& v)
 	{
-		uint8_t buf[32];
-		local::toLE32B(buf, v);
-		allocLE32B(cs, x, buf);
+		uint8_t buf[FIELD_BYTE];
+		local::toLE(buf, v);
+		allocLE(cs, x, buf);
 	}
 	static void allocVint(CS& cs, Limbs& x, const mcl::Vint& v)
 	{
-		uint8_t buf[32];
-		local::vintToLE32B(buf, v);
-		allocLE32B(cs, x, buf);
+		uint8_t buf[FIELD_BYTE];
+		local::vintToLE(buf, v);
+		allocLE(cs, x, buf);
 	}
 	/*
-		allocate the chunks of the 32-byte little endian value
+		allocate the chunks of the little endian value of FIELD_BYTE bytes
 		rangeCheck = false : the chunks are not range checked (for the values bound by a hash to range checked ones)
 		N_CHUNKS (CB + 1) constraints if rangeCheck
 	*/
-	static void allocChunksLE32B(CS& cs, Chunks& x, const uint8_t le32B[32], bool rangeCheck)
+	static void allocChunksLE(CS& cs, Chunks& x, const uint8_t le[FIELD_BYTE], bool rangeCheck)
 	{
 		for (size_t i = 0; i < N_CHUNKS; i++) {
 			F v;
-			setLE(v, le32B + i * (CB / 8), CB / 8);
+			setLE(v, le + i * (CB / 8), CB / 8);
 			x.c[i] = cs.allocLin(v);
 			if (rangeCheck) cs.assertRange(x.c[i], CB);
 		}
@@ -405,23 +405,23 @@ struct LimbsGadget {
 	template<class S>
 	static void allocChunks(CS& cs, Chunks& x, const S& v, bool rangeCheck)
 	{
-		uint8_t buf[32];
-		local::toLE32B(buf, v);
-		allocChunksLE32B(cs, x, buf, rangeCheck);
+		uint8_t buf[FIELD_BYTE];
+		local::toLE(buf, v);
+		allocChunksLE(cs, x, buf, rangeCheck);
 	}
 	static void allocChunksVint(CS& cs, Chunks& x, const mcl::Vint& v, bool rangeCheck)
 	{
-		uint8_t buf[32];
-		local::vintToLE32B(buf, v);
-		allocChunksLE32B(cs, x, buf, rangeCheck);
+		uint8_t buf[FIELD_BYTE];
+		local::vintToLE(buf, v);
+		allocChunksLE(cs, x, buf, rangeCheck);
 	}
 	// the limbs of the value of v (range checked) with the constraint sum 2^(B i) l[i] = v (N_LIMBS (B + 1) + 1 constraints)
 	static void fromLin(CS& cs, Limbs& x, const L& v)
 	{
-		uint8_t buf[32];
-		local::toLE32B(buf, v.value);
+		uint8_t buf[FIELD_BYTE];
+		local::toLE(buf, v.value);
 		Limbs t;
-		allocLE32B(cs, t, buf);
+		allocLE(cs, t, buf);
 		L sum;
 		toLin(sum, t);
 		cs.assertEqual(sum, v);
@@ -430,10 +430,10 @@ struct LimbsGadget {
 	// chunks -> limbs (range checked, N_LIMBS (B + 1) + N_CHUNKS constraints)
 	static void limbsFromChunks(CS& cs, Limbs& x, const Chunks& c)
 	{
-		uint8_t buf[32];
-		toLE32B(buf, c);
+		uint8_t buf[FIELD_BYTE];
+		toLE(buf, c);
 		Limbs t;
-		allocLE32B(cs, t, buf);
+		allocLE(cs, t, buf);
 		const size_t K = N_LIMBS / N_CHUNKS; // limbs per chunk
 		for (size_t i = 0; i < N_CHUNKS; i++) {
 			L sum;
@@ -452,45 +452,45 @@ struct LimbsGadget {
 			c.c[i] = t;
 		}
 	}
-	// the 32-byte little endian of the values (each limb value must be less than 2^B)
-	static void toLE32B(uint8_t buf[32], const Limbs& x)
+	// the little endian of the values (each limb value must be less than 2^B)
+	static void toLE(uint8_t buf[FIELD_BYTE], const Limbs& x)
 	{
-		memset(buf, 0, 32);
+		memset(buf, 0, FIELD_BYTE);
 		for (size_t i = 0; i < N_LIMBS; i++) {
-			uint8_t t[32];
-			local::toLE32B(t, x.l[i].value);
+			uint8_t t[FIELD_BYTE];
+			local::toLE(t, x.l[i].value);
 			memcpy(buf + i * (B / 8), t, B / 8);
 		}
 	}
-	static void toLE32B(uint8_t buf[32], const Chunks& x)
+	static void toLE(uint8_t buf[FIELD_BYTE], const Chunks& x)
 	{
-		memset(buf, 0, 32);
+		memset(buf, 0, FIELD_BYTE);
 		for (size_t i = 0; i < N_CHUNKS; i++) {
-			uint8_t t[32];
-			local::toLE32B(t, x.c[i].value);
+			uint8_t t[FIELD_BYTE];
+			local::toLE(t, x.c[i].value);
 			memcpy(buf + i * (CB / 8), t, CB / 8);
 		}
 	}
 	// the integer of the values of the limbs (each value must be less than 2^B)
 	static void toVint(mcl::Vint& v, const Limbs& x)
 	{
-		uint8_t buf[32];
-		toLE32B(buf, x);
-		le32BToVint(v, buf);
+		uint8_t buf[FIELD_BYTE];
+		toLE(buf, x);
+		leToVint(v, buf);
 	}
 	static void toVint(mcl::Vint& v, const Chunks& x)
 	{
-		uint8_t buf[32];
-		toLE32B(buf, x);
-		le32BToVint(v, buf);
+		uint8_t buf[FIELD_BYTE];
+		toLE(buf, x);
+		leToVint(v, buf);
 	}
 	template<class S, class T>
 	static void toNative(S& v, const T& x)
 	{
-		uint8_t buf[32];
-		toLE32B(buf, x);
+		uint8_t buf[FIELD_BYTE];
+		toLE(buf, x);
 		bool b;
-		v.setArray(&b, buf, 32);
+		v.setArray(&b, buf, FIELD_BYTE);
 		assert(b); (void)b;
 	}
 	// sum 2^(B i) l[i] (free)
@@ -544,29 +544,28 @@ struct LimbsGadget {
 		rBits : CHALLENGE_BIT (= 2 B) boolean bits of r (little endian)
 		q : the modulus of the other field
 		X : chunks (values < 2^CB each, bound by a hash to range checked ones), x : limbs (values < 2^B each)
-		Let A = X + r x and Bv = Xnew + k q (k = A / q < 2^(CHALLENGE_BIT + 3)).
-		The circuit checks A = Bv mod p (one multiplication in F) and A = Bv mod 2^256 (the two chunk positions with carries).
-		|A - Bv| < 2^385 < p 2^256, so A = Bv as integers.
-		Xnew is range checked to be less than 2^256 but is not forced to be the canonical residue (an honest prover gives the canonical one, and a non-canonical one only changes the hash of the instance, which the native verifier recomputes canonically).
-		about N_CHUNKS (CB + 1) + (CHALLENGE_BIT + 4) + 2 (CB + 10) + 10 constraints
+		Let A = X + r x and Bv = Xnew + k q (k = A / q < 2^(CHALLENGE_BIT + 3)) and W = 2^(B N_LIMBS) (2^256 or 2^384).
+		The circuit checks A = Bv mod p (one multiplication in F) and A = Bv mod W (the N_CHUNKS chunk positions with carries).
+		|A - Bv| < 2^(CHALLENGE_BIT + 1) W < p W, so A = Bv as integers.
+		Xnew is range checked to be less than W but is not forced to be the canonical residue (an honest prover gives the canonical one, and a non-canonical one only changes the hash of the instance, which the native verifier recomputes canonically).
+		about N_CHUNKS (CB + 1) + (CHALLENGE_BIT + 4) + N_CHUNKS (CB + 10) + 2 N_LIMBS + 2 constraints
 	*/
 	static void foldMod(CS& cs, Chunks& Xnew, const Chunks& X, const Limbs& x, const L *rBits, const mcl::Vint& q)
 	{
 		assert(CHALLENGE_BIT == 2 * B);
-		assert(N_LIMBS == 4);
-		assert(N_CHUNKS == 2);
+		assert(N_LIMBS == 2 * N_CHUNKS);
 		assert(CB == 2 * B);
 		// native values
 		mcl::Vint Xi, xi, ri, A, k, N;
 		toVint(Xi, X);
 		toVint(xi, x);
 		{
-			uint8_t buf[32];
-			memset(buf, 0, 32);
+			uint8_t buf[FIELD_BYTE];
+			memset(buf, 0, FIELD_BYTE);
 			for (size_t i = 0; i < CHALLENGE_BIT; i++) {
 				if (!rBits[i].value.isZero()) buf[i / 8] |= uint8_t(1 << (i % 8));
 			}
-			le32BToVint(ri, buf);
+			leToVint(ri, buf);
 		}
 		A = Xi + ri * xi;
 		mcl::Vint::divMod(&k, N, A, q);
@@ -583,17 +582,19 @@ struct LimbsGadget {
 		L kLin = cs.allocLin(kF);
 		std::vector<L> kBits;
 		cs.toBits(kBits, kLin, K_BIT);
-		L k0, k1, k2;
-		limbFromBits(k0, &kBits[0]);
-		limbFromBits(k1, &kBits[B]);
-		CS::fromBits(k2, &kBits[2 * B], K_BIT - 2 * B);
-		L r0, r1, rLin;
-		limbFromBits(r0, &rBits[0]);
-		limbFromBits(r1, &rBits[B]);
+		// r = (r0, r1) and k = (k0, k1, k2) as limbs (k2 has K_BIT - 2 B bits)
+		const size_t RN = 2;
+		const size_t KN = 3;
+		L rL[RN], kL[KN], rLin;
+		limbFromBits(kL[0], &kBits[0]);
+		limbFromBits(kL[1], &kBits[B]);
+		CS::fromBits(kL[2], &kBits[2 * B], K_BIT - 2 * B);
+		limbFromBits(rL[0], &rBits[0]);
+		limbFromBits(rL[1], &rBits[B]);
 		CS::fromBits(rLin, rBits, CHALLENGE_BIT);
 		// q as limbs and mod p
-		uint8_t qbuf[32];
-		local::vintToLE32B(qbuf, q);
+		uint8_t qbuf[FIELD_BYTE];
+		local::vintToLE(qbuf, q);
 		F qL[N_LIMBS], qModP;
 		for (size_t i = 0; i < N_LIMBS; i++) setLE(qL[i], qbuf + i * (B / 8), B / 8);
 		{
@@ -611,27 +612,51 @@ struct LimbsGadget {
 			cs.mul(t, rLin, xLin);
 			cs.assertEqual(XLin + t, NLin + kLin * qModP);
 		}
-		// check 2 : mod 2^256 by the two chunk positions with carries
+		// check 2 : mod W by the N_CHUNKS chunk positions with carries
 		{
-			// r_i x_j at the position 64 (i + j) for i + j < 4
-			L p[2][4];
-			for (size_t i = 0; i < 2; i++) {
-				const L& r_ = i == 0 ? r0 : r1;
-				for (size_t j = 0; j + i < 4; j++) cs.mul(p[i][j], r_, x.l[j]);
+			// r_i x_j at the position B (i + j) for i + j < N_LIMBS
+			L p[RN][N_LIMBS];
+			for (size_t i = 0; i < RN; i++) {
+				for (size_t j = 0; j + i < N_LIMBS; j++) cs.mul(p[i][j], rL[i], x.l[j]);
 			}
 			const F b64 = pow2(B);
-			L lhs[2], rhs[2];
-			lhs[0] = X.c[0] + p[0][0] + (p[1][0] + p[0][1]) * b64;
-			lhs[1] = X.c[1] + p[1][1] + p[0][2] + (p[1][2] + p[0][3]) * b64;
-			rhs[0] = Xn.c[0] + k0 * qL[0] + (k1 * qL[0] + k0 * qL[1]) * b64;
-			rhs[1] = Xn.c[1] + k2 * qL[0] + k1 * qL[1] + k0 * qL[2] + (k2 * qL[1] + k1 * qL[2] + k0 * qL[3]) * b64;
+			/*
+				the chunk j has the limb positions 2 j and 2 j + 1 :
+				lhs[j] = X_j + sum_{i + m = 2 j} r_i x_m + 2^B sum_{i + m = 2 j + 1} r_i x_m
+				rhs[j] = Xnew_j + sum_{i + m = 2 j} k_i q_m + 2^B sum_{i + m = 2 j + 1} k_i q_m
+				(each side is less than 2^(CB + B + 3), so the carries are less than 2^(B + 3))
+			*/
+			L lhs[N_CHUNKS], rhs[N_CHUNKS];
+			for (size_t j = 0; j < N_CHUNKS; j++) {
+				lhs[j] = X.c[j];
+				rhs[j] = Xn.c[j];
+				for (size_t h = 0; h < 2; h++) {
+					const size_t pos = 2 * j + h;
+					L sl, sr;
+					for (size_t i = RN; i > 0; ) {
+						i--;
+						if (i <= pos && pos - i < N_LIMBS) sl = sl + p[i][pos - i];
+					}
+					for (size_t i = KN; i > 0; ) {
+						i--;
+						if (i <= pos && pos - i < N_LIMBS) sr = sr + kL[i] * qL[pos - i];
+					}
+					if (h == 0) {
+						lhs[j] = lhs[j] + sl;
+						rhs[j] = rhs[j] + sr;
+					} else {
+						lhs[j] = lhs[j] + sl * b64;
+						rhs[j] = rhs[j] + sr * b64;
+					}
+				}
+			}
 			// lhs[j] - rhs[j] + c[j] = c[j+1] 2^CB, c[0] = 0, |c| < 2^OFF
 			const size_t OFF = 70;
 			const F off = pow2(OFF);
 			const F bCB = pow2(CB);
 			L c = CS::zero();
 			mcl::Vint cv = 0;
-			for (size_t j = 0; j < 2; j++) {
+			for (size_t j = 0; j < N_CHUNKS; j++) {
 				// native carry
 				mcl::Vint lv, rv, d;
 				linValueAsVint(lv, lhs[j]);
@@ -671,9 +696,9 @@ private:
 	// the value of a Lin as a non-negative integer (the values here are less than 2^200)
 	static void linValueAsVint(mcl::Vint& v, const L& x)
 	{
-		uint8_t buf[32];
-		local::toLE32B(buf, x.value);
-		le32BToVint(v, buf);
+		uint8_t buf[FIELD_BYTE];
+		local::toLE(buf, x.value);
+		leToVint(v, buf);
 	}
 };
 

@@ -377,7 +377,7 @@ public:
 	*/
 	void toBits(std::vector<Lin<F> >& bits, const Lin<F>& x, size_t n)
 	{
-		uint8_t buf[32];
+		uint8_t buf[FIELD_BYTE];
 		memset(buf, 0, sizeof(buf));
 		x.value.getLittleEndian(buf, sizeof(buf));
 		bits.resize(n);
@@ -412,7 +412,7 @@ public:
 		const size_t n = F::getBitSize();
 		assert(bits.size() == n);
 		F m = -1; // p - 1
-		uint8_t buf[32];
+		uint8_t buf[FIELD_BYTE];
 		memset(buf, 0, sizeof(buf));
 		m.getLittleEndian(buf, sizeof(buf));
 		Lin<F> eq = one();

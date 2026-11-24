@@ -6,6 +6,7 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 */
+#include <mnova/config.hpp>
 #include <mcl/bn.hpp>
 #include <cybozu/sha2.hpp>
 #include <mnova/parallel.hpp>

@@ -388,7 +388,7 @@ struct JpkiGadget {
 	// the value of a small element
 	static size_t toSize(const F& x)
 	{
-		uint8_t buf[32];
+		uint8_t buf[FIELD_BYTE];
 		memset(buf, 0, sizeof(buf));
 		x.getLittleEndian(buf, sizeof(buf));
 		size_t v = 0;

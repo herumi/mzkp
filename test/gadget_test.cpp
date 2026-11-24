@@ -366,8 +366,8 @@ void testInstance()
 	setRand(ppDigest);
 	ppDigest.setArrayMask(ppDigest.getUnit(), ppDigest.getUnitSize()); // any value < 2^254 ; make it < 2^250
 	{
-		uint8_t buf[32];
-		local::toLE32B(buf, ppDigest);
+		uint8_t buf[FIELD_BYTE];
+		local::toLE(buf, ppDigest);
 		buf[31] &= 0x03;
 		bool b;
 		ppDigest.setArray(&b, buf, 32);

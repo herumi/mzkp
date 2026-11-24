@@ -6,37 +6,29 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 */
+#include <mnova/config.hpp>
 #include <mnova/r1cs.hpp>
 #include <mnova/poseidon.hpp>
 #include <mnova/transcript.hpp>
 
 namespace mnova {
 
-// the number of bits of the folding challenge r
-static const size_t CHALLENGE_BIT = 128;
-// a value of the scalar field is represented by limbs of LIMB_BIT bits in the base field (for the random oracle and the circuit)
-static const size_t LIMB_BIT = 64;
-static const size_t N_LIMBS = 4;
-// a value of the other field is absorbed by the random oracle as N_CHUNKS chunks of CHUNK_BIT bits (lo, hi)
-static const size_t CHUNK_BIT = 128;
-static const size_t N_CHUNKS = 2;
-
 namespace local {
 
-// 32 bytes little endian of x (zero padded)
+// FIELD_BYTE bytes little endian of x (zero padded)
 template<class F>
-inline void toLE32B(uint8_t buf[32], const F& x)
+inline void toLE(uint8_t buf[FIELD_BYTE], const F& x)
 {
-	size_t n = x.getLittleEndian(buf, 32);
+	size_t n = x.getLittleEndian(buf, FIELD_BYTE);
 	assert(n > 0);
-	mcl::bint::clearN(buf + n, 32 - n);
+	mcl::bint::clearN(buf + n, FIELD_BYTE - n);
 }
 
-// 32 bytes little endian of a non-negative integer x (x < 2^256)
-inline void vintToLE32B(uint8_t buf[32], const mcl::Vint& x)
+// FIELD_BYTE bytes little endian of a non-negative integer x (x < 2^(8 FIELD_BYTE))
+inline void vintToLE(uint8_t buf[FIELD_BYTE], const mcl::Vint& x)
 {
 	assert(!x.isNegative());
-	bool b = mcl::fp::convertArrayAsLE(buf, 32, x.getUnit(), x.getUnitSize());
+	bool b = mcl::fp::convertArrayAsLE(buf, FIELD_BYTE, x.getUnit(), x.getUnitSize());
 	assert(b); (void)b;
 }
 
@@ -48,10 +40,10 @@ inline void vintToLE32B(uint8_t buf[32], const mcl::Vint& x)
 template<class G, class F>
 inline bool convertField(G& y, const F& x)
 {
-	uint8_t buf[32];
-	toLE32B(buf, x);
+	uint8_t buf[FIELD_BYTE];
+	toLE(buf, x);
 	bool b;
-	y.setArray(&b, buf, 32);
+	y.setArray(&b, buf, FIELD_BYTE);
 	return b;
 }
 
@@ -59,8 +51,8 @@ inline bool convertField(G& y, const F& x)
 template<class G, class F>
 inline void toLimbs(G *limbs, const F& x)
 {
-	uint8_t buf[32];
-	toLE32B(buf, x);
+	uint8_t buf[FIELD_BYTE];
+	toLE(buf, x);
 	for (size_t i = 0; i < N_LIMBS; i++) {
 		// setArray instead of the assignment (FpT(int64_t) treats values >= 2^63 as negative)
 		bool b;
@@ -69,12 +61,12 @@ inline void toLimbs(G *limbs, const F& x)
 	}
 }
 
-// the two CHUNK_BIT-bit chunks (lo, hi) of x as elements of G (x < 2^256)
+// the N_CHUNKS chunks of CHUNK_BIT bits (the lowest first) of x as elements of G
 template<class G, class F>
 inline void toChunks(G *chunks, const F& x)
 {
-	uint8_t buf[32];
-	toLE32B(buf, x);
+	uint8_t buf[FIELD_BYTE];
+	toLE(buf, x);
 	for (size_t i = 0; i < N_CHUNKS; i++) {
 		bool b;
 		chunks[i].setArray(&b, buf + i * (CHUNK_BIT / 8), CHUNK_BIT / 8);
@@ -83,8 +75,8 @@ inline void toChunks(G *chunks, const F& x)
 }
 
 /*
-	the affine coordinates of P as 2 N_CHUNKS elements of B (the base field of P is not B) : (x.lo, x.hi, y.lo, y.hi)
-	The point at infinity is (0, 0, 0, 0) ((0, 0) is not on the curve y^2 = x^3 + b with b != 0).
+	the affine coordinates of P as 2 N_CHUNKS elements of B (the base field of P is not B) : the chunks of x, then those of y
+	The point at infinity is all zeros ((0, 0) is not on the curve y^2 = x^3 + b with b != 0).
 */
 template<class B, class G>
 inline void pointToChunks(B *out, const G& P)
@@ -103,8 +95,8 @@ inline void pointToChunks(B *out, const G& P)
 template<class G, class F>
 inline void toChallenge(G& r, const F& h)
 {
-	uint8_t buf[32];
-	toLE32B(buf, h);
+	uint8_t buf[FIELD_BYTE];
+	toLE(buf, h);
 	bool b;
 	r.setArray(&b, buf, CHALLENGE_BIT / 8);
 	assert(b); (void)b;
@@ -113,7 +105,7 @@ inline void toChallenge(G& r, const F& h)
 /*
 	the folding scalar r of the challenge c (< 2^CHALLENGE_BIT) with the GLV endomorphism phi = [lambda] of E::Point :
 	r = (2 k1 + 1) + lambda (2 k2 + 1) where c = k1 + 2^64 k2 (k1, k2 : 64 bits)
-	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^127 for BN254 / Grumpkin, and |2 k + 1| < 2^65),
+	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^127 for BN254 / Grumpkin and >= 2^190 for BN382 / Grumpkin382, and |2 k + 1| < 2^65),
 	so r ranges over 2^CHALLENGE_BIT values as the plain challenge does.
 	The EC circuit computes [r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings (PointGadget::scalarMulGLV),
 	about half of the plain double-and-add of 128 bits. The circuit of E::Scalar computes r from the bits of c linearly (free).
@@ -123,9 +115,9 @@ inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar
 {
 	typedef typename E::Scalar F;
 	assert(CHALLENGE_BIT == 128);
-	uint8_t buf[32];
-	toLE32B(buf, c);
-	for (size_t i = CHALLENGE_BIT / 8; i < 32; i++) assert(buf[i] == 0);
+	uint8_t buf[FIELD_BYTE];
+	toLE(buf, c);
+	for (size_t i = CHALLENGE_BIT / 8; i < FIELD_BYTE; i++) assert(buf[i] == 0);
 	F k1, k2;
 	bool b;
 	k1.setArray(&b, buf, 8);
@@ -145,7 +137,7 @@ inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar
 /*
 	random oracle for the engine E : Poseidon over E::Base
 	The elements of E::Scalar (u, X, digest) are absorbed as described in the circuit of the other curve :
-	a point as (x, y, isZero), a small scalar (u, digest < 2^250) as one element, a full scalar (X) as N_CHUNKS chunks (lo, hi).
+	a point as (x, y, isZero), a small scalar (u, digest < 2^250) as one element, a full scalar (X) as N_CHUNKS chunks (the lowest first).
 */
 template<class E>
 struct RO {
@@ -220,7 +212,7 @@ struct RO {
 
 /*
 	random oracle for the engine E over E::Scalar (the circuit of E::Scalar folds the instances of E itself as in CycleFold)
-	The scalars (u, X, digest) are native. A point (coordinates in E::Base) is absorbed as 2 N_CHUNKS chunks (x.lo, x.hi, y.lo, y.hi) ; the point at infinity as zeros.
+	The scalars (u, X, digest) are native. A point (coordinates in E::Base) is absorbed as 2 N_CHUNKS chunks the chunks of x, then those of y ; the point at infinity as zeros.
 */
 template<class E>
 struct ROScalar {

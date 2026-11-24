@@ -24,7 +24,6 @@
 
 namespace mnova {
 
-static const size_t HASH_BIT = 250;
 // the number of the public IO of the primary circuit
 static const size_t NUM_IO = 1;
 
@@ -58,9 +57,9 @@ namespace local {
 template<class F>
 inline void truncateHash(F& out, const F& h)
 {
-	uint8_t buf[32];
-	toLE32B(buf, h);
-	setDigest(out, buf); // clears the top 6 bits
+	uint8_t buf[FIELD_BYTE];
+	toLE(buf, h);
+	setDigest(out, buf); // the lower 32 bytes with the top 6 bits cleared
 }
 
 } // mnova::local
