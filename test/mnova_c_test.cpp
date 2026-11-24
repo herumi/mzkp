@@ -222,7 +222,7 @@ CYBOZU_TEST_AUTO(cubic)
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c1, ppk, numSteps, &z0), 1);
 			CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zIVC));
 			mclSize n1 = mnovaCompressedSNARKGetSerializedByteSize(c1);
-			CYBOZU_TEST_EQUAL(n1, n + 32);
+			CYBOZU_TEST_EQUAL(n1, n + sizeof(mclBnFr)); // one more field element
 			std::vector<uint8_t> buf1(n1);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf1.data(), n1, c1), n1);
 			CYBOZU_TEST_EQUAL(buf1[0], 1);
@@ -287,7 +287,7 @@ CYBOZU_TEST_AUTO(cubic)
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKVerify(&z, c1, ppp2, 2, &z0), 1);
 			CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&z, &zIVC));
 			mclSize n1 = mnovaCompressedSNARKGetSerializedByteSize(c1);
-			CYBOZU_TEST_EQUAL(n1, n + 32);
+			CYBOZU_TEST_EQUAL(n1, n + sizeof(mclBnFr)); // one more field element
 			std::vector<uint8_t> buf1(n1);
 			CYBOZU_TEST_EQUAL(mnovaCompressedSNARKSerialize(buf1.data(), n1, c1), n1);
 			CYBOZU_TEST_EQUAL(buf1[0], 2);

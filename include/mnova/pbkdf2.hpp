@@ -219,10 +219,10 @@ struct Pbkdf2Sha256 {
 	// the inverse of bytesToElem. return false if x >= 2^128
 	static bool elemToBytes(uint8_t b[16], const F& x)
 	{
-		uint8_t le[32];
+		uint8_t le[FIELD_BYTE];
 		memset(le, 0, sizeof(le));
 		x.getLittleEndian(le, sizeof(le));
-		for (size_t i = 16; i < 32; i++) {
+		for (size_t i = 16; i < FIELD_BYTE; i++) {
 			if (le[i]) return false;
 		}
 		for (size_t i = 0; i < 16; i++) b[i] = le[15 - i];

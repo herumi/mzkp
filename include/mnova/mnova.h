@@ -1,12 +1,16 @@
 #pragma once
 /**
 	@file
-	@brief C API of mnova : Nova IVC on the BN254 / Grumpkin cycle
+	@brief C API of mnova : Nova IVC on the BN254 / Grumpkin cycle (or the BN382 / Grumpkin382 cycle if MCL_USE_GRUMPKIN=2)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 */
+#if defined(MCL_USE_GRUMPKIN) && MCL_USE_GRUMPKIN == 2
+#include <mcl/bn_c384.h>
+#else
 #include <mcl/bn_c256.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {

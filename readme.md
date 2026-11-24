@@ -17,6 +17,21 @@ make test
 
 `src/mcl` is a git submodule and is built with `MCL_FP_BIT=256 MCL_USE_GRUMPKIN=1`. The library is header only except the C API (`lib/libmnova.a`).
 
+### The BN382 / Grumpkin382 cycle
+
+`make MCL_USE_GRUMPKIN=2` builds mnova on the cycle of BN382 and Grumpkin382 (382-bit fields, `MCL_FP_BIT=384`) instead of BN254 and Grumpkin. It needs mcl with `MCL_USE_GRUMPKIN=2`.
+
+```
+make clean mcl_clean
+make -j MCL_USE_GRUMPKIN=2
+make test MCL_USE_GRUMPKIN=2
+```
+
+- The cycle is fixed at compile time (`include/mnova/config.hpp`) : a field element is 48 bytes, and a value of the other field is 6 limbs / 3 chunks in the circuits, so the circuits are larger and the MSM is 2.2 to 2.8 times slower than those of BN254.
+- The proofs and the public parameters of the two cycles are not compatible.
+- circom (`mnova/circom.hpp`) is not supported because circom has no prime of this cycle.
+- There is no ceremony for BN382. `bin/gen_ptau.exe power` (`sample/gen_ptau.cpp`) writes an INSECURE `.ptau` file (`ptau382_insecure_<power>.ptau`, tau is known to whoever ran it) which `-ptau` of the samples and `KZGSRS::loadPtau` read. Replace it with the result of a ceremony for a real use.
+
 ## C++ API
 
 ```cpp

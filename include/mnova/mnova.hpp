@@ -12,7 +12,7 @@
 
 namespace mnova {
 
-// initialize mcl (BN_SNARK1 and Grumpkin) and the Poseidon parameters
+// initialize mcl (the cycle fixed by MCL_USE_GRUMPKIN) and the Poseidon parameters
 inline bool initAll()
 {
 	bool b;

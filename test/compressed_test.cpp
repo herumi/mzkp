@@ -284,7 +284,7 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		printf("compressed(KZGc1) verify %.1f msec\n", msec(clk));
 		CYBOZU_TEST_ASSERT(z1 == zIVC);
 		printf("compressed(KZGc1) proof size=%zu\n", c1.getSerializedByteSize());
-		CYBOZU_TEST_EQUAL(c1.getSerializedByteSize() + 32, cs.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(c1.getSerializedByteSize() + FIELD_BYTE, cs.getSerializedByteSize());
 		CYBOZU_TEST_ASSERT(!c1.verify(z1, vk1, pp, numSteps + 1, z0));
 		{
 			CompressedSNARKKZGc1 bad = c1;

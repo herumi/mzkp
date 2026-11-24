@@ -115,7 +115,11 @@ CYBOZU_TEST_AUTO(BigUint)
 	CYBOZU_TEST_ASSERT(!BigUint::divMod(&q, r, x, BigUint()));
 	// the field
 	F f = -1;
+#if MCL_USE_GRUMPKIN == 1
 	CYBOZU_TEST_EQUAL((Big::fromF(f) + 1).getStr(), "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001");
+#else
+	CYBOZU_TEST_EQUAL((Big::fromF(f) + 1).getStr(), "240026400f3d82b2e42de125b00158405b710818ac000007e0042f008e3e00000000001080046200000000000000000d");
+#endif
 	CYBOZU_TEST_EQUAL(Big::toF(Big::fromF(f)), f);
 }
 
@@ -244,8 +248,9 @@ CYBOZU_TEST_AUTO(mulMod)
 	{
 		ConstraintSystem<F> cs(true);
 		Int a, m, r;
-		Big::alloc(cs, a, 1, 2048, 128);
-		Big::alloc(cs, m, 1, 2048, 128);
+		const size_t w = F::getBitSize() / 2 + 1; // 2 w bits do not fit in the field
+		Big::alloc(cs, a, 1, 2048, w);
+		Big::alloc(cs, m, 1, 2048, w);
 		CYBOZU_TEST_ASSERT(!Big::mulMod(cs, r, a, a, m));
 	}
 	// a forged quotient is not possible : a b = r mod p of the field with small values is not a b = r mod m

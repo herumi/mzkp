@@ -129,11 +129,14 @@ bool witnessBridge(Fr *W, const Fr *zIn, void *userData)
 
 int mnovaInit(int compiledTimeVar)
 {
+	// mclBn_init checks compiledTimeVar (the layout of the C API)
+#if MCL_USE_GRUMPKIN == 1
 	if (mclBn_init(MCL_BN_SNARK1, compiledTimeVar) != 0) return 0;
+#else
+	if (mclBn_init(MCL_BN382, compiledTimeVar) != 0) return 0;
+#endif
 	bool b;
 	mcl::initGrumpkin(&b);
-	if (!b) return 0;
-	mnova::BnEngine::basePoint().set(&b, mcl::Fp(1), mcl::Fp(2));
 	if (!b) return 0;
 	return mnova::initPoseidon() ? 1 : 0;
 }

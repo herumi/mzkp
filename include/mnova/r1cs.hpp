@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief (relaxed) R1CS, Pedersen vector commitment and the engines of the BN254 / Grumpkin cycle for Nova
+	@brief (relaxed) R1CS, Pedersen vector commitment and the engines of the BN254 / Grumpkin (or BN382 / Grumpkin382) cycle for Nova
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -25,30 +25,40 @@ namespace mnova {
 	Base : the field of the coordinates of Point
 	The two engines of a cycle satisfy E1::Scalar == E2::Base and E1::Base == E2::Scalar.
 */
+/*
+	the constants of the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of G1 (misc/gen_glv.py)
+	beta, lambda : primitive cube roots of unity of Fp, Fr. Those of GG are the same values with the fields swapped.
+*/
+#if MCL_USE_GRUMPKIN == 1
+#define MNOVA_GLV_LAMBDA "0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"
+#define MNOVA_GLV_BETA "0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"
+#else
+#define MNOVA_GLV_LAMBDA "0x240026400f3d82b2e42de1252000e5803cf60565c80000024001320028a3fffffffffffcffff33fffffffffffffffff6"
+#define MNOVA_GLV_BETA "0x240026400f3d82b2e42de12568011ee04c3386bf3a000006000330006c6000000000000cc0036300000000000000000b"
+#endif
+
+// the BN side of the cycle : BN254 (BN_SNARK1) or BN382
 struct BnEngine {
 	typedef mcl::Fr Scalar;
 	typedef mcl::Fp Base;
 	typedef mcl::G1 Point;
 	typedef mcl::G2 G2; // the pairing partner (for KZG)
-	// (1, 2) : the generator of alt_bn128 (mcl::getG1basePoint() is set by initG1only only, not by initPairing)
-	static Point& basePoint() { static Point P; return P; }
-	static const Point& getBasePoint() { return basePoint(); }
-	/*
-		the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of Point
-		beta, lambda : primitive cube roots of unity of Base, Scalar (the pair is checked by init). Used by the folding scalar (local::challengeToGLVScalar).
-	*/
-	static const Scalar& glvLambda() { static const Scalar v("0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"); return v; }
-	static const Base& glvBeta() { static const Base v("0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"); return v; }
+	// the generator : (1, 2) of BN254 or (-1, 1) of BN382
+	static const Point& getBasePoint() { return mcl::getG1basePoint(); }
+	// the GLV endomorphism of Point (the pair is checked by init). Used by the folding scalar (local::challengeToGLVScalar).
+	static const Scalar& glvLambda() { static const Scalar v(MNOVA_GLV_LAMBDA); return v; }
+	static const Base& glvBeta() { static const Base v(MNOVA_GLV_BETA); return v; }
 };
 
+// the Grumpkin side of the cycle : Grumpkin or Grumpkin382
 struct GrumpkinEngine {
 	typedef mcl::Fp Scalar;
 	typedef mcl::Fr Base;
 	typedef mcl::GG Point;
 	static const Point& getBasePoint() { return mcl::getGGbasePoint(); }
 	// the GLV endomorphism of GG (the cube roots of unity swap the fields of BnEngine)
-	static const Scalar& glvLambda() { static const Scalar v("0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"); return v; }
-	static const Base& glvBeta() { static const Base v("0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"); return v; }
+	static const Scalar& glvLambda() { static const Scalar v(MNOVA_GLV_BETA); return v; }
+	static const Base& glvBeta() { static const Base v(MNOVA_GLV_LAMBDA); return v; }
 };
 
 namespace local {
@@ -70,17 +80,13 @@ inline bool checkGLV()
 } // mnova::local
 
 /*
-	initialize BN_SNARK1 (Fp, Fr, G1, G2, GT) and Grumpkin (GG), and register the thread pool to the MSM of mcl
+	initialize the cycle fixed by MCL_USE_GRUMPKIN (Fp, Fr, G1, G2, GT of the BN curve and GG), and register the thread pool to the MSM of mcl
 */
 inline void init(bool *pb)
 {
-	mcl::initPairing(pb, mcl::BN_SNARK1);
-	if (!*pb) return;
 	mcl::initGrumpkin(pb);
 	if (!*pb) return;
 	registerMclParallelFor();
-	BnEngine::basePoint().set(pb, mcl::Fp(1), mcl::Fp(2));
-	if (!*pb) return;
 	*pb = local::checkGLV<BnEngine>() && local::checkGLV<GrumpkinEngine>();
 }
 
