@@ -62,11 +62,11 @@ struct Poly1305Gadget {
 	typedef BigNumGadget<F> Big;
 	typedef typename Big::Int Int;
 	static const size_t W = 32; // the bits of a limb
-	static const size_t H_BITS = 130;
-	static const size_t R_BITS = 124;
-	static const size_t KEY_BYTES = 32;
-	static const size_t BLOCK_BYTES = 16;
-	static const size_t TAG_BYTES = 16;
+	static const size_t H_BIT = 130;
+	static const size_t R_BIT = 124;
+	static const size_t KEY_BYTE = 32;
+	static const size_t BLOCK_BYTE = 16;
+	static const size_t TAG_BYTE = 16;
 
 	static BigUint getP() { return BigUint::pow2(130) - BigUint(5); }
 	// true if the i-th bit of r is cleared by the clamp
@@ -83,11 +83,11 @@ struct Poly1305Gadget {
 	*/
 	static void setR(CS& cs, Int& r, const L *bits)
 	{
-		L b[R_BITS];
-		for (size_t i = 0; i < R_BITS; i++) {
+		L b[R_BIT];
+		for (size_t i = 0; i < R_BIT; i++) {
 			if (!isClamped(i)) b[i] = bits[i];
 		}
-		Big::fromBits(cs, r, b, R_BITS, W);
+		Big::fromBits(cs, r, b, R_BIT, W);
 	}
 	// h = 0
 	static void init(Int& h)
@@ -101,14 +101,14 @@ struct Poly1305Gadget {
 	*/
 	static bool update(CS& cs, Int& h, const Int& r, const L *bits, size_t numBytes)
 	{
-		if (numBytes == 0 || numBytes > BLOCK_BYTES) return false;
+		if (numBytes == 0 || numBytes > BLOCK_BYTE) return false;
 		std::vector<L> b(bits, bits + 8 * numBytes);
 		b.push_back(CS::one());
 		Int blk, s, p, t;
 		Big::fromBits(cs, blk, b.data(), b.size(), W);
 		Big::add(s, h, blk);
 		Big::setConst(p, getP(), W);
-		if (!Big::mulMod(cs, t, s, r, p, H_BITS)) return false;
+		if (!Big::mulMod(cs, t, s, r, p, H_BIT)) return false;
 		h = t;
 		return true;
 	}
@@ -118,7 +118,7 @@ struct Poly1305Gadget {
 	static bool updateBytes(CS& cs, Int& h, const Int& r, const L *bits, size_t len)
 	{
 		while (len > 0) {
-			const size_t n = len < BLOCK_BYTES ? len : BLOCK_BYTES;
+			const size_t n = len < BLOCK_BYTE ? len : BLOCK_BYTE;
 			if (!update(cs, h, r, bits, n)) return false;
 			bits += 8 * n;
 			len -= n;
@@ -173,8 +173,8 @@ struct Poly1305Gadget {
 	static void fromElem(CS& cs, Int& h, const L& x)
 	{
 		std::vector<L> bits;
-		cs.toBits(bits, x, H_BITS);
-		Big::fromBits(cs, h, bits.data(), H_BITS, W);
+		cs.toBits(bits, x, H_BIT);
+		Big::fromBits(cs, h, bits.data(), H_BIT, W);
 	}
 	// the value of 128 bits as bytes
 	static void getBytes(uint8_t out[16], const L *bits)

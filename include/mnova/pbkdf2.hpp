@@ -104,10 +104,10 @@ inline void sha256WordsToBytes(uint8_t *out, const uint32_t *w, size_t n)
 	I, O : the states after the blocks (key xor ipad), (key xor opad)
 */
 struct HmacSha256State {
-	static const size_t BLOCK_BYTES = 64;
-	static const size_t DIGEST_BYTES = 32;
+	static const size_t BLOCK_BYTE = 64;
+	static const size_t DIGEST_BYTE = 32;
 	// the longest message such that the inner hash is two blocks (the key block and one block)
-	static const size_t MAX_MSG_BYTES = BLOCK_BYTES - 1 - 8;
+	static const size_t MAX_MSG_BYTE = BLOCK_BYTE - 1 - 8;
 	uint32_t I[8], O[8];
 	HmacSha256State() { clear(); }
 	void clear()
@@ -115,54 +115,54 @@ struct HmacSha256State {
 		memset(I, 0, sizeof(I));
 		memset(O, 0, sizeof(O));
 	}
-	// k = the key block of HMAC : key || 0... or SHA-256(key) || 0... if keyLen > BLOCK_BYTES
-	static void makeKeyBlock(uint8_t k[BLOCK_BYTES], const void *key, size_t keyLen)
+	// k = the key block of HMAC : key || 0... or SHA-256(key) || 0... if keyLen > BLOCK_BYTE
+	static void makeKeyBlock(uint8_t k[BLOCK_BYTE], const void *key, size_t keyLen)
 	{
-		memset(k, 0, BLOCK_BYTES);
-		if (keyLen > BLOCK_BYTES) {
+		memset(k, 0, BLOCK_BYTE);
+		if (keyLen > BLOCK_BYTE) {
 			cybozu::Sha256 sha;
-			sha.digest(k, DIGEST_BYTES, key, keyLen);
+			sha.digest(k, DIGEST_BYTE, key, keyLen);
 		} else if (keyLen > 0) {
 			memcpy(k, key, keyLen);
 		}
 	}
 	void init(const void *key, size_t keyLen)
 	{
-		uint8_t k[BLOCK_BYTES];
+		uint8_t k[BLOCK_BYTE];
 		makeKeyBlock(k, key, keyLen);
 		initByKeyBlock(k);
 	}
-	void initByKeyBlock(const uint8_t k[BLOCK_BYTES])
+	void initByKeyBlock(const uint8_t k[BLOCK_BYTE])
 	{
-		uint8_t blk[BLOCK_BYTES];
+		uint8_t blk[BLOCK_BYTE];
 		const uint32_t *IV = Sha256Gadget<mcl::Fr>::getIV();
-		for (size_t i = 0; i < BLOCK_BYTES; i++) blk[i] = k[i] ^ 0x36;
+		for (size_t i = 0; i < BLOCK_BYTE; i++) blk[i] = k[i] ^ 0x36;
 		memcpy(I, IV, sizeof(I));
 		local::sha256Compress(I, blk);
-		for (size_t i = 0; i < BLOCK_BYTES; i++) blk[i] = k[i] ^ 0x5c;
+		for (size_t i = 0; i < BLOCK_BYTE; i++) blk[i] = k[i] ^ 0x5c;
 		memcpy(O, IV, sizeof(O));
 		local::sha256Compress(O, blk);
 	}
-	// block = msg || 0x80 || 0... || the bit length of (the key block || msg) (big endian). msgLen <= MAX_MSG_BYTES
-	static bool makeBlock(uint8_t block[BLOCK_BYTES], const void *msg, size_t msgLen)
+	// block = msg || 0x80 || 0... || the bit length of (the key block || msg) (big endian). msgLen <= MAX_MSG_BYTE
+	static bool makeBlock(uint8_t block[BLOCK_BYTE], const void *msg, size_t msgLen)
 	{
-		if (msgLen > MAX_MSG_BYTES) return false;
-		memset(block, 0, BLOCK_BYTES);
+		if (msgLen > MAX_MSG_BYTE) return false;
+		memset(block, 0, BLOCK_BYTE);
 		if (msgLen > 0) memcpy(block, msg, msgLen);
 		block[msgLen] = 0x80;
-		const uint64_t bitLen = uint64_t(BLOCK_BYTES + msgLen) * 8;
-		for (size_t i = 0; i < 8; i++) block[BLOCK_BYTES - 1 - i] = uint8_t(bitLen >> (8 * i));
+		const uint64_t bitLen = uint64_t(BLOCK_BYTE + msgLen) * 8;
+		for (size_t i = 0; i < 8; i++) block[BLOCK_BYTE - 1 - i] = uint8_t(bitLen >> (8 * i));
 		return true;
 	}
 	// U = HMAC(key, msg) where block = makeBlock(msg)
-	void hmacBlock(uint32_t U[8], const uint8_t block[BLOCK_BYTES]) const
+	void hmacBlock(uint32_t U[8], const uint8_t block[BLOCK_BYTE]) const
 	{
 		uint32_t H[8];
 		memcpy(H, I, sizeof(H));
 		local::sha256Compress(H, block);
-		uint8_t d[DIGEST_BYTES], blk[BLOCK_BYTES];
+		uint8_t d[DIGEST_BYTE], blk[BLOCK_BYTE];
 		local::sha256WordsToBytes(d, H, 8);
-		makeBlock(blk, d, DIGEST_BYTES);
+		makeBlock(blk, d, DIGEST_BYTE);
 		memcpy(U, O, sizeof(O));
 		local::sha256Compress(U, blk);
 	}
@@ -174,10 +174,10 @@ struct HmacSha256State {
 */
 inline bool pbkdf2Sha256(uint8_t dk[32], const void *password, size_t passwordLen, const void *salt, size_t saltLen, uint64_t numIter, uint32_t blockIndex = 1)
 {
-	if (saltLen + 4 > HmacSha256State::MAX_MSG_BYTES || numIter == 0) return false;
+	if (saltLen + 4 > HmacSha256State::MAX_MSG_BYTE || numIter == 0) return false;
 	HmacSha256State st;
 	st.init(password, passwordLen);
-	uint8_t msg[HmacSha256State::BLOCK_BYTES], block[HmacSha256State::BLOCK_BYTES];
+	uint8_t msg[HmacSha256State::BLOCK_BYTE], block[HmacSha256State::BLOCK_BYTE];
 	if (saltLen > 0) memcpy(msg, salt, saltLen);
 	for (size_t i = 0; i < 4; i++) msg[saltLen + i] = uint8_t(blockIndex >> (8 * (3 - i)));
 	HmacSha256State::makeBlock(block, msg, saltLen + 4);
@@ -202,7 +202,7 @@ struct Pbkdf2Sha256 {
 	typedef typename Gadget::Word Word;
 	typedef typename Gadget::T T;
 	static const size_t ARITY = 8;
-	static const size_t MAX_SALT_BYTES = HmacSha256State::MAX_MSG_BYTES - 4;
+	static const size_t MAX_SALT_BYTE = HmacSha256State::MAX_MSG_BYTE - 4;
 	enum {
 		Z_BLOCK = 0, // 4 elements
 		Z_T = 4, // 2 elements
@@ -237,7 +237,7 @@ struct Pbkdf2Sha256 {
 	}
 	// the secret of the prover
 	struct Secret {
-		uint8_t key[HmacSha256State::BLOCK_BYTES]; // the key block of HMAC (used only by the key circuit)
+		uint8_t key[HmacSha256State::BLOCK_BYTE]; // the key block of HMAC (used only by the key circuit)
 		HmacSha256State st;
 		F mask[2];
 		F blind;
@@ -282,12 +282,12 @@ struct Pbkdf2Sha256 {
 	};
 	/*
 		z0 for the salt, the commitment of the secret and the index of the block of the DK (1, 2, ...)
-		return false if saltLen > MAX_SALT_BYTES
+		return false if saltLen > MAX_SALT_BYTE
 	*/
 	static bool makeZ0(std::vector<F>& z0, const void *salt, size_t saltLen, const F& comm, uint32_t blockIndex = 1)
 	{
-		if (saltLen > MAX_SALT_BYTES) return false;
-		uint8_t msg[HmacSha256State::BLOCK_BYTES], block[HmacSha256State::BLOCK_BYTES];
+		if (saltLen > MAX_SALT_BYTE) return false;
+		uint8_t msg[HmacSha256State::BLOCK_BYTE], block[HmacSha256State::BLOCK_BYTE];
 		if (saltLen > 0) memcpy(msg, salt, saltLen);
 		for (size_t i = 0; i < 4; i++) msg[saltLen + i] = uint8_t(blockIndex >> (8 * (3 - i)));
 		if (!HmacSha256State::makeBlock(block, msg, saltLen + 4)) return false;
@@ -403,9 +403,9 @@ struct Pbkdf2Sha256 {
 	static void keyToCommitment(CS& cs, const Secret& secret, const L& c)
 	{
 		std::vector<L> bits;
-		Gadget::allocBytes(cs, bits, secret.key, HmacSha256State::BLOCK_BYTES);
+		Gadget::allocBytes(cs, bits, secret.key, HmacSha256State::BLOCK_BYTE);
 		Word MI[16], MO[16];
-		for (size_t i = 0; i < HmacSha256State::BLOCK_BYTES; i++) {
+		for (size_t i = 0; i < HmacSha256State::BLOCK_BYTE; i++) {
 			for (size_t j = 0; j < 8; j++) {
 				const T b(bits[8 * i + j]);
 				const size_t pos = 8 * (3 - i % 4) + j;

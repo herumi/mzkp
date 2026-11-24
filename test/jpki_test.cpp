@@ -159,7 +159,7 @@ CYBOZU_TEST_AUTO(parse)
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		jpki::Cert cert;
 		CYBOZU_TEST_ASSERT(cert.parse(tc.der, tc.size));
-		CYBOZU_TEST_EQUAL(cert.sig.size(), jpki::RSA_BYTES);
+		CYBOZU_TEST_EQUAL(cert.sig.size(), jpki::RSA_BYTE);
 		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
 			jpki::AttrPos pos;
 			CYBOZU_TEST_ASSERT(jpki::findAttr(pos, cert.tbs.data(), cert.tbs.size(), jpki::getOidLast(j), param.tag[j], param.maxLen[j]));
@@ -621,7 +621,7 @@ CYBOZU_TEST_AUTO(issue)
 			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
 			const JpkiTestCert& other = g_jpkiTestCertTbl[(i + 1) % g_numCert];
 			bad = c;
-			bad.sig = jpki::toBigUint(other.sig, jpki::RSA_BYTES);
+			bad.sig = jpki::toBigUint(other.sig, jpki::RSA_BYTE);
 			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
 			CYBOZU_TEST_ASSERT(bad.set(tc.der, tc.size, getCaN(), blind, other.msg, strlen(other.msg), tc.sig, g_now));
 			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
@@ -890,7 +890,7 @@ struct Pred {
 	bool setup(size_t n)
 	{
 		key.setup("mnova.jpki.pred", n);
-		RangeCircuit vc(jpki::BIRTH_BITS, n);
+		RangeCircuit vc(jpki::BIRTH_BIT, n);
 		if (!pp.setup(vc)) return false;
 		return HiddenInputSNARK::setup(pk, vk, pp);
 	}
@@ -1046,7 +1046,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 			cybozu::CpuClock pclk;
 			pclk.begin();
 			CYBOZU_TEST_ASSERT(prf.proveWithCommitment(bp, pub, sig, m, NUM_MSG, s, disc, 2, nonce, strlen(nonce), pred.key, com, 1, t));
-			CYBOZU_TEST_ASSERT(valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BITS, F(today), hi, m[MSG_EXPIRY]), t));
+			CYBOZU_TEST_ASSERT(valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, F(today), hi, m[MSG_EXPIRY]), t));
 			pclk.end();
 			// the verifier
 			F dm[2];
@@ -1063,9 +1063,9 @@ void testBbs(const char *name, const KZGSRS *srs)
 			// the last day and the next day
 			RangeCircuit::makeX(Xr, F(expiry), hi);
 			CYBOZU_TEST_ASSERT(!valid.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
-			CYBOZU_TEST_ASSERT(valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BITS, F(expiry), hi, m[MSG_EXPIRY]), t));
+			CYBOZU_TEST_ASSERT(valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, F(expiry), hi, m[MSG_EXPIRY]), t));
 			CYBOZU_TEST_ASSERT(valid.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
-			CYBOZU_TEST_ASSERT(!valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BITS, F(expiry + 1), hi, m[MSG_EXPIRY]), t));
+			CYBOZU_TEST_ASSERT(!valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, F(expiry + 1), hi, m[MSG_EXPIRY]), t));
 			// another name
 			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[0], "x", 1, param.maxLen[jpki::ATTR_NAME]));
 			CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(bp, pub, dm, disc, 2, nonce, strlen(nonce), pred.key, com, 1));
@@ -1099,7 +1099,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 				pclk.begin();
 				CYBOZU_TEST_ASSERT(prf.proveWithCommitment(bp, pub, sig, m, NUM_MSG, s, 0, 0, nonce, strlen(nonce), pred.key, com, 2, t));
 				HiddenInputSNARK age;
-				const bool ok = age.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BITS, lo, hi, x, 2), t);
+				const bool ok = age.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, lo, hi, x, 2), t);
 				pclk.end();
 				CYBOZU_TEST_EQUAL(ok, expected);
 				if (!ok) continue;
@@ -1121,7 +1121,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 				const F lo2[] = { F(0), F(expiry + 1) };
 				RangeCircuit::makeX(Xr, lo2, hi, 2);
 				CYBOZU_TEST_ASSERT(!age.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
-				CYBOZU_TEST_ASSERT(!age.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BITS, lo2, hi, x, 2), t));
+				CYBOZU_TEST_ASSERT(!age.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, lo2, hi, x, 2), t));
 				// the order of the committed messages is fixed
 				const size_t com2[] = { jpki::ATTR_ADDRESS, MSG_EXPIRY };
 				CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(bp, pub, 0, 0, 0, nonce, strlen(nonce), pred.key, com2, 2));

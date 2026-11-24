@@ -26,8 +26,8 @@ template<class F>
 struct Sha256Gadget {
 	typedef ConstraintSystem<F> CS;
 	typedef Lin<F> L;
-	static const size_t BLOCK_BYTES = 64;
-	static const size_t DIGEST_BYTES = 32;
+	static const size_t BLOCK_BYTE = 64;
+	static const size_t DIGEST_BYTE = 32;
 
 	static const uint32_t *getK()
 	{
@@ -261,7 +261,7 @@ struct Sha256Gadget {
 		}
 	}
 	// the number of the blocks of a message of len bytes
-	static size_t getNumBlocks(size_t len) { return (len + 1 + 8 + BLOCK_BYTES - 1) / BLOCK_BYTES; }
+	static size_t getNumBlocks(size_t len) { return (len + 1 + 8 + BLOCK_BYTE - 1) / BLOCK_BYTE; }
 	/*
 		digest = SHA-256(msg)
 		msg[8 i + j] = the j-th bit (little endian) of the i-th byte of the message (they must be boolean)
@@ -273,7 +273,7 @@ struct Sha256Gadget {
 		assert(msg.size() % 8 == 0);
 		const size_t len = msg.size() / 8;
 		const size_t numBlocks = getNumBlocks(len);
-		const size_t total = numBlocks * BLOCK_BYTES;
+		const size_t total = numBlocks * BLOCK_BYTE;
 		const uint64_t bitLen = uint64_t(len) * 8;
 		// the j-th bit of the i-th byte of the padded message
 		auto getBit = [&](size_t i, size_t j) {
@@ -292,12 +292,12 @@ struct Sha256Gadget {
 			Word M[16];
 			for (size_t w = 0; w < 16; w++) {
 				// big endian : the bit k of the word is the bit k % 8 of the byte 3 - k / 8
-				for (size_t k = 0; k < 32; k++) M[w][k] = getBit(blk * BLOCK_BYTES + w * 4 + 3 - k / 8, k % 8);
+				for (size_t k = 0; k < 32; k++) M[w][k] = getBit(blk * BLOCK_BYTE + w * 4 + 3 - k / 8, k % 8);
 			}
 			compress(cs, H, M);
 		}
-		digest.resize(8 * DIGEST_BYTES);
-		for (size_t i = 0; i < DIGEST_BYTES; i++) {
+		digest.resize(8 * DIGEST_BYTE);
+		for (size_t i = 0; i < DIGEST_BYTE; i++) {
 			for (size_t j = 0; j < 8; j++) digest[8 * i + j] = H[i / 4][8 * (3 - i % 4) + j].v;
 		}
 	}
@@ -308,12 +308,12 @@ struct Sha256Gadget {
 	static bool makePadded(std::vector<uint8_t>& padded, const uint8_t *m, size_t len, size_t maxBlocks)
 	{
 		const size_t nb = getNumBlocks(len);
-		padded.assign(maxBlocks * BLOCK_BYTES, 0);
+		padded.assign(maxBlocks * BLOCK_BYTE, 0);
 		if (nb > maxBlocks) return false;
 		if (len) memcpy(padded.data(), m, len);
 		padded[len] = 0x80;
 		const uint64_t bitLen = uint64_t(len) * 8;
-		for (size_t i = 0; i < 8; i++) padded[nb * BLOCK_BYTES - 1 - i] = uint8_t(bitLen >> (8 * i));
+		for (size_t i = 0; i < 8; i++) padded[nb * BLOCK_BYTE - 1 - i] = uint8_t(bitLen >> (8 * i));
 		return true;
 	}
 	/*
@@ -330,9 +330,9 @@ struct Sha256Gadget {
 	*/
 	static void hashVar(CS& cs, std::vector<L>& digest, L& lenOut, const std::vector<L>& padded, size_t len)
 	{
-		assert(padded.size() % (8 * BLOCK_BYTES) == 0 && !padded.empty());
+		assert(padded.size() % (8 * BLOCK_BYTE) == 0 && !padded.empty());
 		const size_t total = padded.size() / 8;
-		const size_t maxBlocks = total / BLOCK_BYTES;
+		const size_t maxBlocks = total / BLOCK_BYTE;
 		const size_t nb = getNumBlocks(len);
 		// the one-hot of len and that of the number of the blocks
 		std::vector<L> eq(total), e(maxBlocks);
@@ -353,7 +353,7 @@ struct Sha256Gadget {
 		// 0 <= 64 K - (len + 9) < 64
 		{
 			L d = K;
-			d *= F(uint64_t(BLOCK_BYTES));
+			d *= F(uint64_t(BLOCK_BYTE));
 			d -= lenOut;
 			d -= F(9);
 			std::vector<L> bits;
@@ -389,9 +389,9 @@ struct Sha256Gadget {
 				pw += pw;
 			}
 			L rhs;
-			const size_t r = i % BLOCK_BYTES;
-			if (r >= BLOCK_BYTES - 8 && !lenByteZero[r - (BLOCK_BYTES - 8)]) {
-				cs.mul(rhs, e[i / BLOCK_BYTES], lenByte[r - (BLOCK_BYTES - 8)]);
+			const size_t r = i % BLOCK_BYTE;
+			if (r >= BLOCK_BYTE - 8 && !lenByteZero[r - (BLOCK_BYTE - 8)]) {
+				cs.mul(rhs, e[i / BLOCK_BYTE], lenByte[r - (BLOCK_BYTE - 8)]);
 			}
 			// (gt_i + eq_i) (B_i - 0x80 eq_i - rhs_i) = 0 (rhs_i = 0 at i = len by the condition of K)
 			L t = B - rhs;
@@ -406,7 +406,7 @@ struct Sha256Gadget {
 		for (size_t blk = 0; blk < maxBlocks; blk++) {
 			Word M[16];
 			for (size_t w = 0; w < 16; w++) {
-				for (size_t k = 0; k < 32; k++) M[w][k] = T(padded[8 * (blk * BLOCK_BYTES + w * 4 + 3 - k / 8) + k % 8]);
+				for (size_t k = 0; k < 32; k++) M[w][k] = T(padded[8 * (blk * BLOCK_BYTE + w * 4 + 3 - k / 8) + k % 8]);
 			}
 			compress(cs, H, M);
 			// the big endian integers of H[0..4) and H[4..8)
@@ -425,7 +425,7 @@ struct Sha256Gadget {
 				sel[h] += t;
 			}
 		}
-		digest.resize(8 * DIGEST_BYTES);
+		digest.resize(8 * DIGEST_BYTE);
 		for (size_t h = 0; h < 2; h++) {
 			std::vector<L> bits;
 			cs.toBits(bits, sel[h], 128);
@@ -439,7 +439,7 @@ struct Sha256Gadget {
 	*/
 	static void pack(L out[2], const std::vector<L>& digest)
 	{
-		assert(digest.size() == 8 * DIGEST_BYTES);
+		assert(digest.size() == 8 * DIGEST_BYTE);
 		for (size_t k = 0; k < 2; k++) {
 			out[k].clear();
 			F pw = 1;
@@ -453,7 +453,7 @@ struct Sha256Gadget {
 		}
 	}
 	// the public input X of the digest h[0..32) (the same packing)
-	static void digestToX(std::vector<F>& X, const uint8_t h[DIGEST_BYTES])
+	static void digestToX(std::vector<F>& X, const uint8_t h[DIGEST_BYTE])
 	{
 		X.resize(2);
 		for (size_t k = 0; k < 2; k++) {

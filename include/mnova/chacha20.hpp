@@ -118,9 +118,9 @@ struct ChaCha20Gadget {
 	typedef Sha256Gadget<F> Gadget;
 	typedef typename Gadget::T T;
 	typedef typename Gadget::Word Word;
-	static const size_t KEY_BYTES = 32;
-	static const size_t NONCE_BYTES = 12;
-	static const size_t BLOCK_BYTES = 64;
+	static const size_t KEY_BYTE = 32;
+	static const size_t NONCE_BYTE = 12;
+	static const size_t BLOCK_BYTE = 64;
 	static const size_t KEY_WORDS = 8;
 	static const size_t NONCE_WORDS = 3;
 	static const size_t BLOCK_WORDS = 16;

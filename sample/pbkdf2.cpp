@@ -43,8 +43,8 @@ struct Clock {
 
 double msec(const Clock& clk) { return clk.msec_; }
 
-static const size_t COMM_BYTES = 32;
-static const size_t HEADER_BYTES = COMM_BYTES + 4;
+static const size_t COMM_BYTE = 32;
+static const size_t HEADER_BYTE = COMM_BYTE + 4;
 
 std::string toHex(const uint8_t *p, size_t n)
 {
@@ -222,7 +222,7 @@ int prove(const std::string& password, const std::string& salt, uint64_t numIter
 	step.secret.getCommitment(comm);
 	std::vector<F> z0;
 	if (!Pbkdf2::makeZ0(z0, salt.data(), salt.size(), comm)) {
-		fprintf(stderr, "the salt is too long (max %zu bytes)\n", size_t(Pbkdf2::MAX_SALT_BYTES));
+		fprintf(stderr, "the salt is too long (max %zu bytes)\n", size_t(Pbkdf2::MAX_SALT_BYTE));
 		return 1;
 	}
 	PublicParams pp;
@@ -280,9 +280,9 @@ int prove(const std::string& password, const std::string& salt, uint64_t numIter
 		if (!setupKey(kpp, kc, srs, pp.isKZG())) return 1;
 		if (!(pp.isKZG() ? proveKey<DirectSNARKKZG>(kbuf, kpp, kc, comm) : proveKey<DirectSNARK>(kbuf, kpp, kc, comm))) return 1;
 	}
-	uint8_t cb[HEADER_BYTES];
-	if (comm.serialize(cb, COMM_BYTES) != COMM_BYTES) return 1;
-	for (size_t i = 0; i < 4; i++) cb[COMM_BYTES + i] = uint8_t(kbuf.size() >> (8 * i));
+	uint8_t cb[HEADER_BYTE];
+	if (comm.serialize(cb, COMM_BYTE) != COMM_BYTE) return 1;
+	for (size_t i = 0; i < 4; i++) cb[COMM_BYTE + i] = uint8_t(kbuf.size() >> (8 * i));
 	std::ofstream ofs(file, std::ios::binary);
 	ofs.write(reinterpret_cast<const char*>(cb), sizeof(cb));
 	ofs.write(reinterpret_cast<const char*>(kbuf.data()), kbuf.size());
@@ -310,24 +310,24 @@ int verify(const std::string& dkHex, const std::string& salt, uint64_t numIter, 
 	cybozu::Mmap m(file); // throw if the file is not found
 	const uint8_t *buf = reinterpret_cast<const uint8_t*>(m.get());
 	const size_t size = size_t(m.size());
-	if (size <= HEADER_BYTES) {
+	if (size <= HEADER_BYTE) {
 		fprintf(stderr, "%s is too small\n", file);
 		return 1;
 	}
 	F comm;
-	if (comm.deserialize(buf, COMM_BYTES) != COMM_BYTES) {
+	if (comm.deserialize(buf, COMM_BYTE) != COMM_BYTE) {
 		fprintf(stderr, "bad commitment\n");
 		return 1;
 	}
 	printf("proof           : %s (%zu bytes, %s)\n", file, size, pp.isKZG() ? "HyperKZG" : "IPA");
 	std::vector<F> z0, zOut;
 	if (!Pbkdf2::makeZ0(z0, salt.data(), salt.size(), comm)) {
-		fprintf(stderr, "the salt is too long (max %zu bytes)\n", size_t(Pbkdf2::MAX_SALT_BYTES));
+		fprintf(stderr, "the salt is too long (max %zu bytes)\n", size_t(Pbkdf2::MAX_SALT_BYTE));
 		return 1;
 	}
 	size_t keySize = 0;
-	for (size_t i = 0; i < 4; i++) keySize |= size_t(buf[COMM_BYTES + i]) << (8 * i);
-	if (keySize >= size - HEADER_BYTES) {
+	for (size_t i = 0; i < 4; i++) keySize |= size_t(buf[COMM_BYTE + i]) << (8 * i);
+	if (keySize >= size - HEADER_BYTE) {
 		fprintf(stderr, "bad size of the key proof\n");
 		return 1;
 	}
@@ -335,11 +335,11 @@ int verify(const std::string& dkHex, const std::string& salt, uint64_t numIter, 
 		Pbkdf2Sha256KeyCircuit kc;
 		DirectPublicParams kpp;
 		if (!setupKey(kpp, kc, srs, pp.isKZG())) return 1;
-		const uint8_t *kp = buf + HEADER_BYTES;
+		const uint8_t *kp = buf + HEADER_BYTE;
 		if (!(pp.isKZG() ? verifyKey<DirectSNARKKZG>(kpp, kp, keySize, comm) : verifyKey<DirectSNARK>(kpp, kp, keySize, comm))) return 1;
 	}
-	const uint8_t *p = buf + HEADER_BYTES + keySize;
-	const size_t n = size - HEADER_BYTES - keySize;
+	const uint8_t *p = buf + HEADER_BYTE + keySize;
+	const size_t n = size - HEADER_BYTE - keySize;
 	if (!(pp.isKZG() ? verifyCompressed<CompressedSNARKKZG>(zOut, pp, p, n, numIter, z0) : verifyCompressed<CompressedSNARK>(zOut, pp, p, n, numIter, z0))) return 1;
 	uint8_t dk[32];
 	if (!Pbkdf2::getDK(dk, zOut)) {

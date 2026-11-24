@@ -14,7 +14,7 @@
 	poolTake(v, n) gives v a buffer of the capacity n or more from the pool (the contents of v are lost), and
 	poolGive(v) returns the buffer of v to the pool. The structs which hold such vectors (R1CSProducts, the witnesses,
 	MultilinearPoly) return their buffers by the destructor, and the local vectors of the provers by PoolGuard.
-	Vectors below POOL_MIN_BYTES are not pooled (they are resized and freed as usual).
+	Vectors below POOL_MIN_BYTE are not pooled (they are resized and freed as usual).
 	The pool keeps at most POOL_MAX_VECS buffers per type (the buffers over the limit are freed), and freeBuffers() frees them all.
 	MNOVA_NO_POOL=1 (environment variable) disables the pool (for the comparison).
 */
@@ -27,7 +27,7 @@ namespace mnova {
 
 namespace local {
 
-static const size_t POOL_MIN_BYTES = 64 * 1024;
+static const size_t POOL_MIN_BYTE = 64 * 1024;
 static const size_t POOL_MAX_VECS = 64;
 // the minimum size of a chunk of the element-wise loops over the vectors of a circuit (parallelFor)
 static const size_t VEC_PAR_MIN_CHUNK = 4096;
@@ -58,7 +58,7 @@ inline std::mutex& poolRegistryMutex()
 template<class T>
 class VecPool {
 	std::mutex m_;
-	std::vector<std::vector<T> > vecs_; // all are empty with a capacity of POOL_MIN_BYTES or more
+	std::vector<std::vector<T> > vecs_; // all are empty with a capacity of POOL_MIN_BYTE or more
 	VecPool()
 	{
 		std::lock_guard<std::mutex> lk(poolRegistryMutex());
@@ -82,7 +82,7 @@ public:
 	*/
 	void take(std::vector<T>& v, size_t n)
 	{
-		if (v.capacity() >= n || n * sizeof(T) < POOL_MIN_BYTES || !poolEnabled()) {
+		if (v.capacity() >= n || n * sizeof(T) < POOL_MIN_BYTE || !poolEnabled()) {
 			v.resize(n);
 			return;
 		}
@@ -108,7 +108,7 @@ public:
 	// the buffer of v is kept in the pool (v becomes empty). A small buffer or one over the limit of the pool is freed.
 	void give(std::vector<T>& v)
 	{
-		if (v.capacity() * sizeof(T) < POOL_MIN_BYTES || !poolEnabled()) {
+		if (v.capacity() * sizeof(T) < POOL_MIN_BYTE || !poolEnabled()) {
 			release(v);
 			return;
 		}

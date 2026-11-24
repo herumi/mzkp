@@ -10,12 +10,12 @@
 	- the primary circuit over E1::Scalar runs the step circuit F and folds the primary instances (the ones of E1) itself : u and X are native,
 	  the two point operations of E1 (W + r W2 and E + r T, coordinates in E1::Base) are delegated to the EC circuit,
 	- the EC circuit C_EC over E2::Scalar (= E1::Base) computes R1 = P1 + r Q1 and R2 = P2 + r Q2 natively with the public IO (c, P1, Q1, R1, P2, Q2, R2),
-	  where c is the CHALLENGE_BITS-bit challenge and r = (2 k1 + 1) + lambda (2 k2 + 1) (c = k1 + 2^64 k2) is the folding scalar : the GLV
+	  where c is the CHALLENGE_BIT-bit challenge and r = (2 k1 + 1) + lambda (2 k2 + 1) (c = k1 + 2^64 k2) is the folding scalar : the GLV
 	  endomorphism phi = [lambda] of E1 halves the scalar multiplications of C_EC ([r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings),
 	- the primary circuit reads the results from the public IO of the EC instance u_EC and folds u_EC into the running EC instance U_EC (the Nova verifier for E2 whose points are native in E1::Scalar),
 	- the public IO of the primary circuit is the hash H(params, i + 1, z0, z_{i+1}, U_{i+1}, U_EC_{i+1}) (one element),
 	- the IVC proof is (U_primary, W_primary), (u_primary, w_primary), (U_EC, W_EC).
-	The hashes are Poseidon over E1::Scalar truncated to HASH_BITS bits.
+	The hashes are Poseidon over E1::Scalar truncated to HASH_BIT bits.
 */
 #include <mnova/gadget.hpp>
 #include <mnova/kzg.hpp>
@@ -24,7 +24,7 @@
 
 namespace mnova {
 
-static const size_t HASH_BITS = 250;
+static const size_t HASH_BIT = 250;
 // the number of the public IO of the primary circuit
 static const size_t NUM_IO = 1;
 
@@ -54,7 +54,7 @@ struct TrivialCircuit : StepCircuit<F> {
 
 namespace local {
 
-// the lowest HASH_BITS bits of h
+// the lowest HASH_BIT bits of h
 template<class F>
 inline void truncateHash(F& out, const F& h)
 {
@@ -67,7 +67,7 @@ inline void truncateHash(F& out, const F& h)
 
 /*
 	the EC circuit C_EC of CycleFold over F = E::Base (the base field of the points of E) :
-	R1 = P1 + r Q1, R2 = P2 + r Q2 for the points of E and the challenge c (< 2^CHALLENGE_BITS), r = ROScalar<E>::toScalar(c) = (2 k1 + 1) + lambda (2 k2 + 1)
+	R1 = P1 + r Q1, R2 = P2 + r Q2 for the points of E and the challenge c (< 2^CHALLENGE_BIT), r = ROScalar<E>::toScalar(c) = (2 k1 + 1) + lambda (2 k2 + 1)
 	(c = k1 + 2^64 k2, lambda : the GLV endomorphism of E, local::challengeToGLVScalar) computed as [2 k1 + 1] Q + [2 k2 + 1] phi(Q) by PointGadget::scalarMulGLV
 	public IO : (c, P1, Q1, R1, P2, Q2, R2), a point as (x, y) in affine coordinates and (0, 0) for the point at infinity
 	((0, 0) is not on the curve y^2 = x^3 + b, so the flag of infinity is determined by (x, y) : PointGadget::assertOnCurve)
@@ -86,7 +86,7 @@ struct ECCircuit {
 	static constexpr size_t NUM_IO = 1 + 2 * NUM_POINTS;
 
 	struct Inputs {
-		F c; // the challenge (< 2^CHALLENGE_BITS)
+		F c; // the challenge (< 2^CHALLENGE_BIT)
 		G P1, Q1, P2, Q2;
 		void setDummy()
 		{
@@ -138,10 +138,10 @@ struct ECCircuit {
 	{
 		L c = cs.allocInputLin(in.c);
 		std::vector<L> cBits;
-		cs.toBits(cBits, c, CHALLENGE_BITS); // c < 2^CHALLENGE_BITS
+		cs.toBits(cBits, c, CHALLENGE_BIT); // c < 2^CHALLENGE_BIT
 		// the products bits[i] bits[64 + i] shared by the two scalar multiplications
-		std::vector<L> andBits(CHALLENGE_BITS / 2);
-		for (size_t i = 0; i < CHALLENGE_BITS / 2; i++) cs.mul(andBits[i], cBits[i], cBits[CHALLENGE_BITS / 2 + i]);
+		std::vector<L> andBits(CHALLENGE_BIT / 2);
+		for (size_t i = 0; i < CHALLENGE_BIT / 2; i++) cs.mul(andBits[i], cBits[i], cBits[CHALLENGE_BIT / 2 + i]);
 		const G *P[2] = { &in.P1, &in.P2 };
 		const G *Q[2] = { &in.Q1, &in.Q2 };
 		G *R[2] = { &R1, &R2 };
@@ -151,7 +151,7 @@ struct ECCircuit {
 			PG::alloc(cs, cQ, *Q[k]);
 			inputize(cs, cP);
 			inputize(cs, cQ);
-			PG::scalarMulGLV(cs, rQ, cQ, cBits.data(), CHALLENGE_BITS / 2, E::glvBeta(), andBits.data());
+			PG::scalarMulGLV(cs, rQ, cQ, cBits.data(), CHALLENGE_BIT / 2, E::glvBeta(), andBits.data());
 			PG::addComplete(cs, cR, cP, rQ);
 			inputize(cs, cR);
 			PG::toNative(*R[k], cR);
@@ -243,7 +243,7 @@ struct AugmentedCircuit {
 
 	explicit AugmentedCircuit(const StepCircuit<F> *_step) : step(_step) {}
 
-	// the hash H(params, i, z0, zi, U, Uec) truncated to HASH_BITS bits (the same as ivcHash<E1, E2>)
+	// the hash H(params, i, z0, zi, U, Uec) truncated to HASH_BIT bits (the same as ivcHash<E1, E2>)
 	static void hashGadget(CS& cs, L& out, const L& params, const L& i, const std::vector<L>& z0, const std::vector<L>& zi, const typename SG::Relaxed& U, const typename IG::Relaxed& Uec)
 	{
 		ROGadget<F> ro;
@@ -257,7 +257,7 @@ struct AugmentedCircuit {
 		ro.squeeze(cs, h);
 		std::vector<L> bits;
 		cs.toBitsStrict(bits, h);
-		CS::fromBits(out, bits.data(), HASH_BITS);
+		CS::fromBits(out, bits.data(), HASH_BIT);
 	}
 	/*
 		synthesize the primary circuit
@@ -393,7 +393,7 @@ struct PublicParamsT {
 	CommitmentKey<G1> ck1;
 	CommitmentKey<G2> ck2;
 	size_t arity;
-	uint8_t digest[32]; // HASH_BITS bits
+	uint8_t digest[32]; // HASH_BIT bits
 	F1 digest1;
 	F2 digest2;
 

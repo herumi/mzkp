@@ -84,9 +84,9 @@ struct ChaCha20Poly1305Gadget {
 	typedef typename ChaCha::Word Word;
 	typedef typename ChaCha::T T;
 	typedef typename Poly::Int Int;
-	static const size_t KEY_BYTES = 32;
-	static const size_t NONCE_BYTES = 12;
-	static const size_t TAG_BYTES = 16;
+	static const size_t KEY_BYTE = 32;
+	static const size_t NONCE_BYTE = 12;
+	static const size_t TAG_BYTE = 16;
 
 	/*
 		the key of Poly1305 : r and the bits of s (128 bits) for the key and the nonce

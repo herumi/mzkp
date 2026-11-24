@@ -71,13 +71,13 @@ template<class F, class S>
 void randChallenge(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bits, S& r, uint8_t buf[32])
 {
 	memset(buf, 0, 32);
-	for (size_t i = 0; i < CHALLENGE_BITS / 8; i++) buf[i] = uint8_t(g_rg.get32());
-	bits.resize(CHALLENGE_BITS);
-	for (size_t i = 0; i < CHALLENGE_BITS; i++) {
+	for (size_t i = 0; i < CHALLENGE_BIT / 8; i++) buf[i] = uint8_t(g_rg.get32());
+	bits.resize(CHALLENGE_BIT);
+	for (size_t i = 0; i < CHALLENGE_BIT; i++) {
 		bits[i] = cs.allocBit((buf[i / 8] >> (i % 8)) & 1);
 	}
 	bool b;
-	r.setArray(&b, buf, CHALLENGE_BITS / 8);
+	r.setArray(&b, buf, CHALLENGE_BIT / 8);
 	CYBOZU_TEST_ASSERT(b);
 }
 
@@ -152,8 +152,8 @@ void testPoint()
 	G::mul(R, P, r);
 	CYBOZU_TEST_EQUAL(t, R);
 	// k = 0, 1, 2^128 - 1
-	std::vector<Lin<F> > zeroBits(CHALLENGE_BITS), oneBits(CHALLENGE_BITS), maxBits(CHALLENGE_BITS);
-	for (size_t i = 0; i < CHALLENGE_BITS; i++) {
+	std::vector<Lin<F> > zeroBits(CHALLENGE_BIT), oneBits(CHALLENGE_BIT), maxBits(CHALLENGE_BIT);
+	for (size_t i = 0; i < CHALLENGE_BIT; i++) {
 		zeroBits[i] = cs.allocBit(false);
 		oneBits[i] = cs.allocBit(i == 0);
 		maxBits[i] = cs.allocBit(true);
@@ -167,10 +167,10 @@ void testPoint()
 	PG::scalarMul(cs, pR, pP, maxBits);
 	PG::toNative(t, pR);
 	S maxS;
-	memset(buf, 0xff, CHALLENGE_BITS / 8);
+	memset(buf, 0xff, CHALLENGE_BIT / 8);
 	{
 		bool b;
-		maxS.setArray(&b, buf, CHALLENGE_BITS / 8);
+		maxS.setArray(&b, buf, CHALLENGE_BIT / 8);
 		CYBOZU_TEST_ASSERT(b);
 	}
 	G::mul(R, P, maxS);
@@ -181,7 +181,7 @@ void testPoint()
 	CYBOZU_TEST_ASSERT(t.isZero());
 	// scalar mul with the GLV endomorphism : R = [(2 k1 + 1) + lambda (2 k2 + 1)] P for the challenge c = k1 + 2^64 k2
 	{
-		const size_t n = CHALLENGE_BITS / 2;
+		const size_t n = CHALLENGE_BIT / 2;
 		std::vector<Lin<F> > cBits;
 		S c, rg;
 		randChallenge(cs, cBits, c, buf);
@@ -283,14 +283,14 @@ void testLimbs()
 		uint8_t buf[32];
 		randChallenge(cs, bits, r, buf);
 		if (cases == 3) {
-			for (size_t i = 0; i < CHALLENGE_BITS; i++) bits[i] = cs.allocBit(false);
+			for (size_t i = 0; i < CHALLENGE_BIT; i++) bits[i] = cs.allocBit(false);
 			r.clear();
 		}
 		if (cases == 4) {
-			for (size_t i = 0; i < CHALLENGE_BITS; i++) bits[i] = cs.allocBit(true);
-			memset(buf, 0xff, CHALLENGE_BITS / 8);
+			for (size_t i = 0; i < CHALLENGE_BIT; i++) bits[i] = cs.allocBit(true);
+			memset(buf, 0xff, CHALLENGE_BIT / 8);
 			bool b;
-			r.setArray(&b, buf, CHALLENGE_BITS / 8);
+			r.setArray(&b, buf, CHALLENGE_BIT / 8);
 		}
 		uint32_t c0 = cs.numCons();
 		LG::foldMod(cs, lN, lX, lx, bits.data(), q);
@@ -396,7 +396,7 @@ void testInstance()
 	{
 		uint8_t buf[32];
 		memset(buf, 0, 32);
-		for (size_t i = 0; i < CHALLENGE_BITS; i++) {
+		for (size_t i = 0; i < CHALLENGE_BIT; i++) {
 			if (!rBits[i].value.isZero()) buf[i / 8] |= uint8_t(1 << (i % 8));
 		}
 		S r2;
@@ -493,7 +493,7 @@ void testScalarInstance()
 	F c;
 	N::computeChallenge(c, ppDigest, U, u, T);
 	Lin<F> cLin;
-	ConstraintSystem<F>::fromBits(cLin, rBits.data(), CHALLENGE_BITS);
+	ConstraintSystem<F>::fromBits(cLin, rBits.data(), CHALLENGE_BIT);
 	CYBOZU_TEST_EQUAL(c, cLin.value);
 	// the folding scalar (GLV form) agrees with the native one
 	F r;

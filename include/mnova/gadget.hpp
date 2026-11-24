@@ -259,7 +259,7 @@ struct PointGadget {
 	}
 	/*
 		R = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) for k1 = sum_{i<n} 2^i bits[i], k2 = sum_{i<n} 2^i bits[n + i] (2 n boolean bits) and phi(x, y) = (beta x, y)
-		= [r] Q for the folding scalar r = (2 k1 + 1) + lambda (2 k2 + 1) of local::challengeToGLVScalar (phi = [lambda], n = CHALLENGE_BITS / 2)
+		= [r] Q for the folding scalar r = (2 k1 + 1) + lambda (2 k2 + 1) of local::challengeToGLVScalar (phi = [lambda], n = CHALLENGE_BIT / 2)
 		Straus with the digits d1_i = 2 bits[i] - 1, d2_i = 2 bits[n + i] - 1 in {-1, 1} :
 		acc = S = Q + phi(Q), then acc = 2 acc + T_i for i = n-1 ... 0 where T_i = d1_i Q + d2_i phi(Q) in {+-S, +-M} (M = Q - phi(Q)) :
 		T_i.x = (d1_i == d2_i) ? S.x : M.x, T_i.y = d1_i ((d1_i == d2_i) ? S.y : M.y)
@@ -322,16 +322,16 @@ struct PointGadget {
 /*
 	an element of the other field S (the scalar field of the points) in the circuit field F
 	Two representations :
-	- Limbs : N_LIMBS limbs of LIMB_BITS bits (range checked when allocated). Used for the values multiplied by the challenge in foldMod.
-	- Chunks : N_CHUNKS chunks of CHUNK_BITS bits (lo, hi). Used for the running values (hashed and folded) ; the chunks are the elements absorbed by the random oracle.
+	- Limbs : N_LIMBS limbs of LIMB_BIT bits (range checked when allocated). Used for the values multiplied by the challenge in foldMod.
+	- Chunks : N_CHUNKS chunks of CHUNK_BIT bits (lo, hi). Used for the running values (hashed and folded) ; the chunks are the elements absorbed by the random oracle.
 	The value is not required to be less than the modulus of S (see foldMod).
 */
 template<class F>
 struct LimbsGadget {
 	typedef Lin<F> L;
 	typedef ConstraintSystem<F> CS;
-	static constexpr size_t B = LIMB_BITS;
-	static constexpr size_t CB = CHUNK_BITS;
+	static constexpr size_t B = LIMB_BIT;
+	static constexpr size_t CB = CHUNK_BIT;
 	struct Limbs {
 		L l[N_LIMBS];
 	};
@@ -534,25 +534,25 @@ struct LimbsGadget {
 	// the limbs of the challenge (r0, r1, 0, 0) (free)
 	static void limbsFromChallenge(Limbs& out, const L *rBits)
 	{
-		assert(CHALLENGE_BITS == 2 * B);
+		assert(CHALLENGE_BIT == 2 * B);
 		limbFromBits(out.l[0], &rBits[0]);
 		limbFromBits(out.l[1], &rBits[B]);
 		for (size_t i = 2; i < N_LIMBS; i++) out.l[i].clear();
 	}
 	/*
 		Xnew = (X + r x) mod q
-		rBits : CHALLENGE_BITS (= 2 B) boolean bits of r (little endian)
+		rBits : CHALLENGE_BIT (= 2 B) boolean bits of r (little endian)
 		q : the modulus of the other field
 		X : chunks (values < 2^CB each, bound by a hash to range checked ones), x : limbs (values < 2^B each)
-		Let A = X + r x and Bv = Xnew + k q (k = A / q < 2^(CHALLENGE_BITS + 3)).
+		Let A = X + r x and Bv = Xnew + k q (k = A / q < 2^(CHALLENGE_BIT + 3)).
 		The circuit checks A = Bv mod p (one multiplication in F) and A = Bv mod 2^256 (the two chunk positions with carries).
 		|A - Bv| < 2^385 < p 2^256, so A = Bv as integers.
 		Xnew is range checked to be less than 2^256 but is not forced to be the canonical residue (an honest prover gives the canonical one, and a non-canonical one only changes the hash of the instance, which the native verifier recomputes canonically).
-		about N_CHUNKS (CB + 1) + (CHALLENGE_BITS + 4) + 2 (CB + 10) + 10 constraints
+		about N_CHUNKS (CB + 1) + (CHALLENGE_BIT + 4) + 2 (CB + 10) + 10 constraints
 	*/
 	static void foldMod(CS& cs, Chunks& Xnew, const Chunks& X, const Limbs& x, const L *rBits, const mcl::Vint& q)
 	{
-		assert(CHALLENGE_BITS == 2 * B);
+		assert(CHALLENGE_BIT == 2 * B);
 		assert(N_LIMBS == 4);
 		assert(N_CHUNKS == 2);
 		assert(CB == 2 * B);
@@ -563,7 +563,7 @@ struct LimbsGadget {
 		{
 			uint8_t buf[32];
 			memset(buf, 0, 32);
-			for (size_t i = 0; i < CHALLENGE_BITS; i++) {
+			for (size_t i = 0; i < CHALLENGE_BIT; i++) {
 				if (!rBits[i].value.isZero()) buf[i / 8] |= uint8_t(1 << (i % 8));
 			}
 			le32BToVint(ri, buf);
@@ -573,7 +573,7 @@ struct LimbsGadget {
 		// allocate Xnew (range checked) and k (as bits)
 		Chunks Xn;
 		allocChunksVint(cs, Xn, N, true);
-		const size_t K_BITS = CHALLENGE_BITS + 3;
+		const size_t K_BIT = CHALLENGE_BIT + 3;
 		F kF;
 		{
 			bool b;
@@ -582,15 +582,15 @@ struct LimbsGadget {
 		}
 		L kLin = cs.allocLin(kF);
 		std::vector<L> kBits;
-		cs.toBits(kBits, kLin, K_BITS);
+		cs.toBits(kBits, kLin, K_BIT);
 		L k0, k1, k2;
 		limbFromBits(k0, &kBits[0]);
 		limbFromBits(k1, &kBits[B]);
-		CS::fromBits(k2, &kBits[2 * B], K_BITS - 2 * B);
+		CS::fromBits(k2, &kBits[2 * B], K_BIT - 2 * B);
 		L r0, r1, rLin;
 		limbFromBits(r0, &rBits[0]);
 		limbFromBits(r1, &rBits[B]);
-		CS::fromBits(rLin, rBits, CHALLENGE_BITS);
+		CS::fromBits(rLin, rBits, CHALLENGE_BIT);
 		// q as limbs and mod p
 		uint8_t qbuf[32];
 		local::vintToLE32B(qbuf, q);
@@ -711,14 +711,14 @@ struct ROGadget {
 	{
 		PoseidonGadget<F>::hash(cs, h, v);
 	}
-	// the lowest CHALLENGE_BITS bits of the hash (strict decomposition)
+	// the lowest CHALLENGE_BIT bits of the hash (strict decomposition)
 	void squeezeChallenge(CS& cs, std::vector<L>& bits) const
 	{
 		L h;
 		squeeze(cs, h);
 		std::vector<L> all;
 		cs.toBitsStrict(all, h);
-		bits.assign(all.begin(), all.begin() + CHALLENGE_BITS);
+		bits.assign(all.begin(), all.begin() + CHALLENGE_BIT);
 	}
 };
 
@@ -820,7 +820,7 @@ struct InstanceGadget {
 	*/
 	static void fold(CS& cs, Relaxed& out, const Relaxed& U, const Strict& u, const Point& T, const std::vector<L>& rBits)
 	{
-		assert(rBits.size() == CHALLENGE_BITS);
+		assert(rBits.size() == CHALLENGE_BIT);
 		assert(U.X.size() == u.X.size());
 		Relaxed t;
 		Point rW, rT;
@@ -829,7 +829,7 @@ struct InstanceGadget {
 		PG::scalarMul(cs, rT, T, rBits);
 		PG::addComplete(cs, t.E_, U.E_, rT);
 		L r;
-		CS::fromBits(r, rBits.data(), CHALLENGE_BITS);
+		CS::fromBits(r, rBits.data(), CHALLENGE_BIT);
 		t.u = U.u + r;
 		t.X.resize(U.X.size());
 		for (size_t i = 0; i < U.X.size(); i++) {
@@ -1040,10 +1040,10 @@ struct ScalarInstanceGadget {
 	*/
 	static void challengeToScalar(L& r, const L *rBits)
 	{
-		assert(CHALLENGE_BITS == 128);
+		assert(CHALLENGE_BIT == 128);
 		L k1, k2;
-		CS::fromBits(k1, rBits, CHALLENGE_BITS / 2);
-		CS::fromBits(k2, rBits + CHALLENGE_BITS / 2, CHALLENGE_BITS / 2);
+		CS::fromBits(k1, rBits, CHALLENGE_BIT / 2);
+		CS::fromBits(k2, rBits + CHALLENGE_BIT / 2, CHALLENGE_BIT / 2);
 		r = (k1 * F(2) + CS::one()) + (k2 * F(2) + CS::one()) * E::glvLambda();
 	}
 	/*
@@ -1052,7 +1052,7 @@ struct ScalarInstanceGadget {
 	*/
 	static void fold(CS& cs, Relaxed& out, const Relaxed& U, const Strict& u, const std::vector<L>& rBits, const PointC& Wnew, const PointC& Enew)
 	{
-		assert(rBits.size() == CHALLENGE_BITS);
+		assert(rBits.size() == CHALLENGE_BIT);
 		assert(U.X.size() == u.X.size());
 		Relaxed t;
 		t.W = Wnew;

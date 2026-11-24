@@ -13,12 +13,12 @@
 namespace mnova {
 
 // the number of bits of the folding challenge r
-static const size_t CHALLENGE_BITS = 128;
-// a value of the scalar field is represented by limbs of LIMB_BITS bits in the base field (for the random oracle and the circuit)
-static const size_t LIMB_BITS = 64;
+static const size_t CHALLENGE_BIT = 128;
+// a value of the scalar field is represented by limbs of LIMB_BIT bits in the base field (for the random oracle and the circuit)
+static const size_t LIMB_BIT = 64;
 static const size_t N_LIMBS = 4;
-// a value of the other field is absorbed by the random oracle as N_CHUNKS chunks of CHUNK_BITS bits (lo, hi)
-static const size_t CHUNK_BITS = 128;
+// a value of the other field is absorbed by the random oracle as N_CHUNKS chunks of CHUNK_BIT bits (lo, hi)
+static const size_t CHUNK_BIT = 128;
 static const size_t N_CHUNKS = 2;
 
 namespace local {
@@ -55,7 +55,7 @@ inline bool convertField(G& y, const F& x)
 	return b;
 }
 
-// the limbs of x (little endian, LIMB_BITS bits each) as N_LIMBS elements of G
+// the limbs of x (little endian, LIMB_BIT bits each) as N_LIMBS elements of G
 template<class G, class F>
 inline void toLimbs(G *limbs, const F& x)
 {
@@ -64,12 +64,12 @@ inline void toLimbs(G *limbs, const F& x)
 	for (size_t i = 0; i < N_LIMBS; i++) {
 		// setArray instead of the assignment (FpT(int64_t) treats values >= 2^63 as negative)
 		bool b;
-		limbs[i].setArray(&b, buf + i * (LIMB_BITS / 8), LIMB_BITS / 8);
+		limbs[i].setArray(&b, buf + i * (LIMB_BIT / 8), LIMB_BIT / 8);
 		assert(b); (void)b;
 	}
 }
 
-// the two CHUNK_BITS-bit chunks (lo, hi) of x as elements of G (x < 2^256)
+// the two CHUNK_BIT-bit chunks (lo, hi) of x as elements of G (x < 2^256)
 template<class G, class F>
 inline void toChunks(G *chunks, const F& x)
 {
@@ -77,7 +77,7 @@ inline void toChunks(G *chunks, const F& x)
 	toLE32B(buf, x);
 	for (size_t i = 0; i < N_CHUNKS; i++) {
 		bool b;
-		chunks[i].setArray(&b, buf + i * (CHUNK_BITS / 8), CHUNK_BITS / 8);
+		chunks[i].setArray(&b, buf + i * (CHUNK_BIT / 8), CHUNK_BIT / 8);
 		assert(b); (void)b;
 	}
 }
@@ -99,22 +99,22 @@ inline void pointToChunks(B *out, const G& P)
 	toChunks(out + N_CHUNKS, Q.y);
 }
 
-// the lowest CHALLENGE_BITS bits of h as an element of G
+// the lowest CHALLENGE_BIT bits of h as an element of G
 template<class G, class F>
 inline void toChallenge(G& r, const F& h)
 {
 	uint8_t buf[32];
 	toLE32B(buf, h);
 	bool b;
-	r.setArray(&b, buf, CHALLENGE_BITS / 8);
+	r.setArray(&b, buf, CHALLENGE_BIT / 8);
 	assert(b); (void)b;
 }
 
 /*
-	the folding scalar r of the challenge c (< 2^CHALLENGE_BITS) with the GLV endomorphism phi = [lambda] of E::Point :
+	the folding scalar r of the challenge c (< 2^CHALLENGE_BIT) with the GLV endomorphism phi = [lambda] of E::Point :
 	r = (2 k1 + 1) + lambda (2 k2 + 1) where c = k1 + 2^64 k2 (k1, k2 : 64 bits)
 	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^127 for BN254 / Grumpkin, and |2 k + 1| < 2^65),
-	so r ranges over 2^CHALLENGE_BITS values as the plain challenge does.
+	so r ranges over 2^CHALLENGE_BIT values as the plain challenge does.
 	The EC circuit computes [r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings (PointGadget::scalarMulGLV),
 	about half of the plain double-and-add of 128 bits. The circuit of E::Scalar computes r from the bits of c linearly (free).
 */
@@ -122,10 +122,10 @@ template<class E>
 inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar& c)
 {
 	typedef typename E::Scalar F;
-	assert(CHALLENGE_BITS == 128);
+	assert(CHALLENGE_BIT == 128);
 	uint8_t buf[32];
 	toLE32B(buf, c);
-	for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) assert(buf[i] == 0);
+	for (size_t i = CHALLENGE_BIT / 8; i < 32; i++) assert(buf[i] == 0);
 	F k1, k2;
 	bool b;
 	k1.setArray(&b, buf, 8);
@@ -207,7 +207,7 @@ struct RO {
 	{
 		Hash::hash(h, v.data(), v.size());
 	}
-	// the challenge : the lowest CHALLENGE_BITS bits of the hash as an element of F
+	// the challenge : the lowest CHALLENGE_BIT bits of the hash as an element of F
 	void squeezeChallenge(F& r) const
 	{
 		B h;
@@ -268,7 +268,7 @@ struct ROScalar {
 	random oracle for the engine E by SHA-256 (Transcript) for a folding which no circuit verifies (DirectSNARK)
 	Poseidon is needed only when the challenge is recomputed in a circuit. It absorbs X one element at a time
 	(about 9 usec for each), which costs 57 ms for 3082 public inputs on the prover and on the verifier ; SHA-256 takes 0.1 ms.
-	The challenge is the lowest CHALLENGE_BITS bits of the squeezed value and the folding scalar is the challenge itself.
+	The challenge is the lowest CHALLENGE_BIT bits of the squeezed value and the folding scalar is the challenge itself.
 */
 template<class E>
 struct ROTranscript {
@@ -296,7 +296,7 @@ struct ROTranscript {
 
 /*
 	NIFS : fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
-	The challenge c = RO_(ppDigest, U1, U2, commT) (CHALLENGE_BITS bits) and the folding scalar r = RO_::toScalar(c).
+	The challenge c = RO_(ppDigest, U1, U2, commT) (CHALLENGE_BIT bits) and the folding scalar r = RO_::toScalar(c).
 	RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve, r = c),
 	ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold,
 	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2 : local::challengeToGLVScalar)
@@ -309,7 +309,7 @@ struct NIFS {
 	typedef R1CS<E> R;
 	typedef RO_ RO;
 
-	// the challenge c (< 2^CHALLENGE_BITS) ; the folding scalar is RO_::toScalar(c)
+	// the challenge c (< 2^CHALLENGE_BIT) ; the folding scalar is RO_::toScalar(c)
 	static void computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		RO_ ro;

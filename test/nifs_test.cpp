@@ -161,7 +161,7 @@ void testNIFS()
 		U = U2;
 		w = w2;
 	}
-	// the challenge is at most CHALLENGE_BITS bits
+	// the challenge is at most CHALLENGE_BIT bits
 	{
 		R1CSInstance<E> u;
 		R1CSWitness<E> wi;
@@ -171,7 +171,7 @@ void testNIFS()
 		N::computeChallenge(r, ppDigest, U, u, commT);
 		uint8_t buf[32];
 		mnova::local::toLE32B(buf, r);
-		for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
+		for (size_t i = CHALLENGE_BIT / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
 		CYBOZU_TEST_ASSERT(!r.isZero());
 	}
 }
@@ -231,7 +231,7 @@ void testNIFSRelaxed()
 	CYBOZU_TEST_ASSERT(U == U3);
 	N::verify(U3, ppDigest + 1, U1, U2, commT);
 	CYBOZU_TEST_ASSERT(!(U == U3));
-	// the challenge depends on all the inputs and it is less than 2^CHALLENGE_BITS
+	// the challenge depends on all the inputs and it is less than 2^CHALLENGE_BIT
 	{
 		F c0, c;
 		N::computeChallenge(c0, ppDigest, U1, U2, commT);
@@ -239,7 +239,7 @@ void testNIFSRelaxed()
 		CYBOZU_TEST_EQUAL(c, c0);
 		uint8_t buf[32];
 		local::toLE32B(buf, c0);
-		for (size_t i = CHALLENGE_BITS / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
+		for (size_t i = CHALLENGE_BIT / 8; i < 32; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
 		N::computeChallenge(c, ppDigest + 1, U1, U2, commT);
 		CYBOZU_TEST_ASSERT(c != c0);
 		N::computeChallenge(c, ppDigest, U2, U1, commT);

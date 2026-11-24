@@ -67,7 +67,7 @@ struct DirectPublicParamsT {
 
 	R1CSShape<F> shape; // unpadded
 	CommitmentKey<G> ck;
-	uint8_t digest[32]; // HASH_BITS bits
+	uint8_t digest[32]; // HASH_BIT bits
 	F digestF;
 
 	/*
