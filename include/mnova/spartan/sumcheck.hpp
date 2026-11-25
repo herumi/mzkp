@@ -232,83 +232,147 @@ public:
 	/*
 		outer sum-check of Spartan : sum_x eq~(tau, x) (A(x) B(x) - C(x)) = claim (degree 3)
 		A, B, C are consumed (bound to r). evals = (A(r), B(r), C(r)).
+		zeroOnCube : the caller guarantees A(x) B(x) = C(x) for all x of the cube (a satisfied R1CS, then claim = 0).
+		The sum of the first round at X = 0 is 0 then and it is not computed. The proof is the same with or without it for such tables.
+
+		The table of eq~(tau, x) of size 2^n is not made (the split eq of Dao-Thaler / Bagad-Domb-Thaler, ePrint 2024/1210, 2025/1117) :
+		in the round j the round polynomial is
+		  s(X) = scale l(X) t(X), scale = prod_{k<j} eq~(tau_k, r_k), l(X) = eq~(tau_j, X),
+		  t(X) = sum_{x1, x2} e1[x1] e2[x2] (A B - C)(X, x1, x2),
+		where e1 and e2 are the tables of eq~ of the remaining variables split into the top part and the low part (about sqrt(2^n) each).
+		t is of degree 2, so only t(0) and its leading coefficient are summed, and t(1) is recovered from s(0) + s(1) = claim.
+		An element of the inner loop costs one multiplication by e2 per sum, and e1 is multiplied once per x1.
 	*/
-	bool proveCubicWithEq(std::vector<F>& r, F evals[3], const F& claim, const std::vector<F>& tau, MP& A, MP& B, MP& C, Transcript<F>& T)
+	bool proveCubicWithEq(std::vector<F>& r, F evals[3], const F& claim, const std::vector<F>& tau, MP& A, MP& B, MP& C, Transcript<F>& T, bool zeroOnCube = false)
 	{
 		const size_t n = tau.size();
 		if (A.size() != (size_t(1) << n) || B.size() != A.size() || C.size() != A.size()) return false;
 		polys.clear();
-		std::vector<F> eqZ;
-		EqPoly<F>::evals(eqZ, tau);
-		MP Eq(std::move(eqZ));
-		F cur = claim;
 		r.resize(n);
+		if (n == 0) {
+			evals[0] = A.Z[0];
+			evals[1] = B.Z[0];
+			evals[2] = C.Z[0];
+			return true;
+		}
+		/*
+			e1 = eq~(tau[j + 1..n1), .) and e2 = eq~(tau[n1..n), .) in the round j < n1 ;
+			after e1 becomes one element, e2 = eq~(tau[j + 1..n), .).
+			The table of tau[k + 1..) is the sum of the two halves of the table of tau[k..) (the bits are MSB first).
+		*/
+		const size_t n1 = n / 2 > 0 ? n / 2 : 1;
+		std::vector<F> e1, e2;
+		local::PoolGuard<F> g1(e1), g2(e2);
+		EqPoly<F>::evals(e1, tau.data() + 1, n1 - 1);
+		EqPoly<F>::evals(e2, tau.data() + n1, n - n1);
+		F cur = claim;
+		F scale = 1;
 		/*
 			The tables are bound to r[j - 1] by the loop of the round j (see local::bindPair), not at the end of the round j - 1 :
-			one parallel loop for a round instead of five.
+			one parallel loop for a round instead of four.
 		*/
 		for (size_t j = 0; j < n; j++) {
 			const size_t half = size_t(1) << (n - 1 - j);
 			const bool bind = j > 0;
+			const bool skip0 = zeroOnCube && j == 0;
 			const F *rPrev = bind ? &r[j - 1] : 0;
 			F *az = A.Z.data();
 			F *bz = B.Z.data();
 			F *cz = C.Z.data();
-			F *ez = Eq.Z.data();
-			// s(0), s(-1) and the leading coefficient ; s(1) = cur - s(0)
+			const F *p1 = e1.data();
+			const F *p2 = e2.data();
+			const size_t L2 = e2.size();
+			assert(e1.size() * L2 == half);
+			// v[0] = t(0), v[1] = the leading coefficient of t
 			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
-				F t, dA, dB, dC, dE, am, bm, cm, em;
-				for (size_t i = begin; i < end; i++) {
-					if (bind) {
-						local::bindPair(az, i, half, *rPrev);
-						local::bindPair(bz, i, half, *rPrev);
-						local::bindPair(cz, i, half, *rPrev);
-						local::bindPair(ez, i, half, *rPrev);
+				F t, dA, dB, u0, u2;
+				size_t i = begin;
+				while (i < end) {
+					const size_t x1 = i / L2;
+					const size_t segEnd = (std::min)(end, (x1 + 1) * L2);
+					const F *q = p2 + i - x1 * L2; // q[k] = e2[x2] for the k-th element of the segment
+					const size_t i0 = i;
+					u0.clear();
+					u2.clear();
+					for (; i < segEnd; i++) {
+						if (bind) {
+							local::bindPair(az, i, half, *rPrev);
+							local::bindPair(bz, i, half, *rPrev);
+							local::bindPair(cz, i, half, *rPrev);
+						}
+						if (!skip0) {
+							F::mul(t, az[i], bz[i]);
+							t -= cz[i];
+							t *= q[i - i0];
+							u0 += t;
+						}
+						F::sub(dA, az[half + i], az[i]);
+						F::sub(dB, bz[half + i], bz[i]);
+						F::mul(t, dA, dB);
+						t *= q[i - i0];
+						u2 += t;
 					}
-					// at X = 0
-					F::mul(t, az[i], bz[i]);
-					t -= cz[i];
-					t *= ez[i];
-					s.v[0] += t;
-					// differences
-					F::sub(dA, az[half + i], az[i]);
-					F::sub(dB, bz[half + i], bz[i]);
-					F::sub(dC, cz[half + i], cz[i]);
-					F::sub(dE, ez[half + i], ez[i]);
-					// at X = -1 : v(-1) = v(0) - d
-					F::sub(am, az[i], dA);
-					F::sub(bm, bz[i], dB);
-					F::sub(cm, cz[i], dC);
-					F::sub(em, ez[i], dE);
-					F::mul(t, am, bm);
-					t -= cm;
-					t *= em;
-					s.v[1] += t;
-					// leading coefficient : dE dA dB
-					F::mul(t, dE, dA);
-					t *= dB;
-					s.v[2] += t;
+					if (!skip0) {
+						u0 *= p1[x1];
+						s.v[0] += u0;
+					}
+					u2 *= p1[x1];
+					s.v[1] += u2;
 				}
 			});
-			const F& e0 = acc.v[0];
-			const F& em1 = acc.v[1];
-			const F& a3 = acc.v[2];
-			F e1;
-			F::sub(e1, cur, e0);
-			UniPoly<F> p = UniPoly<F>::fromEvalsDeg3(e0, e1, a3, em1);
 			if (bind) {
 				A.Z.resize(2 * half);
 				B.Z.resize(2 * half);
 				C.Z.resize(2 * half);
-				Eq.Z.resize(2 * half);
 			}
+			const F& t0 = acc.v[0];
+			const F& tInf = acc.v[1];
+			// l(X) = l0 + m X
+			F l0, m, s0, d, t1;
+			l0 = 1;
+			l0 -= tau[j];
+			F::sub(m, tau[j], l0);
+			F::mul(s0, scale, l0);
+			s0 *= t0;
+			F::mul(d, scale, tau[j]); // s(1) = d t(1)
+			if (!d.isZero()) {
+				F::sub(t1, cur, s0);
+				t1 /= d;
+			} else {
+				// s(1) does not give t(1) (the probability is negligible for the random tau and r) : sum it
+				t1.clear();
+				for (size_t i = 0; i < half; i++) {
+					F t;
+					F::mul(t, az[half + i], bz[half + i]);
+					t -= cz[half + i];
+					t *= p2[i % L2];
+					t *= p1[i / L2];
+					t1 += t;
+				}
+			}
+			// t(X) = t0 + b X + tInf X^2, s = scale (l0 + m X) t(X)
+			F b;
+			F::sub(b, t1, t0);
+			b -= tInf;
+			UniPoly<F> p;
+			p.c.resize(4);
+			p.c[0] = s0;
+			p.c[1] = (l0 * b + m * t0) * scale;
+			p.c[2] = (l0 * tInf + m * b) * scale;
+			p.c[3] = m * tInf * scale;
 			round(cur, r[j], p, T);
+			// scale *= l(r_j)
+			F::mul(d, m, r[j]);
+			d += l0;
+			scale *= d;
+			std::vector<F>& e = e1.size() > 1 ? e1 : e2;
+			const size_t h = e.size() / 2;
+			for (size_t i = 0; i < h; i++) e[i] += e[h + i];
+			if (h > 0) e.resize(h);
 		}
-		if (n > 0) {
-			A.bindTop(r[n - 1]);
-			B.bindTop(r[n - 1]);
-			C.bindTop(r[n - 1]);
-		}
+		A.bindTop(r[n - 1]);
+		B.bindTop(r[n - 1]);
+		C.bindTop(r[n - 1]);
 		evals[0] = A.Z[0];
 		evals[1] = B.Z[0];
 		evals[2] = C.Z[0];

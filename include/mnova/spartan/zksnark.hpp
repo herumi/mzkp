@@ -433,7 +433,7 @@ struct ZkR1CSSNARK {
 		{
 			SumcheckProof<F> sc;
 			T.setHook(&hook);
-			const bool b = sc.proveCubicWithEq(rx, evalsOuter, zero, tau, pA, pB, pC, T);
+			const bool b = sc.proveCubicWithEq(rx, evalsOuter, zero, tau, pA, pB, pC, T, true);
 			T.setHook(0);
 			if (!b) return false;
 		}

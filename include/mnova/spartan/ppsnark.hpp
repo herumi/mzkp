@@ -496,7 +496,7 @@ struct PreprocessedR1CSSNARK {
 		{
 			MP pA(Az), pB(Bz), pC(uCzE);
 			F ev[3];
-			if (!proof.scOuter.proveCubicWithEq(rOuter, ev, zero, tau, pA, pB, pC, T)) return false;
+			if (!proof.scOuter.proveCubicWithEq(rOuter, ev, zero, tau, pA, pB, pC, T, true)) return false;
 			proof.evalAz = ev[0];
 			proof.evalBz = ev[1];
 		}

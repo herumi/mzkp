@@ -179,6 +179,60 @@ CYBOZU_TEST_AUTO(sumcheckCubic)
 	CYBOZU_TEST_ASSERT(!proof.verify(e, r2, claim, n + 1, 3, tv3));
 }
 
+/*
+	the outer sum-check for all small sizes : random tables (claim != 0), tables with A B = C on the cube (with and without zeroOnCube,
+	the proofs must be the same), and tau with 0 and 1 (t(1) can not be recovered from the claim)
+*/
+CYBOZU_TEST_AUTO(sumcheckCubicSplitEq)
+{
+	for (size_t n = 0; n <= 11; n++) {
+		for (int mode = 0; mode < 4; mode++) {
+			MultilinearPoly<F> A, B, C;
+			randPoly(A, n);
+			randPoly(B, n);
+			randPoly(C, n);
+			const bool sat = mode == 1;
+			if (sat) {
+				for (size_t i = 0; i < A.size(); i++) C.Z[i] = A.Z[i] * B.Z[i];
+			}
+			std::vector<F> tau(n);
+			for (size_t i = 0; i < n; i++) setRand(tau[i]);
+			if (mode == 2) {
+				for (size_t i = 0; i < n; i += 2) tau[i] = 0;
+			}
+			if (mode == 3) {
+				for (size_t i = 0; i < n; i++) tau[i] = (i % 3) == 0 ? 1 : 0;
+			}
+			std::vector<F> eq;
+			EqPoly<F>::evals(eq, tau);
+			F claim;
+			claim.clear();
+			for (size_t i = 0; i < A.size(); i++) claim += eq[i] * (A.Z[i] * B.Z[i] - C.Z[i]);
+			if (sat) CYBOZU_TEST_ASSERT(claim.isZero());
+			SumcheckProof<F> proof[2];
+			const int num = sat ? 2 : 1;
+			for (int k = 0; k < num; k++) {
+				MultilinearPoly<F> A2 = A, B2 = B, C2 = C;
+				std::vector<F> r;
+				F evals[3];
+				Transcript<F> tp("sc");
+				CYBOZU_TEST_ASSERT(proof[k].proveCubicWithEq(r, evals, claim, tau, A2, B2, C2, tp, k == 1));
+				CYBOZU_TEST_EQUAL(proof[k].numRounds(), n);
+				CYBOZU_TEST_EQUAL(evals[0], A.evaluate(r));
+				CYBOZU_TEST_EQUAL(evals[1], B.evaluate(r));
+				CYBOZU_TEST_EQUAL(evals[2], C.evaluate(r));
+				Transcript<F> tv("sc");
+				F e;
+				std::vector<F> r2;
+				CYBOZU_TEST_ASSERT(proof[k].verify(e, r2, claim, n, 3, tv));
+				CYBOZU_TEST_ASSERT(r == r2);
+				CYBOZU_TEST_EQUAL(e, EqPoly<F>::evaluate(tau, r) * (evals[0] * evals[1] - evals[2]));
+			}
+			if (sat) CYBOZU_TEST_ASSERT(proof[0].polys == proof[1].polys);
+		}
+	}
+}
+
 CYBOZU_TEST_AUTO(sumcheckQuad)
 {
 	const size_t n = 4;

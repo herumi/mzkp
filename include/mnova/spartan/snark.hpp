@@ -218,7 +218,7 @@ struct RelaxedR1CSSNARK {
 		F evalsOuter[3];
 		F zero;
 		zero.clear();
-		if (!proof.scOuter.proveCubicWithEq(rx, evalsOuter, zero, tau, pA, pB, pC, T)) return false;
+		if (!proof.scOuter.proveCubicWithEq(rx, evalsOuter, zero, tau, pA, pB, pC, T, true)) return false;
 		proof.claimAz = evalsOuter[0];
 		proof.claimBz = evalsOuter[1];
 		std::vector<F> eqRx;
