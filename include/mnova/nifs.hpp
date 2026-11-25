@@ -34,7 +34,7 @@ inline void vintToLE(uint8_t buf[FIELD_BYTE], const mcl::Vint& x)
 
 /*
 	y = x as an element of the other field
-	The value must be less than the modulus of G (e.g. a 250-bit digest or a small u).
+	The value must be less than the modulus of G (e.g. a HASH_BIT-bit digest or a small u).
 	return false if x is not less than the modulus of G.
 */
 template<class G, class F>
@@ -137,7 +137,7 @@ inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar
 /*
 	random oracle for the engine E : Poseidon over E::Base
 	The elements of E::Scalar (u, X, digest) are absorbed as described in the circuit of the other curve :
-	a point as (x, y, isZero), a small scalar (u, digest < 2^250) as one element, a full scalar (X) as N_CHUNKS chunks (the lowest first).
+	a point as (x, y, isZero), a small scalar (u, digest < 2^HASH_BIT) as one element, a full scalar (X) as N_CHUNKS chunks (the lowest first).
 */
 template<class E>
 struct RO {

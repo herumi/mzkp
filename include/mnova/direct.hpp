@@ -138,7 +138,7 @@ public:
 		uint8_t md[32];
 		h.digest(md, sizeof(md), 0, 0);
 		memcpy(digest, md, 32);
-		digest[31] &= 0x03;
+		digest[31] &= HASH_TOP_MASK;
 		bool b;
 		digestF.setArray(&b, digest, 32);
 		assert(b); (void)b;

@@ -114,7 +114,7 @@ MCL_DLL_API uint32_t mnovaPublicParamsGetArity(const mnovaPublicParams *pp);
 // the number of constraints of the primary (BN254 side, primary = 1) or the EC (Grumpkin side, primary = 0) circuit
 MCL_DLL_API uint32_t mnovaPublicParamsGetNumCons(const mnovaPublicParams *pp, int primary);
 MCL_DLL_API uint32_t mnovaPublicParamsGetNumVars(const mnovaPublicParams *pp, int primary);
-// the digest (250 bits) as an element of Fr
+// the digest (253 bits) as an element of Fr
 MCL_DLL_API void mnovaPublicParamsGetDigest(mclBnFr *digest, const mnovaPublicParams *pp);
 /*
 	serialize : return the written size if success else 0

@@ -20,9 +20,9 @@ CYBOZU_TEST_AUTO(init)
 CYBOZU_TEST_AUTO(convert)
 {
 	using namespace mcl;
-	// Fr -> Fp -> Fr for a 250-bit value
+	// Fr -> Fp -> Fr for a 253-bit value
 	Fr x;
-	x.setStr("0x3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+	x.setStr("0x1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 	Fp y;
 	CYBOZU_TEST_ASSERT(mnova::local::convertField(y, x));
 	Fr z;

@@ -94,14 +94,14 @@ namespace local {
 
 /*
 	digest(32 bytes) -> F
-	The top 6 bits are cleared so that the value is in [0, 2^250) and fits in both fields of the cycle.
+	The top 256 - HASH_BIT bits are cleared so that the value is in [0, 2^HASH_BIT) and fits in both fields of the cycle.
 */
 template<class F>
 inline void setDigest(F& x, const uint8_t md[32])
 {
 	uint8_t buf[32];
 	memcpy(buf, md, 32);
-	buf[31] &= 0x03;
+	buf[31] &= HASH_TOP_MASK;
 	bool b;
 	x.setArray(&b, buf, 32); // little endian
 	assert(b); (void)b;
@@ -750,7 +750,7 @@ struct R1CSShape {
 			}
 		}
 	}
-	// digest of the shape : H(numCons, numVars, numIO, A, B, C) truncated to 250 bits
+	// digest of the shape : H(numCons, numVars, numIO, A, B, C) truncated to HASH_BIT bits
 	void update(cybozu::Sha256& h) const
 	{
 		h.update(&numCons, sizeof(numCons));

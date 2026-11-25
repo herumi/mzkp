@@ -59,7 +59,7 @@ inline void truncateHash(F& out, const F& h)
 {
 	uint8_t buf[FIELD_BYTE];
 	toLE(buf, h);
-	setDigest(out, buf); // the lower 32 bytes with the top 6 bits cleared
+	setDigest(out, buf); // the lower 32 bytes masked to HASH_BIT bits
 }
 
 } // mnova::local
@@ -470,7 +470,7 @@ public:
 		uint8_t md[32];
 		h.digest(md, sizeof(md), 0, 0);
 		memcpy(digest, md, 32);
-		digest[31] &= 0x03;
+		digest[31] &= HASH_TOP_MASK;
 		bool b;
 		digest1.setArray(&b, digest, 32);
 		assert(b);

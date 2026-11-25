@@ -229,7 +229,7 @@ private:
 		updateU64(h, nonceSize);
 		uint8_t md[32];
 		h.digest(md, sizeof(md), nonce, nonceSize);
-		md[31] &= 0x03;
+		md[31] &= HASH_TOP_MASK;
 		bool b;
 		c.setArray(&b, md, 32);
 		assert(b); (void)b;

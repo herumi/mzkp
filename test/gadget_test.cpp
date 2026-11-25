@@ -364,11 +364,11 @@ void testInstance()
 	randPoint<E>(T);
 	S ppDigest;
 	setRand(ppDigest);
-	ppDigest.setArrayMask(ppDigest.getUnit(), ppDigest.getUnitSize()); // any value < 2^254 ; make it < 2^250
+	ppDigest.setArrayMask(ppDigest.getUnit(), ppDigest.getUnitSize()); // any value < 2^254 ; make it < 2^HASH_BIT
 	{
 		uint8_t buf[FIELD_BYTE];
 		local::toLE(buf, ppDigest);
-		buf[31] &= 0x03;
+		buf[31] &= HASH_TOP_MASK;
 		bool b;
 		ppDigest.setArray(&b, buf, 32);
 		assert(b);

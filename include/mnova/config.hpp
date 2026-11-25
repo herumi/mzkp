@@ -8,6 +8,7 @@
 */
 #include <mcl/config.hpp>
 #include <stddef.h>
+#include <stdint.h>
 
 /*
 	The cycle is fixed by MCL_USE_GRUMPKIN of mcl :
@@ -35,6 +36,8 @@ static const size_t N_LIMBS = FIELD_BYTE * 8 / LIMB_BIT;
 static const size_t CHUNK_BIT = 128;
 static const size_t N_CHUNKS = FIELD_BYTE * 8 / CHUNK_BIT;
 // the hashes of the IVC and the digests are truncated to HASH_BIT bits so that the value fits in both fields of the cycle
-static const size_t HASH_BIT = 250;
+static const size_t HASH_BIT = 253;
+// the mask of the top byte of a 32-byte digest (little endian)
+static const uint8_t HASH_TOP_MASK = uint8_t((1u << (HASH_BIT - 248)) - 1);
 
 } // mnova
