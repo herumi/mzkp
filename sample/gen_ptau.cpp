@@ -6,7 +6,7 @@
 	The file has 2^(power+1) - 1 points of G1 and H, tau H, tau^2 H, tau^3 H of G2, and it is read by KZGSRS::loadPtau (-ptau of the samples).
 	tau is a random scalar generated and discarded by this program, so whoever runs it could have kept tau :
 	the SRS is NOT sound and must be replaced by the result of a ceremony for a real use.
-	The default output is ptau254_insecure_<power>.ptau (BN254) or ptau382_insecure_<power>.ptau (BN382).
+	The default output is ptau254_insecure_<power>.ptau (BN254), ptau382_insecure_<power>.ptau (BN382) or ptau381_insecure_<power>.ptau (BLS12-381).
 */
 #include <mnova/mnova.hpp>
 #include <stdio.h>

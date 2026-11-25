@@ -504,16 +504,17 @@ void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t
 	aes.setup(cybozu::crypto::Cipher::Encoding, key, ivs);
 	const mcl::Vint& r = F::getOp().mp;
 	const size_t bitSize = F::getBitSize();
+	const size_t byteSize = F::getByteSize(); // FIELD_BYTE (BASE_BYTE for the base field of BLS12-381)
 	mcl::Vint invR;
-	mcl::Vint::invMod(invR, (mcl::Vint(1) << (8 * FIELD_BYTE)) % r, r);
+	mcl::Vint::invMod(invR, (mcl::Vint(1) << (8 * byteSize)) % r, r);
 	out.clear();
 	size_t rejected = 0;
 	while (out.size() < n) {
-		char buf[FIELD_BYTE + 16] = {};
-		CYBOZU_TEST_EQUAL(aes.update(buf, buf, int(FIELD_BYTE)), int(FIELD_BYTE));
+		char buf[FIELD_BYTE + BASE_BYTE + 16] = {};
+		CYBOZU_TEST_EQUAL(aes.update(buf, buf, int(byteSize)), int(byteSize));
 		mcl::Vint v;
 		bool b;
-		v.setArray(&b, reinterpret_cast<const uint8_t*>(buf), FIELD_BYTE);
+		v.setArray(&b, reinterpret_cast<const uint8_t*>(buf), byteSize);
 		CYBOZU_TEST_ASSERT(b);
 		v &= (mcl::Vint(1) << bitSize) - 1;
 		if (v >= r) {
@@ -525,9 +526,9 @@ void refRandomSegment(std::vector<F>& out, size_t n, uint64_t seg, const uint8_t
 		CYBOZU_TEST_ASSERT(b);
 		out.push_back(x);
 	}
-	// about 24% of the candidates are rejected for BN254 (44% for BN382)
+	// about 24% of the candidates are rejected for BN254 (44% for BN382, 9.5% and 19% for Fr and Fp of BLS12-381)
 	if (n >= 1000) {
-		CYBOZU_TEST_ASSERT(rejected > n / 8);
+		CYBOZU_TEST_ASSERT(rejected > n / 16);
 		CYBOZU_TEST_ASSERT(rejected < n);
 	}
 }

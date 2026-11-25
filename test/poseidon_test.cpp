@@ -10,8 +10,10 @@ CYBOZU_TEST_AUTO(init)
 	mcl::initGrumpkin(&b);
 #elif MNOVA_CURVE == 1
 	mcl::initPairing(&b, mcl::BN_SNARK1);
-#else
+#elif MNOVA_CURVE == 2
 	mcl::initPairing(&b, mcl::BN382);
+#else
+	mcl::initPairing(&b, mcl::BLS12_381);
 #endif
 	CYBOZU_TEST_ASSERT(b);
 	CYBOZU_TEST_ASSERT(initPoseidon());

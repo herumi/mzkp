@@ -186,7 +186,9 @@ CYBOZU_TEST_AUTO(nifs)
 
 CYBOZU_TEST_AUTO(nifsROScalar)
 {
+#if MNOVA_FIELD_BYTE == MNOVA_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
 	testNIFS<BnEngine, ROScalar<BnEngine> >();
+#endif
 #if MCL_USE_GRUMPKIN != 0
 	testNIFS<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
 #endif
@@ -345,7 +347,9 @@ CYBOZU_TEST_AUTO(nifsRelaxed)
 #if MCL_USE_GRUMPKIN != 0
 	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine> >();
 #endif
+#if MNOVA_FIELD_BYTE == MNOVA_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
 	testNIFSRelaxed<BnEngine, ROScalar<BnEngine> >();
+#endif
 #if MCL_USE_GRUMPKIN != 0
 	testNIFSRelaxed<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
 #endif

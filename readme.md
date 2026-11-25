@@ -34,16 +34,25 @@ make test MCL_USE_GRUMPKIN=2
 
 ### Without the cycle
 
-`make MCL_USE_GRUMPKIN=0` uses only the BN curve (BN254, or BN382 with `MCL_FP_BIT=384`) and mcl without the class `GG`. The parts which do not need the partner curve are available : `DirectSNARK`, `HiddenInputSNARK`, the Spartan / IPA / HyperKZG arguments and the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, `bbs.hpp`, ...).
+`make MCL_USE_GRUMPKIN=0` uses only one pairing curve (BN254, BN382 with `MCL_FP_BIT=384`, or BLS12-381 with `MCL_FP_BIT=384 MCL_FR_BIT=256`) and mcl without the class `GG`. The parts which do not need the partner curve are available : `DirectSNARK`, `HiddenInputSNARK`, the Spartan / IPA / HyperKZG arguments and the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, `bbs.hpp`, ...).
 
 ```
 make test MCL_USE_GRUMPKIN=0
 make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384
+make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 ```
 
 - The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API (`lib/libmnova.a`) are not available. `mnova.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
-- `MNOVA_CURVE` (1 : BN254, 2 : BN382) of `include/mnova/config.hpp` tells the BN curve.
+- `MNOVA_CURVE` (1 : BN254, 2 : BN382, 3 : BLS12-381) of `include/mnova/config.hpp` tells the curve.
 - The proofs of `DirectSNARK` are compatible with those of the cycle of the same BN curve (the generator, the commitment keys and the transcripts are the same).
+
+BLS12-381 (`MCL_FP_BIT=384 MCL_FR_BIT=256`, which is the default configuration of mcl) :
+
+- The engine is `BnEngine` (the name is kept) : the circuits are over the 255-bit scalar field `Fr` (32 bytes, `FIELD_BYTE`) and the points of G1 have 381-bit coordinates (48 bytes, `BASE_BYTE`).
+- The generators of the commitment keys are derived by hash_to_curve of RFC 9380 (`BLS12381G1_XMD:SHA-256_SSWU_RO_`) because the cofactor of G1 is not 1. mcl checks the order of the points of G1 and G2 when they are deserialized.
+- `ROScalar` (the random oracle which absorbs the coordinates of a point in the scalar field, for the IVC) is not available.
+- `bbs.hpp` is still the prototype of mnova. It is not the ciphersuite of the IETF drafts (the generators, the domain and the map from the messages to the scalars are different).
+- circom (`mnova/circom.hpp`) is not supported. `bin/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau` ; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
 
 ## C++ API
 

@@ -33,18 +33,25 @@ namespace mnova {
 #if MNOVA_CURVE == 1
 #define MNOVA_GLV_LAMBDA "0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"
 #define MNOVA_GLV_BETA "0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"
+#elif MNOVA_CURVE == 3
+#define MNOVA_GLV_LAMBDA "0x73eda753299d7d483339d80809a1d804a7780001fffcb7fcfffffffe00000001"
+#define MNOVA_GLV_BETA "0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe"
+// the standard generator of G1 of BLS12-381
+#define MNOVA_BLS12_381_GX "0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb"
+#define MNOVA_BLS12_381_GY "0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1"
 #else
 #define MNOVA_GLV_LAMBDA "0x240026400f3d82b2e42de1252000e5803cf60565c80000024001320028a3fffffffffffcffff33fffffffffffffffff6"
 #define MNOVA_GLV_BETA "0x240026400f3d82b2e42de12568011ee04c3386bf3a000006000330006c6000000000000cc0036300000000000000000b"
 #endif
 
 // the BN side of the cycle : BN254 (BN_SNARK1) or BN382
+// MCL_USE_GRUMPKIN=0 : the only engine. The curve is BN254, BN382 or BLS12-381 (MNOVA_CURVE ; the name is kept for BLS12-381)
 struct BnEngine {
 	typedef mcl::Fr Scalar;
 	typedef mcl::Fp Base;
 	typedef mcl::G1 Point;
 	typedef mcl::G2 G2; // the pairing partner (for KZG)
-	// the generator : (1, 2) of BN254 or (-1, 1) of BN382
+	// the generator : (1, 2) of BN254, (-1, 1) of BN382 or the standard generator of BLS12-381
 #if MCL_USE_GRUMPKIN != 0
 	static const Point& getBasePoint() { return mcl::getG1basePoint(); }
 #else
@@ -60,8 +67,10 @@ struct BnEngine {
 		bool b;
 #if MNOVA_CURVE == 1
 		P.set(&b, Base(1), Base(2));
-#else
+#elif MNOVA_CURVE == 2
 		P.set(&b, Base(-1), Base(1));
+#else
+		P.set(&b, Base(MNOVA_BLS12_381_GX), Base(MNOVA_BLS12_381_GY)); // the order is verified by mcl
 #endif
 		assert(b);
 		if (!b) P.clear();
@@ -106,7 +115,7 @@ inline bool checkGLV()
 
 /*
 	initialize the cycle fixed by MCL_USE_GRUMPKIN (Fp, Fr, G1, G2, GT of the BN curve and GG), and register the thread pool to the MSM of mcl
-	MCL_USE_GRUMPKIN=0 : initialize only the BN curve (MNOVA_CURVE)
+	MCL_USE_GRUMPKIN=0 : initialize only the pairing curve (MNOVA_CURVE)
 */
 inline void init(bool *pb)
 {
@@ -118,8 +127,10 @@ inline void init(bool *pb)
 #else
 #if MNOVA_CURVE == 1
 	mcl::initPairing(pb, mcl::BN_SNARK1);
-#else
+#elif MNOVA_CURVE == 2
 	mcl::initPairing(pb, mcl::BN382);
+#else
+	mcl::initPairing(pb, mcl::BLS12_381);
 #endif
 	if (!*pb) return;
 	registerMclParallelFor();
@@ -458,7 +469,8 @@ struct SparseMatrix {
 /*
 	Pedersen vector commitment on the group G
 	commit(v, r) = sum_{i<n} v[i] gen[i] + r h
-	The generators are derived from a label by hash-to-x and try-and-increment (the cofactor of G1 of BN254 and of Grumpkin is 1).
+	The generators are derived from a label by hash-to-x and try-and-increment (the cofactor of G1 of the BN curves and of Grumpkin is 1).
+	BLS12-381 : by hash_to_curve of RFC 9380 (the cofactor of G1 is not 1).
 */
 template<class G>
 struct CommitmentKey {
@@ -569,9 +581,24 @@ private:
 	/*
 		P = the point whose x is the first valid value of H(label || "mnova.ck" || i || ctr) for ctr = 0, 1, ...
 		y is the even one of the two square roots
+		BLS12-381 : P = hash_to_curve(label || i (8 bytes, little endian) || ctr (4 bytes, little endian)) of the suite BLS12381G1_XMD:SHA-256_SSWU_RO_
+		with the DST "MNOVA-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_" (ctr is 0 unless P is zero).
+		A point on the curve is not in the subgroup of the order r in general, so try-and-increment without clearing the cofactor can not be used.
 	*/
 	static void derive(G& P, const char *label, size_t i)
 	{
+#if MNOVA_CURVE == 3
+		static const char dst[] = "MNOVA-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_";
+		const size_t labelSize = strlen(label);
+		std::vector<uint8_t> msg(labelSize + 8 + 4);
+		memcpy(msg.data(), label, labelSize);
+		for (size_t k = 0; k < 8; k++) msg[labelSize + k] = uint8_t(uint64_t(i) >> (8 * k));
+		for (uint32_t ctr = 0; ; ctr++) {
+			for (size_t k = 0; k < 4; k++) msg[labelSize + 8 + k] = uint8_t(ctr >> (8 * k));
+			mcl::hashAndMapToG1(P, msg.data(), msg.size(), dst, sizeof(dst) - 1);
+			if (!P.isZero()) return;
+		}
+#else
 		cybozu::Sha256 hash;
 		const uint64_t idx = i;
 		for (uint32_t ctr = 0; ; ctr++) {
@@ -589,6 +616,7 @@ private:
 				if (b && !P.isZero()) return;
 			}
 		}
+#endif
 	}
 };
 

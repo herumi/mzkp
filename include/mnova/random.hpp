@@ -11,7 +11,7 @@
 	fillRandom takes one 256-bit seed from the OS and expands it by AES-256-CTR with the rejection sampling :
 	- the elements are split into segments of RANDOM_SEGMENT elements and the segment s has its own keystream
 	  (the counter block is the 128-bit big endian integer s 2^64 + (the block index in the segment)),
-	- a candidate is FIELD_BYTE (32 or 48) bytes of the keystream (little endian) masked to the bit size of r ;
+	- a candidate is FIELD_BYTE (32 or 48) bytes (the byte size of the field) of the keystream (little endian) masked to the bit size of r ;
 	  it is accepted if it is less than r (about 76% for BN254), so the accepted values are exactly uniform
 	  (no reduction mod r : 8 FIELD_BYTE bits mod r is biased, and a reduction of the double size costs more than AES),
 	- the j-th accepted candidate c of the keystream is used as the internal (Montgomery) representation
@@ -56,8 +56,8 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 	const size_t byteSize = F::getByteSize();
 	const size_t N = F::getUnitSize();
 	const uint8_t topMask = uint8_t(0xff >> (byteSize * 8 - F::getBitSize()));
-	// a candidate is FIELD_BYTE bytes and R must be 2^(8 FIELD_BYTE)
-	if (byteSize != FIELD_BYTE || N * sizeof(mcl::Unit) != FIELD_BYTE) return false;
+	// a candidate is byteSize bytes (FIELD_BYTE, or BASE_BYTE for the base field of BLS12-381) and R must be 2^(8 byteSize)
+	if ((byteSize != FIELD_BYTE && byteSize != BASE_BYTE) || N * sizeof(mcl::Unit) != byteSize) return false;
 	Cipher aes(Cipher::N_AES256_CTR);
 	if (!aes.isValid()) return false;
 	// the counter block : segIdx (big endian) and the block index 0
@@ -67,19 +67,20 @@ inline bool fillRandomSegment(F *out, size_t n, uint64_t segIdx, const uint8_t *
 	bool b;
 	aes.setup(&b, Cipher::Encoding, seed, RANDOM_SEED_SIZE, iv, sizeof(iv));
 	if (!b) return false;
-	uint8_t buf[FIELD_BYTE * BATCH];
-	mcl::Unit u[FIELD_BYTE / sizeof(mcl::Unit)];
+	uint8_t buf[MAX_FIELD_BYTE * BATCH];
+	mcl::Unit u[MAX_FIELD_BYTE / sizeof(mcl::Unit)];
+	const size_t bufSize = byteSize * BATCH;
 	bool ok = true;
 	size_t pos = 0;
 	while (pos < n) {
 		// the keystream is the encryption of zeros
-		memset(buf, 0, sizeof(buf));
-		if (aes.update(reinterpret_cast<char*>(buf), reinterpret_cast<const char*>(buf), int(sizeof(buf))) != int(sizeof(buf))) {
+		memset(buf, 0, bufSize);
+		if (aes.update(reinterpret_cast<char*>(buf), reinterpret_cast<const char*>(buf), int(bufSize)) != int(bufSize)) {
 			ok = false;
 			break;
 		}
 		for (size_t c = 0; c < BATCH && pos < n; c++) {
-			uint8_t *p = buf + FIELD_BYTE * c;
+			uint8_t *p = buf + byteSize * c;
 			p[byteSize - 1] &= topMask;
 			mcl::fp::convertArrayAsLE(u, N, p, byteSize);
 			if (out[pos].setArrayRaw(u)) pos++; // rejected if the candidate >= r

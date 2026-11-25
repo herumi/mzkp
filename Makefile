@@ -2,7 +2,7 @@ MCL_DIR?=./src/mcl
 include $(MCL_DIR)/common.mk
 
 # the cycle of the curves : 1 = BN254 and Grumpkin, 2 = BN382 and Grumpkin382 (see include/mnova/config.hpp)
-# 0 = no cycle (only the BN curve : BN254, or BN382 if MCL_FP_BIT=384). The IVC and the C API are not built.
+# 0 = no cycle (only one pairing curve : BN254, BN382 if MCL_FP_BIT=384, BLS12-381 if MCL_FP_BIT=384 MCL_FR_BIT=256). The IVC and the C API are not built.
 # (to switch it, run make clean mcl_clean first or give another LIB_DIR / OBJ_DIR / EXE_DIR and MCL_LIB)
 MCL_USE_GRUMPKIN?=1
 ifeq ($(MCL_USE_GRUMPKIN),2)
@@ -10,7 +10,7 @@ ifeq ($(MCL_USE_GRUMPKIN),2)
   MCL_FR_BIT=384
 else ifeq ($(MCL_USE_GRUMPKIN),0)
   MCL_FP_BIT?=256
-  MCL_FR_BIT=$(MCL_FP_BIT)
+  MCL_FR_BIT?=$(MCL_FP_BIT)
 else
   MCL_FP_BIT=256
   MCL_FR_BIT=256
@@ -33,7 +33,7 @@ MNOVA_OBJ=$(OBJ_DIR)/mnova.o
 
 TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mnova_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp
 SAMPLE_SRC=hashchain.cpp sha256.cpp pbkdf2.cpp gen_ptau.cpp
-# circom has no prime of BN382
+# circom.hpp supports only BN254
 ifeq ($(MCL_FP_BIT),384)
   TEST_SRC:=$(filter-out circom_test.cpp,$(TEST_SRC))
 endif

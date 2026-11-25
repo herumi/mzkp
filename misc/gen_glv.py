@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-print the constants of the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of the two curves of a cycle
+print the constants of the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of the two curves of a cycle and of G1 of BLS12-381
 (glvLambda / glvBeta of BnEngine and GrumpkinEngine in include/mnova/r1cs.hpp)
 
 beta, lambda : primitive cube roots of unity of the base field and of the scalar field.
@@ -80,6 +80,15 @@ def main():
 	p, r = bn_param(-(2**94 + 2**76 + 2**72 + 1))
 	glv("BN382", p, r, 2, (p - 1, 1))
 	glv("Grumpkin382", r, p, 2, (r - 1, 1))
+	# BLS12-381 G1 : y^2 = x^3 + 4, G = the standard generator (no cycle : only BnEngine, MCL_USE_GRUMPKIN=0)
+	# the order r of G is not that of the curve (the cofactor is (z - 1)^2 / 3)
+	z = -0xd201000000010000
+	p = (z - 1)**2 * (z**4 - z**2 + 1) // 3 + z
+	r = z**4 - z**2 + 1
+	assert p.bit_length() == 381 and r.bit_length() == 255
+	gx = 0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
+	gy = 0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
+	glv("BLS12-381", p, r, 4, (gx, gy))
 
 if __name__ == '__main__':
 	main()

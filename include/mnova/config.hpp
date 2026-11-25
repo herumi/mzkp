@@ -14,10 +14,13 @@
 	The cycle is fixed by MCL_USE_GRUMPKIN of mcl :
 	1 : BN254 (BN_SNARK1) and Grumpkin (MCL_FP_BIT = MCL_FR_BIT = 256)
 	2 : BN382 and Grumpkin382 (MCL_FP_BIT = MCL_FR_BIT = 384)
-	0 : no cycle. Only the BN curve is used : BN254 if MCL_FP_BIT = 256, BN382 if MCL_FP_BIT = 384.
+	0 : no cycle. Only one pairing curve is used (the engine is BnEngine also for BLS12-381) :
+	    BN254 if MCL_FP_BIT = MCL_FR_BIT = 256, BN382 if MCL_FP_BIT = MCL_FR_BIT = 384, BLS12-381 if MCL_FP_BIT = 384 and MCL_FR_BIT = 256.
 	    The parts which need the partner curve (GrumpkinEngine, nova.hpp, compressed.hpp, step_r1cs.hpp, pbkdf2.hpp and the C API) are not available.
 
-	MNOVA_CURVE : the BN curve. 1 = BN254 (BN_SNARK1), 2 = BN382
+	MNOVA_CURVE : the pairing curve. 1 = BN254 (BN_SNARK1), 2 = BN382, 3 = BLS12-381
+	MNOVA_FIELD_BYTE : the byte size of the scalar field Fr (the field of the circuits)
+	MNOVA_BASE_BYTE : the byte size of the base field Fp. It is MNOVA_FIELD_BYTE except for BLS12-381 (Fr : 32 bytes, Fp : 48 bytes).
 */
 #if MCL_USE_GRUMPKIN == 1 || MCL_USE_GRUMPKIN == 2
 	#define MNOVA_CURVE MCL_USE_GRUMPKIN
@@ -26,22 +29,33 @@
 		#define MNOVA_CURVE 1
 	#elif MCL_FP_BIT == 384 && MCL_FR_BIT == 384
 		#define MNOVA_CURVE 2
+	#elif MCL_FP_BIT == 384 && MCL_FR_BIT == 256
+		#define MNOVA_CURVE 3
 	#else
-		#error "mnova with MCL_USE_GRUMPKIN=0 requires MCL_FP_BIT = MCL_FR_BIT = 256 (BN254) or 384 (BN382)"
+		#error "mnova with MCL_USE_GRUMPKIN=0 requires (MCL_FP_BIT, MCL_FR_BIT) = (256, 256) (BN254), (384, 384) (BN382) or (384, 256) (BLS12-381)"
 	#endif
 #else
 	#error "mnova requires MCL_USE_GRUMPKIN=0, 1 or 2"
 #endif
 #if MNOVA_CURVE == 1
 	#define MNOVA_FIELD_BYTE 32
-#else
+	#define MNOVA_BASE_BYTE 32
+#elif MNOVA_CURVE == 2
 	#define MNOVA_FIELD_BYTE 48
+	#define MNOVA_BASE_BYTE 48
+#else
+	#define MNOVA_FIELD_BYTE 32
+	#define MNOVA_BASE_BYTE 48
 #endif
 
 namespace mnova {
 
 // the byte size of an element of the two fields of the cycle (the modulus is less than 2^(8 FIELD_BYTE))
+// BLS12-381 (no cycle) : that of the scalar field Fr
 static const size_t FIELD_BYTE = MNOVA_FIELD_BYTE;
+// the byte size of an element of the base field Fp of BnEngine (FIELD_BYTE except for BLS12-381)
+static const size_t BASE_BYTE = MNOVA_BASE_BYTE;
+static const size_t MAX_FIELD_BYTE = FIELD_BYTE > BASE_BYTE ? FIELD_BYTE : BASE_BYTE;
 // the number of bits of the folding challenge r
 static const size_t CHALLENGE_BIT = 128;
 // a value of the scalar field is represented by limbs of LIMB_BIT bits in the base field (for the random oracle and the circuit)

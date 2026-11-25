@@ -15,13 +15,18 @@ namespace mnova {
 
 namespace local {
 
-// FIELD_BYTE bytes little endian of x (zero padded)
+/*
+	FIELD_BYTE bytes little endian of x (zero padded)
+	BLS12-381 (no cycle) : the byte size of F, that is, FIELD_BYTE for the scalar field and BASE_BYTE for the base field (buf must have MAX_FIELD_BYTE bytes for it)
+*/
 template<class F>
-inline void toLE(uint8_t buf[FIELD_BYTE], const F& x)
+inline void toLE(uint8_t *buf, const F& x)
 {
-	size_t n = x.getLittleEndian(buf, FIELD_BYTE);
+	const size_t byteSize = F::getByteSize();
+	assert(byteSize == FIELD_BYTE || byteSize == BASE_BYTE);
+	size_t n = x.getLittleEndian(buf, byteSize);
 	assert(n > 0);
-	mcl::bint::clearN(buf + n, FIELD_BYTE - n);
+	mcl::bint::clearN(buf + n, byteSize - n);
 }
 
 // FIELD_BYTE bytes little endian of a non-negative integer x (x < 2^(8 FIELD_BYTE))
@@ -40,10 +45,15 @@ inline void vintToLE(uint8_t buf[FIELD_BYTE], const mcl::Vint& x)
 template<class G, class F>
 inline bool convertField(G& y, const F& x)
 {
-	uint8_t buf[FIELD_BYTE];
+	uint8_t buf[MAX_FIELD_BYTE];
 	toLE(buf, x);
+	// the fields have the same byte size except for BLS12-381 : drop the zeros of the top
+	size_t n = F::getByteSize();
+	const size_t max = G::getByteSize();
+	while (n > max && buf[n - 1] == 0) n--;
+	if (n > max) return false;
 	bool b;
-	y.setArray(&b, buf, FIELD_BYTE);
+	y.setArray(&b, buf, n);
 	return b;
 }
 
@@ -51,7 +61,8 @@ inline bool convertField(G& y, const F& x)
 template<class G, class F>
 inline void toLimbs(G *limbs, const F& x)
 {
-	uint8_t buf[FIELD_BYTE];
+	assert(F::getByteSize() == FIELD_BYTE);
+	uint8_t buf[MAX_FIELD_BYTE];
 	toLE(buf, x);
 	for (size_t i = 0; i < N_LIMBS; i++) {
 		// setArray instead of the assignment (FpT(int64_t) treats values >= 2^63 as negative)
@@ -65,7 +76,8 @@ inline void toLimbs(G *limbs, const F& x)
 template<class G, class F>
 inline void toChunks(G *chunks, const F& x)
 {
-	uint8_t buf[FIELD_BYTE];
+	assert(F::getByteSize() == FIELD_BYTE);
+	uint8_t buf[MAX_FIELD_BYTE];
 	toLE(buf, x);
 	for (size_t i = 0; i < N_CHUNKS; i++) {
 		bool b;
@@ -81,6 +93,8 @@ inline void toChunks(G *chunks, const F& x)
 template<class B, class G>
 inline void pointToChunks(B *out, const G& P)
 {
+	// BLS12-381 (no cycle) : not supported (a coordinate is BASE_BYTE bytes, which does not fit in N_CHUNKS chunks)
+	static_assert(sizeof(B) > 0 && FIELD_BYTE == BASE_BYTE, "pointToChunks (ROScalar) requires the fields of the same size");
 	G Q(P);
 	Q.normalize();
 	if (Q.isZero()) {
@@ -95,7 +109,7 @@ inline void pointToChunks(B *out, const G& P)
 template<class G, class F>
 inline void toChallenge(G& r, const F& h)
 {
-	uint8_t buf[FIELD_BYTE];
+	uint8_t buf[MAX_FIELD_BYTE];
 	toLE(buf, h);
 	bool b;
 	r.setArray(&b, buf, CHALLENGE_BIT / 8);
