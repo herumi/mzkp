@@ -303,7 +303,9 @@ void testIPA(size_t n)
 CYBOZU_TEST_AUTO(ipa)
 {
 	testIPA<BnEngine>(4);
+#if MCL_USE_GRUMPKIN != 0
 	testIPA<GrumpkinEngine>(4);
+#endif
 	testIPA<BnEngine>(12);
 }
 
@@ -426,9 +428,13 @@ void testSnarkCubic()
 CYBOZU_TEST_AUTO(snarkCubic)
 {
 	testSnarkCubic<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testSnarkCubic<GrumpkinEngine>();
+#endif
 }
 
+// the IVC needs the 2-cycle
+#if MCL_USE_GRUMPKIN != 0
 struct CubicStep : StepCircuit<F> {
 	size_t arity() const override { return 1; }
 	bool synthesize(ConstraintSystem<F>& cs, const Lin<F> *zIn, Lin<F> *zOut) const override
@@ -488,3 +494,4 @@ CYBOZU_TEST_AUTO(snarkAugmented)
 		CYBOZU_TEST_ASSERT(SNARK::verify(proof, vk, pp.ck2, snark.rU2));
 	}
 }
+#endif

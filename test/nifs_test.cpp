@@ -179,19 +179,25 @@ void testNIFS()
 CYBOZU_TEST_AUTO(nifs)
 {
 	testNIFS<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testNIFS<GrumpkinEngine>();
+#endif
 }
 
 CYBOZU_TEST_AUTO(nifsROScalar)
 {
 	testNIFS<BnEngine, ROScalar<BnEngine> >();
+#if MCL_USE_GRUMPKIN != 0
 	testNIFS<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
+#endif
 }
 
 CYBOZU_TEST_AUTO(nifsROTranscript)
 {
 	testNIFS<BnEngine, ROTranscript<BnEngine> >();
+#if MCL_USE_GRUMPKIN != 0
 	testNIFS<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
+#endif
 }
 
 template<class E, class RO_>
@@ -336,12 +342,18 @@ void testNIFSRelaxed()
 CYBOZU_TEST_AUTO(nifsRelaxed)
 {
 	testNIFSRelaxed<BnEngine, RO<BnEngine> >();
+#if MCL_USE_GRUMPKIN != 0
 	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine> >();
+#endif
 	testNIFSRelaxed<BnEngine, ROScalar<BnEngine> >();
+#if MCL_USE_GRUMPKIN != 0
 	testNIFSRelaxed<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
+#endif
 	// the SHA-256 version (DirectSNARK)
 	testNIFSRelaxed<BnEngine, ROTranscript<BnEngine> >();
+#if MCL_USE_GRUMPKIN != 0
 	testNIFSRelaxed<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
+#endif
 }
 
 // the RO absorbs the same elements for a point regardless of the representation (Jacobian / affine)

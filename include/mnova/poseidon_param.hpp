@@ -12,7 +12,7 @@ static const size_t R_F = 8;
 static const size_t R_P = 63;
 static const size_t ALPHA = 5;
 
-#if MCL_USE_GRUMPKIN == 1
+#if MNOVA_CURVE == 1
 
 // BnFr (BnFr) : p = 21888242871839275222246405745257275088548364400416034343698204186575808495617
 static const char *const BnFr_rc[(R_F + R_P) * T] = {

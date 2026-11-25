@@ -104,7 +104,9 @@ void testCommitmentKey()
 CYBOZU_TEST_AUTO(commitmentKey)
 {
 	testCommitmentKey<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testCommitmentKey<GrumpkinEngine>();
+#endif
 }
 
 /*
@@ -287,7 +289,9 @@ void testR1CS()
 CYBOZU_TEST_AUTO(r1cs)
 {
 	testR1CS<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testR1CS<GrumpkinEngine>();
+#endif
 }
 
 // AZ o BZ - u CZ, evaluated without the sparse matrix or folding helpers.
@@ -411,7 +415,9 @@ void testFoldBoundaries()
 CYBOZU_TEST_AUTO(foldBoundaries)
 {
 	testFoldBoundaries<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testFoldBoundaries<GrumpkinEngine>();
+#endif
 }
 
 template<class E>
@@ -606,5 +612,7 @@ CYBOZU_TEST_AUTO(fillRandom)
 CYBOZU_TEST_AUTO(pad)
 {
 	testPad<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testPad<GrumpkinEngine>();
+#endif
 }

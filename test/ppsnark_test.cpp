@@ -352,9 +352,13 @@ void testPPCubic()
 CYBOZU_TEST_AUTO(ppCubic)
 {
 	testPPCubic<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testPPCubic<GrumpkinEngine>();
+#endif
 }
 
+// the IVC needs the 2-cycle
+#if MCL_USE_GRUMPKIN != 0
 struct CubicStep : StepCircuit<F> {
 	size_t arity() const override { return 1; }
 	bool synthesize(ConstraintSystem<F>& cs, const Lin<F> *zIn, Lin<F> *zOut) const override
@@ -411,3 +415,4 @@ CYBOZU_TEST_AUTO(ppAugmented)
 	bad.u += 1;
 	CYBOZU_TEST_ASSERT(!SNARK::verify(proof, vk, pp.ck1, bad));
 }
+#endif

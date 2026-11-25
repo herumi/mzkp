@@ -172,7 +172,8 @@ void testArgument(const char *name, const CommitmentKey<G>& ck, size_t numOut, s
 		bad = commOut;
 		bad += ck.gen[0];
 		CYBOZU_TEST_ASSERT(!DA::verify(proof, vk, ck, L, commW, commBias, commX, bad));
-		CYBOZU_TEST_ASSERT(!DA::verify(proof, vk, ck, L, commW, commBias, commOut, commX));
+		// swap x and out (the same statement if the two vectors are equal, e.g. both are zero for a small layer)
+		CYBOZU_TEST_ASSERT(commOut == commX || !DA::verify(proof, vk, ck, L, commW, commBias, commOut, commX));
 	}
 	// another layer
 	{
@@ -324,6 +325,7 @@ CYBOZU_TEST_AUTO(argumentIPA)
 		ck.setup("dense", 256);
 		testAll<DenseLayerArgumentT<BnEngine>, mcl::G1, mcl::Fr>("IPA", ck);
 	}
+#if MCL_USE_GRUMPKIN != 0
 	{
 		CommitmentKey<mcl::GG> ck;
 		ck.setup("dense", 256);
@@ -331,6 +333,7 @@ CYBOZU_TEST_AUTO(argumentIPA)
 		testArgument<DA, mcl::GG, mcl::Fp>("IPA Grumpkin", ck, 3, 5, 3, true, 4);
 		testArgument<DA, mcl::GG, mcl::Fp>("IPA Grumpkin", ck, 5, 9, 17, false, 4);
 	}
+#endif
 }
 
 template<class HK>

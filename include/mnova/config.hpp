@@ -14,13 +14,28 @@
 	The cycle is fixed by MCL_USE_GRUMPKIN of mcl :
 	1 : BN254 (BN_SNARK1) and Grumpkin (MCL_FP_BIT = MCL_FR_BIT = 256)
 	2 : BN382 and Grumpkin382 (MCL_FP_BIT = MCL_FR_BIT = 384)
+	0 : no cycle. Only the BN curve is used : BN254 if MCL_FP_BIT = 256, BN382 if MCL_FP_BIT = 384.
+	    The parts which need the partner curve (GrumpkinEngine, nova.hpp, compressed.hpp, step_r1cs.hpp, pbkdf2.hpp and the C API) are not available.
+
+	MNOVA_CURVE : the BN curve. 1 = BN254 (BN_SNARK1), 2 = BN382
 */
-#if MCL_USE_GRUMPKIN == 1
-	#define MNOVA_FIELD_BYTE 32
-#elif MCL_USE_GRUMPKIN == 2
-	#define MNOVA_FIELD_BYTE 48
+#if MCL_USE_GRUMPKIN == 1 || MCL_USE_GRUMPKIN == 2
+	#define MNOVA_CURVE MCL_USE_GRUMPKIN
+#elif MCL_USE_GRUMPKIN == 0
+	#if MCL_FP_BIT == 256 && MCL_FR_BIT == 256
+		#define MNOVA_CURVE 1
+	#elif MCL_FP_BIT == 384 && MCL_FR_BIT == 384
+		#define MNOVA_CURVE 2
+	#else
+		#error "mnova with MCL_USE_GRUMPKIN=0 requires MCL_FP_BIT = MCL_FR_BIT = 256 (BN254) or 384 (BN382)"
+	#endif
 #else
-	#error "mnova requires MCL_USE_GRUMPKIN=1 or 2"
+	#error "mnova requires MCL_USE_GRUMPKIN=0, 1 or 2"
+#endif
+#if MNOVA_CURVE == 1
+	#define MNOVA_FIELD_BYTE 32
+#else
+	#define MNOVA_FIELD_BYTE 48
 #endif
 
 namespace mnova {

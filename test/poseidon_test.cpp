@@ -6,7 +6,13 @@ using namespace mnova;
 CYBOZU_TEST_AUTO(init)
 {
 	bool b;
+#if MCL_USE_GRUMPKIN != 0
 	mcl::initGrumpkin(&b);
+#elif MNOVA_CURVE == 1
+	mcl::initPairing(&b, mcl::BN_SNARK1);
+#else
+	mcl::initPairing(&b, mcl::BN382);
+#endif
 	CYBOZU_TEST_ASSERT(b);
 	CYBOZU_TEST_ASSERT(initPoseidon());
 }

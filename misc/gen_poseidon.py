@@ -186,7 +186,7 @@ def main():
 	out.append(f"static const size_t ALPHA = {ALPHA};")
 	out.append("")
 	# the label of BN254 is the name itself (the round constants are those before the BN382 cycle was added)
-	out.append("#if MCL_USE_GRUMPKIN == 1")
+	out.append("#if MNOVA_CURVE == 1")
 	out.append("")
 	emit_field("BnFr", "BnFr", r_BN254, out)
 	emit_field("BnFp", "BnFp", p_BN254, out)

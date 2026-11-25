@@ -1,5 +1,6 @@
 #include <mnova/mnova.hpp>
 #include <mnova/direct.hpp>
+#include <mnova/gadget.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
@@ -202,7 +203,9 @@ void testCubic()
 CYBOZU_TEST_AUTO(cubic)
 {
 	testCubic<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testCubic<GrumpkinEngine>();
+#endif
 }
 
 /*
@@ -332,7 +335,9 @@ void testForgeEmptyRound()
 CYBOZU_TEST_AUTO(forgeEmptyRound)
 {
 	testForgeEmptyRound<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
 	testForgeEmptyRound<GrumpkinEngine>();
+#endif
 }
 
 template<class DS>

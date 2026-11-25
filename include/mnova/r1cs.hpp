@@ -24,12 +24,13 @@ namespace mnova {
 	Scalar : the field of the circuit (the scalar field of Point)
 	Base : the field of the coordinates of Point
 	The two engines of a cycle satisfy E1::Scalar == E2::Base and E1::Base == E2::Scalar.
+	GrumpkinEngine is defined only if MCL_USE_GRUMPKIN != 0 (see config.hpp).
 */
 /*
 	the constants of the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of G1 (misc/gen_glv.py)
 	beta, lambda : primitive cube roots of unity of Fp, Fr. Those of GG are the same values with the fields swapped.
 */
-#if MCL_USE_GRUMPKIN == 1
+#if MNOVA_CURVE == 1
 #define MNOVA_GLV_LAMBDA "0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"
 #define MNOVA_GLV_BETA "0x30644e72e131a0295e6dd9e7e0acccb0c28f069fbb966e3de4bd44e5607cfd48"
 #else
@@ -44,12 +45,35 @@ struct BnEngine {
 	typedef mcl::G1 Point;
 	typedef mcl::G2 G2; // the pairing partner (for KZG)
 	// the generator : (1, 2) of BN254 or (-1, 1) of BN382
+#if MCL_USE_GRUMPKIN != 0
 	static const Point& getBasePoint() { return mcl::getG1basePoint(); }
+#else
+	// mcl does not fix the generator if MCL_USE_GRUMPKIN=0 (call this after init)
+	static const Point& getBasePoint()
+	{
+		static const Point P = makeBasePoint();
+		return P;
+	}
+	static Point makeBasePoint()
+	{
+		Point P;
+		bool b;
+#if MNOVA_CURVE == 1
+		P.set(&b, Base(1), Base(2));
+#else
+		P.set(&b, Base(-1), Base(1));
+#endif
+		assert(b);
+		if (!b) P.clear();
+		return P;
+	}
+#endif
 	// the GLV endomorphism of Point (the pair is checked by init). Used by the folding scalar (local::challengeToGLVScalar).
 	static const Scalar& glvLambda() { static const Scalar v(MNOVA_GLV_LAMBDA); return v; }
 	static const Base& glvBeta() { static const Base v(MNOVA_GLV_BETA); return v; }
 };
 
+#if MCL_USE_GRUMPKIN != 0
 // the Grumpkin side of the cycle : Grumpkin or Grumpkin382
 struct GrumpkinEngine {
 	typedef mcl::Fp Scalar;
@@ -60,6 +84,7 @@ struct GrumpkinEngine {
 	static const Scalar& glvLambda() { static const Scalar v(MNOVA_GLV_BETA); return v; }
 	static const Base& glvBeta() { static const Base v(MNOVA_GLV_LAMBDA); return v; }
 };
+#endif
 
 namespace local {
 
@@ -81,13 +106,25 @@ inline bool checkGLV()
 
 /*
 	initialize the cycle fixed by MCL_USE_GRUMPKIN (Fp, Fr, G1, G2, GT of the BN curve and GG), and register the thread pool to the MSM of mcl
+	MCL_USE_GRUMPKIN=0 : initialize only the BN curve (MNOVA_CURVE)
 */
 inline void init(bool *pb)
 {
+#if MCL_USE_GRUMPKIN != 0
 	mcl::initGrumpkin(pb);
 	if (!*pb) return;
 	registerMclParallelFor();
 	*pb = local::checkGLV<BnEngine>() && local::checkGLV<GrumpkinEngine>();
+#else
+#if MNOVA_CURVE == 1
+	mcl::initPairing(pb, mcl::BN_SNARK1);
+#else
+	mcl::initPairing(pb, mcl::BN382);
+#endif
+	if (!*pb) return;
+	registerMclParallelFor();
+	*pb = local::checkGLV<BnEngine>();
+#endif
 }
 
 namespace local {

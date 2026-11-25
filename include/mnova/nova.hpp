@@ -17,6 +17,10 @@
 	- the IVC proof is (U_primary, W_primary), (u_primary, w_primary), (U_EC, W_EC).
 	The hashes are Poseidon over E1::Scalar truncated to HASH_BIT bits.
 */
+#include <mnova/config.hpp>
+#if MCL_USE_GRUMPKIN == 0
+	#error "mnova/nova.hpp (the IVC) requires the 2-cycle : MCL_USE_GRUMPKIN=1 or 2"
+#endif
 #include <mnova/gadget.hpp>
 #include <mnova/kzg.hpp>
 #include <stdint.h>

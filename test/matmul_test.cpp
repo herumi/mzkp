@@ -345,6 +345,7 @@ CYBOZU_TEST_AUTO(argumentIPA)
 		testArgument<MA, mcl::G1, mcl::Fr>("IPA", ck, 2, 2, 1);
 		testArgument<MA, mcl::G1, mcl::Fr>("IPA", ck, 1, 4, 2);
 	}
+#if MCL_USE_GRUMPKIN != 0
 	{
 		CommitmentKey<mcl::GG> ck;
 		ck.setup("matmul", 64);
@@ -352,6 +353,7 @@ CYBOZU_TEST_AUTO(argumentIPA)
 		testArgument<MA, mcl::GG, mcl::Fp>("IPA Grumpkin", ck, 3, 5, 7);
 		testArgument<MA, mcl::GG, mcl::Fp>("IPA Grumpkin", ck, 8, 8, 1);
 	}
+#endif
 }
 
 template<class HK>

@@ -498,12 +498,14 @@ CYBOZU_TEST_AUTO(argumentIPA)
 		ck.setup("mlp", 1024);
 		testAll<MLPArgumentT<BnEngine>, mcl::G1, mcl::Fr>("IPA", ck);
 	}
+#if MCL_USE_GRUMPKIN != 0
 	{
 		CommitmentKey<mcl::GG> ck;
 		ck.setup("mlp", 1024);
 		const LayerDef def[] = { { 6, true }, { 3, false } };
 		testMLP<MLPArgumentT<GrumpkinEngine>, mcl::GG, mcl::Fp>("IPA Grumpkin", ck, 5, def, 2, 4, 3);
 	}
+#endif
 }
 
 template<class HK>

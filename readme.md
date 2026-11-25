@@ -32,6 +32,19 @@ make test MCL_USE_GRUMPKIN=2
 - circom (`mnova/circom.hpp`) is not supported because circom has no prime of this cycle.
 - There is no ceremony for BN382. `bin/gen_ptau.exe power` (`sample/gen_ptau.cpp`) writes an INSECURE `.ptau` file (`ptau382_insecure_<power>.ptau`, tau is known to whoever ran it) which `-ptau` of the samples and `KZGSRS::loadPtau` read. Replace it with the result of a ceremony for a real use.
 
+### Without the cycle
+
+`make MCL_USE_GRUMPKIN=0` uses only the BN curve (BN254, or BN382 with `MCL_FP_BIT=384`) and mcl without the class `GG`. The parts which do not need the partner curve are available : `DirectSNARK`, `HiddenInputSNARK`, the Spartan / IPA / HyperKZG arguments and the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, `bbs.hpp`, ...).
+
+```
+make test MCL_USE_GRUMPKIN=0
+make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384
+```
+
+- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API (`lib/libmnova.a`) are not available. `mnova.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
+- `MNOVA_CURVE` (1 : BN254, 2 : BN382) of `include/mnova/config.hpp` tells the BN curve.
+- The proofs of `DirectSNARK` are compatible with those of the cycle of the same BN curve (the generator, the commitment keys and the transcripts are the same).
+
 ## C++ API
 
 ```cpp

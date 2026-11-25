@@ -488,12 +488,14 @@ CYBOZU_TEST_AUTO(argumentIPA)
 		ck.setup("cnn", 2048);
 		testAll<CNNArgumentT<BnEngine>, mcl::G1, mcl::Fr>("IPA", ck);
 	}
+#if MCL_USE_GRUMPKIN != 0
 	{
 		CommitmentKey<mcl::GG> ck;
 		ck.setup("cnn", 2048);
 		const LayerDef def[] = { { 'c', 3, 3, 3, true }, { 'p', 0, 0, 0, false }, { 'd', 4, 0, 0, true }, { 'd', 2, 0, 0, false } };
 		testCNN<CNNArgumentT<GrumpkinEngine>, mcl::GG, mcl::Fp>("IPA Grumpkin", ck, TensorShape(2, 6, 6), def, 4, 4, 3);
 	}
+#endif
 }
 
 template<class HK>
