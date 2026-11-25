@@ -28,6 +28,7 @@
 #include <mnova/spartan/snark.hpp>
 #include <mnova/spartan/ppsnark.hpp>
 #include <mnova/spartan/hyperkzg.hpp>
+#include <mnova/spartan/zksnark.hpp>
 
 namespace mnova {
 
@@ -94,6 +95,23 @@ struct DirectPublicParamsT {
 		shape = s;
 		return setupKey(&srs, preprocessing);
 	}
+	/*
+		setup for DirectSNARKZT with rowBits or more : the Pedersen key has only the generators of a row (2^-rowBits of the padded number of variables).
+		The other SNARKs can not use these parameters.
+	*/
+	bool setupRows(const Circuit<F>& c, size_t rowBits)
+	{
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false; // the values may be dummy
+		if (!c.synthesize(cs)) return false;
+		if (!cs.getShape(shape)) return false;
+		return setupRowsKey(rowBits);
+	}
+	bool setupRows(const R1CSShape<F>& s, size_t rowBits)
+	{
+		shape = s;
+		return setupRowsKey(rowBits);
+	}
 	bool isKZG() const { return ck.isKZG(); }
 	// the number of generators of the commitment key (the padded size, or sparkSize() if preprocessing)
 	size_t keySize(bool preprocessing) const
@@ -125,6 +143,17 @@ private:
 		} else {
 			ck.setup("mnova.direct.ck", n);
 		}
+		computeDigest();
+		return true;
+	}
+	bool setupRowsKey(size_t rowBits)
+	{
+		if (shape.numCons == 0 || shape.numVars == 0) return false;
+		const size_t numVarsP = local::nextPow2(shape.numVars);
+		if (shape.numIO + 1 > numVarsP) return false;
+		if ((size_t(1) << rowBits) >= numVarsP) return false;
+		const size_t C = numVarsP >> rowBits;
+		ck.setup("mnova.direct.ck", C < 4 ? 4 : C);
 		computeDigest();
 		return true;
 	}
@@ -383,6 +412,110 @@ public:
 	}
 };
 
+/*
+	DirectSNARK with ZkR1CSSNARK (spartan/zksnark.hpp) : the witness is not folded with a random pair of the size of the circuit.
+	The statement, the public parameters and the keys are those of DirectSNARKT<E, RelaxedR1CSSNARK<E, EE> >.
+	The proof is larger by the folded messages of the sum-checks.
+*/
+template<class E, class EE = IPA<typename E::Point> >
+struct DirectSNARKZT {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef DirectPublicParamsT<E> PP;
+	typedef ZkR1CSSNARK<E, EE> S;
+
+	struct ProverKey {
+		typename S::ProverKey pk;
+	};
+	struct VerifierKey {
+		typename S::VerifierKey vk;
+	};
+
+	// the proof
+	std::vector<G> commW; // the commitments of the rows of the witness (blinded), 2^rowBits points
+	typename S::Proof snark;
+
+	/*
+		rowBits : the witness is committed by 2^rowBits rows (see spartan/zksnark.hpp). 0 is one commitment.
+		pp of setup has enough generators for any rowBits, and that of setupRows(c, rowBits) has those for rowBits or more.
+	*/
+	static bool setup(ProverKey& pk, VerifierKey& vk, const PP& pp, size_t rowBits = 0)
+	{
+		return S::setup(pk.pk, vk.vk, pp.ck, pp.shape, rowBits);
+	}
+	// prove : the circuit c holds the values of the public inputs and the private witness. X (optional) receives the public inputs
+	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0)
+	{
+		R1CSInstance<E> u;
+		R1CSWitness<E> w;
+		{
+			ConstraintSystem<F> cs(false);
+			if (!c.synthesize(cs)) return false;
+			if (!cs.ok) return false;
+			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
+			cs.getWitness(w.W, u.X);
+		}
+		if (X) *X = u.X;
+		return proveStrict(pp, pk, w.W, u.X, 0);
+	}
+	/*
+		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape
+		return false if (W, X) does not satisfy the shape
+		rW (optional) : the blinding factors of commW (2^rowBits elements), which must be uniformly random and used only once
+	*/
+	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, const std::vector<F> *rW = 0)
+	{
+		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
+		return proveStrict(pp, pk, W, X, rW);
+	}
+private:
+	bool proveStrict(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, const std::vector<F> *rW)
+	{
+		const size_t numRows = size_t(1) << pk.pk.rowBits;
+		std::vector<F> r;
+		if (rW) {
+			if (rW->size() != numRows) return false;
+			r = *rW;
+		} else {
+			r.resize(numRows);
+			for (size_t i = 0; i < numRows; i++) r[i].setByCSPRNG();
+		}
+		if (!S::commitRows(commW, pp.ck, W, pk.pk.S.numVars, pk.pk.rowBits, r)) return false;
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, commW, X, W, r);
+	}
+public:
+	// verify the proof with the public inputs X
+	bool verify(const VerifierKey& vk, const PP& pp, const std::vector<F>& X) const
+	{
+		return S::verify(snark, vk.vk, pp.ck, commW, X);
+	}
+	bool operator==(const DirectSNARKZT& rhs) const { return commW == rhs.commW && snark == rhs.snark; }
+	static constexpr uint32_t MAGIC = 0x7a64766e; // "nvdz"
+	static constexpr uint32_t VERSION = 1;
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeVec(commW);
+		snark.save(w);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		DirectSNARKZT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		r.readVec(t.commW);
+		t.snark.load(r);
+		if (!r.ok) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
+};
+
 typedef DirectPublicParamsT<BnEngine> DirectPublicParams;
 // Pedersen + IPA (no trusted setup)
 typedef DirectSNARKT<BnEngine> DirectSNARK;
@@ -395,5 +528,8 @@ typedef DirectSNARKPPc1 DirectSNARKPP;
 // the same with HyperKZGc2 (the opening by two commitments : the prover has one more MSM, the verifier has one Miller loop less)
 typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKKZGc2;
 typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKPPc2;
+// ZkR1CSSNARK : the sum-checks run on the original witness (Pedersen + IPA, and HyperKZG)
+typedef DirectSNARKZT<BnEngine> DirectSNARKZ;
+typedef DirectSNARKZT<BnEngine, HyperKZGc1<BnEngine> > DirectSNARKZKZG;
 
 } // mnova

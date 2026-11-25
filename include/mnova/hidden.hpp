@@ -311,4 +311,97 @@ typedef HiddenInputSNARKT<BnEngine> HiddenInputSNARK;
 // HyperKZG (DirectPublicParams::setupKZG) ; hk is still a Pedersen key
 typedef HiddenInputSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > HiddenInputSNARKKZG;
 
+/*
+	HiddenInputSNARK with ZkR1CSSNARK (spartan/zksnark.hpp) : the same statement (X_pub, commX = Com_hk(X_hid ; rX)).
+	The hidden inputs are a segment of the messages of the sum-checks (see the header of zksnark.hpp), so the witness is not folded with a random pair.
+	rowBits of setup is that of DirectSNARKZT.
+*/
+template<class E, class EE = IPA<typename E::Point> >
+struct HiddenInputSNARKZT {
+	typedef typename E::Scalar F;
+	typedef typename E::Point G;
+	typedef DirectPublicParamsT<E> PP;
+	typedef ZkR1CSSNARK<E, EE> S;
+	typedef DirectSNARKZT<E, EE> Direct;
+	typedef typename Direct::ProverKey ProverKey;
+	typedef typename Direct::VerifierKey VerifierKey;
+	typedef CommitmentKey<G> HK;
+
+	// the proof
+	std::vector<G> commW; // the commitments of the rows of the witness (blinded)
+	typename S::Proof snark;
+
+	static bool setup(ProverKey& pk, VerifierKey& vk, const PP& pp, size_t rowBits = 0)
+	{
+		return Direct::setup(pk, vk, pp, rowBits);
+	}
+	/*
+		prove : the circuit c holds the values of the public inputs and the private witness
+		The last hk.size() public inputs are hidden.
+		rX : the blinding factor of commX (uniformly random)
+		Xpub (optional) receives the public inputs which are not hidden
+		commX (optional) receives Com_hk(X_hid ; rX)
+	*/
+	bool prove(const PP& pp, const ProverKey& pk, const HK& hk, const Circuit<F>& c, const F& rX, std::vector<F> *Xpub = 0, G *commX = 0)
+	{
+		const size_t k = hk.size();
+		if (k == 0 || k > pp.shape.numIO) return false;
+		std::vector<F> W, X;
+		{
+			ConstraintSystem<F> cs(false);
+			if (!c.synthesize(cs)) return false;
+			if (!cs.ok) return false;
+			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
+			cs.getWitness(W, X);
+		}
+		const size_t numPub = X.size() - k;
+		if (Xpub) Xpub->assign(X.begin(), X.begin() + numPub);
+		typename S::HiddenInput hid;
+		hid.hk = &hk;
+		hid.rX = rX;
+		if (!hk.commit(hid.commX, X.data() + numPub, k, rX)) return false;
+		if (commX) *commX = hid.commX;
+		const size_t numRows = size_t(1) << pk.pk.rowBits;
+		std::vector<F> r(numRows);
+		for (size_t i = 0; i < numRows; i++) r[i].setByCSPRNG();
+		if (!S::commitRows(commW, pp.ck, W, pk.pk.S.numVars, pk.pk.rowBits, r)) return false;
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, commW, X, W, r, 0, &hid);
+	}
+	// verify the proof with the public inputs Xpub and the commitment commX of the hidden inputs
+	bool verify(const VerifierKey& vk, const PP& pp, const HK& hk, const std::vector<F>& Xpub, const G& commX) const
+	{
+		typename S::HiddenInput hid;
+		hid.hk = &hk;
+		hid.commX = commX;
+		return S::verify(snark, vk.vk, pp.ck, commW, Xpub, &hid);
+	}
+	bool operator==(const HiddenInputSNARKZT& rhs) const { return commW == rhs.commW && snark == rhs.snark; }
+	static constexpr uint32_t MAGIC = 0x7a68766e; // "nvhz"
+	static constexpr uint32_t VERSION = 1;
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeU32(MAGIC);
+		w.writeU32(VERSION);
+		w.writeVec(commW);
+		snark.save(w);
+		return w.ok ? w.pos : 0;
+	}
+	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		HiddenInputSNARKZT t;
+		local::Reader r(buf, bufSize);
+		if (r.readU32() != MAGIC) return 0;
+		if (r.readU32() != VERSION) return 0;
+		r.readVec(t.commW);
+		t.snark.load(r);
+		if (!r.ok) return 0;
+		*this = std::move(t);
+		return r.pos;
+	}
+};
+
+typedef HiddenInputSNARKZT<BnEngine> HiddenInputSNARKZ;
+
 } // mnova

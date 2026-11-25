@@ -22,8 +22,11 @@ namespace mnova {
 	EE : the evaluation argument (IPA<G> or HyperKZG<E>) with
 	ProverKey, VerifierKey, Proof, setup(pk, vk, ck), prove(proof, ck, pk, T, comm, poly, point, eval), verify(vk, ck, T, comm, point, eval, proof)
 */
+template<class E, class EE> struct ZkR1CSSNARK;
+
 template<class E, class EE = IPA<typename E::Point> >
 struct RelaxedR1CSSNARK {
+	friend struct ZkR1CSSNARK<E, EE>; // spartan/zksnark.hpp uses accumulateABC and evaluateMatrices
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef MultilinearPoly<F> MP;
