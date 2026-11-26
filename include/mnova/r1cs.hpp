@@ -344,6 +344,29 @@ inline void updateVec(cybozu::Sha256& h, const std::vector<T>& v)
 	sparse matrix in the CSR format
 	numCols is the length of the vector z
 */
+namespace local {
+
+/*
+	acc += v x, without the multiplication if v = 1 or -1 (minusOne = -1)
+	About half of the nonzeros of the R1CS matrices of the bit-oriented circuits are 1 or -1 (SHA-256 : 49.6 %, all of C).
+	The values are compared by the representation, which is unique (mcl keeps the reduced Montgomery form).
+*/
+template<class F>
+inline void addMulSmall(F& acc, const F& v, const F& x, const F& minusOne)
+{
+	if (memcmp(&v, &F::one(), sizeof(F)) == 0) {
+		acc += x;
+	} else if (memcmp(&v, &minusOne, sizeof(F)) == 0) {
+		acc -= x;
+	} else {
+		F t;
+		F::mul(t, v, x);
+		acc += t;
+	}
+}
+
+} // mnova::local
+
 template<class F>
 struct SparseMatrix {
 	uint32_t numRows;
@@ -391,14 +414,13 @@ struct SparseMatrix {
 	// y[numRows] = M z, z[numCols]
 	void mulVec(F *y, const F *z) const
 	{
+		const F minusOne = -1;
 		parallelFor(numRows, 1024, [&](size_t begin, size_t end, size_t) {
 			for (size_t r = begin; r < end; r++) {
 				F s;
 				s.clear();
 				for (uint32_t k = rowPtr[r]; k < rowPtr[r + 1]; k++) {
-					F t;
-					F::mul(t, val[k], z[colIdx[k]]);
-					s += t;
+					local::addMulSmall(s, val[k], z[colIdx[k]], minusOne);
 				}
 				y[r] = s;
 			}

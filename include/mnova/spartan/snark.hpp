@@ -377,16 +377,21 @@ struct RelaxedR1CSSNARK {
 	}
 private:
 	// out[col] += coef sum_{row in [begin, end)} eqRx[row] M[row][col]
+	// the nonzeros 1 and -1 are added without the multiplication (local::addMulSmall)
 	static void accumulate(F *out, const SparseMatrix<F>& M, const std::vector<F>& eqRx, const F& coef, size_t begin, size_t end)
 	{
-		F t;
+		const F minusOne = -1;
+		const bool coefIsOne = coef.isOne();
 		for (size_t row = begin; row < end; row++) {
 			F s;
-			F::mul(s, eqRx[row], coef);
+			if (coefIsOne) {
+				s = eqRx[row];
+			} else {
+				F::mul(s, eqRx[row], coef);
+			}
 			if (s.isZero()) continue;
 			for (uint32_t k = M.rowPtr[row]; k < M.rowPtr[row + 1]; k++) {
-				F::mul(t, M.val[k], s);
-				out[M.colIdx[k]] += t;
+				local::addMulSmall(out[M.colIdx[k]], M.val[k], s, minusOne);
 			}
 		}
 	}
@@ -453,6 +458,7 @@ private:
 		const size_t minRows = maxChunks <= 1 ? numRows : (numRows + maxChunks - 1) / maxChunks;
 		const SparseMatrix<F> *M[3] = { &S.A, &S.B, &S.C };
 		typedef local::Sum3<F> Sum3;
+		const F minusOne = -1;
 		const Sum3 acc = parallelSum<Sum3>(Sum3(), numRows, minRows, [&](size_t begin, size_t end, Sum3& sum) {
 			F t, s;
 			for (int j = 0; j < 3; j++) {
@@ -461,8 +467,7 @@ private:
 				for (size_t row = begin; row < end; row++) {
 					s.clear();
 					for (uint32_t k = m.rowPtr[row]; k < m.rowPtr[row + 1]; k++) {
-						F::mul(t, m.val[k], Ty[m.colIdx[k]]);
-						s += t;
+						local::addMulSmall(s, m.val[k], Ty[m.colIdx[k]], minusOne);
 					}
 					F::mul(t, s, Tx[row]);
 					out += t;
