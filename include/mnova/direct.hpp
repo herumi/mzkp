@@ -449,15 +449,25 @@ struct DirectSNARKZT {
 	{
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
+		// Az, Bz and Cz are taken from the synthesis (the buffers have the padded size, so that the prover does not reallocate them)
+		R1CSProducts<F> abc;
 		{
 			ConstraintSystem<F> cs(false);
+			const size_t padded = pk.pk.S.numCons;
+			local::poolTake(abc.Az, padded);
+			local::poolTake(abc.Bz, padded);
+			local::poolTake(abc.Cz, padded);
+			abc.Az.clear();
+			abc.Bz.clear();
+			abc.Cz.clear();
+			cs.rec = &abc;
 			if (!c.synthesize(cs)) return false;
 			if (!cs.ok) return false;
 			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
 			cs.getWitness(w.W, u.X);
 		}
 		if (X) *X = u.X;
-		return proveStrict(pp, pk, w.W, u.X, 0);
+		return proveStrict(pp, pk, w.W, u.X, 0, &abc);
 	}
 	/*
 		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape
@@ -470,7 +480,7 @@ struct DirectSNARKZT {
 		return proveStrict(pp, pk, W, X, rW);
 	}
 private:
-	bool proveStrict(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, const std::vector<F> *rW)
+	bool proveStrict(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, const std::vector<F> *rW, R1CSProducts<F> *abc = 0)
 	{
 		const size_t numRows = size_t(1) << pk.pk.rowBits;
 		std::vector<F> r;
@@ -482,7 +492,7 @@ private:
 			for (size_t i = 0; i < numRows; i++) r[i].setByCSPRNG();
 		}
 		if (!S::commitRows(commW, pp.ck, W, pk.pk.S.numVars, pk.pk.rowBits, r)) return false;
-		return S::prove(snark, pp.ck, pk.pk, pp.shape, commW, X, W, r);
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, commW, X, W, r, abc);
 	}
 public:
 	// verify the proof with the public inputs X

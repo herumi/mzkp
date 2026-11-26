@@ -236,9 +236,14 @@ public:
 	bool recordShape;
 	bool checkSat;
 	bool ok;
+	/*
+		if it is set, enforce appends the values of a, b and c to rec->Az, Bz and Cz :
+		they are Az, Bz and Cz of the shape of the same synthesize code (the rows are in the order of enforce)
+	*/
+	R1CSProducts<F> *rec;
 
 	explicit ConstraintSystem(bool _recordShape = true)
-		: numCons_(0), recordShape(_recordShape), checkSat(true), ok(true)
+		: numCons_(0), recordShape(_recordShape), checkSat(true), ok(true), rec(0)
 	{
 		savedTrackTerms_ = Lin<F>::trackTerms();
 		Lin<F>::trackTerms() = _recordShape;
@@ -300,6 +305,11 @@ public:
 			F t;
 			F::mul(t, a.value, b.value);
 			if (t != c.value) ok = false;
+		}
+		if (rec) {
+			rec->Az.push_back(a.value);
+			rec->Bz.push_back(b.value);
+			rec->Cz.push_back(c.value);
 		}
 		if (recordShape) {
 			addRow(0, a);
