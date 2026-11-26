@@ -257,6 +257,60 @@ CYBOZU_TEST_AUTO(sumcheckQuad)
 	CYBOZU_TEST_EQUAL(evals[0] * evals[1], e);
 }
 
+/*
+	the inner sum-check with the lengths of the nonzero prefixes : the proof and the evaluations are the same as those without the lengths
+*/
+CYBOZU_TEST_AUTO(sumcheckQuadSparse)
+{
+	for (size_t n = 1; n <= 11; n++) {
+		const size_t h = size_t(1) << (n - 1);
+		const size_t loTbl[] = { 0, 1, h / 2, h * 3 / 4 + 1, h - 1, h, h + 100 };
+		const size_t hiTbl[] = { 0, 1, 3, h / 2, h, size_t(-1) };
+		for (size_t a = 0; a < CYBOZU_NUM_OF_ARRAY(loTbl); a++) {
+			for (size_t b = 0; b < CYBOZU_NUM_OF_ARRAY(hiTbl); b++) {
+				const size_t lo = loTbl[a], hi = hiTbl[b];
+				MultilinearPoly<F> A, B;
+				randPoly(A, n);
+				randPoly(B, n);
+				for (size_t i = 0; i < h; i++) {
+					if (i >= lo) {
+						A.Z[i].clear();
+						B.Z[i].clear();
+					}
+					if (i >= hi) {
+						A.Z[h + i].clear();
+						B.Z[h + i].clear();
+					}
+				}
+				F claim;
+				claim.clear();
+				for (size_t i = 0; i < A.size(); i++) claim += A.Z[i] * B.Z[i];
+				SumcheckProof<F> proof[2];
+				F evals[2][2];
+				for (int k = 0; k < 2; k++) {
+					MultilinearPoly<F> A2 = A, B2 = B;
+					std::vector<F> r;
+					Transcript<F> tp("sc");
+					if (k == 0) {
+						CYBOZU_TEST_ASSERT(proof[k].proveQuadProd(r, evals[k], claim, A2, B2, tp));
+					} else {
+						CYBOZU_TEST_ASSERT(proof[k].proveQuadProd(r, evals[k], claim, A2, B2, tp, lo, hi));
+					}
+					CYBOZU_TEST_EQUAL(evals[k][0], A.evaluate(r));
+					CYBOZU_TEST_EQUAL(evals[k][1], B.evaluate(r));
+					Transcript<F> tv("sc");
+					F e;
+					std::vector<F> r2;
+					CYBOZU_TEST_ASSERT(proof[k].verify(e, r2, claim, n, 2, tv));
+					CYBOZU_TEST_ASSERT(r == r2);
+					CYBOZU_TEST_EQUAL(evals[k][0] * evals[k][1], e);
+				}
+				CYBOZU_TEST_ASSERT(proof[0].polys == proof[1].polys);
+			}
+		}
+	}
+}
+
 CYBOZU_TEST_AUTO(sumcheckBatch)
 {
 	// two polynomials of different sizes

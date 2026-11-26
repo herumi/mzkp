@@ -380,8 +380,14 @@ public:
 	}
 	/*
 		inner sum-check : sum_y A(y) B(y) = claim (degree 2). evals = (A(r), B(r))
+		loLen, hiLen (optional) : the caller guarantees that both tables are zero outside of the two prefixes,
+		A.Z[i] = B.Z[i] = 0 for loLen <= i < h and for h + hiLen <= i < 2 h, where h is the half of the size.
+		(z = (W, u, X) of Spartan : loLen = the number of the variables before the padding, hiLen = 1 + numIO.)
+		The zeros are not read : the loops run over the nonzero prefix, a pair with the zero upper element needs one multiplication
+		for the two sums (the product of the differences is the product of the lower elements) and one for the binding.
+		The proof is the same as that without the lengths.
 	*/
-	bool proveQuadProd(std::vector<F>& r, F evals[2], const F& claim, MP& A, MP& B, Transcript<F>& T)
+	bool proveQuadProd(std::vector<F>& r, F evals[2], const F& claim, MP& A, MP& B, Transcript<F>& T, size_t loLen = size_t(-1), size_t hiLen = size_t(-1))
 	{
 		if (A.size() != B.size() || A.size() == 0) return false;
 		const size_t n = A.numVars();
@@ -389,26 +395,82 @@ public:
 		F cur = claim;
 		r.resize(n);
 		if (A.size() != (size_t(1) << n)) return false;
+		// the nonzero prefixes of the lower / upper half of the current tables (LO, HI) and of the tables before the last binding (pLO, pHI)
+		size_t LO = (std::min)(loLen, A.size() / 2);
+		size_t HI = (std::min)(hiLen, A.size() / 2);
+		size_t pLO = 0, pHI = 0;
+#ifndef NDEBUG
+		for (size_t i = 0; i < A.size() / 2; i++) {
+			if (i >= LO) assert(A.Z[i].isZero() && B.Z[i].isZero());
+			if (i >= HI) assert(A.Z[A.size() / 2 + i].isZero() && B.Z[A.size() / 2 + i].isZero());
+		}
+#endif
 		// the tables are bound to r[j - 1] by the loop of the round j as proveCubicWithEq
 		for (size_t j = 0; j < n; j++) {
 			const size_t half = size_t(1) << (n - 1 - j);
 			const bool bind = j > 0;
 			const F *rPrev = bind ? &r[j - 1] : 0;
+			F omr; // 1 - r[j - 1]
+			if (bind) {
+				// the bound table has max(pLO, pHI) nonzeros
+				pLO = LO;
+				pHI = HI;
+				const size_t len = (std::max)(pLO, pHI);
+				LO = (std::min)(len, half);
+				HI = len > half ? len - half : 0;
+				omr = 1;
+				omr -= *rPrev;
+			}
 			F *az = A.Z.data();
 			F *bz = B.Z.data();
-			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+			/*
+				bind the element e of the new table (size 2 half) : z[e] <- z[e] + r (z[2 half + e] - z[e])
+				z[2 half + e] = 0 if e >= pHI and z[e] = 0 if e >= pLO
+			*/
+			auto bindOne = [&](F *z, size_t e) {
+				F t;
+				if (e < pHI) {
+					if (e < pLO) {
+						F::sub(t, z[2 * half + e], z[e]);
+						t *= *rPrev;
+						z[e] += t;
+					} else {
+						F::mul(z[e], z[2 * half + e], *rPrev);
+					}
+				} else if (e < pLO) {
+					z[e] *= omr;
+				}
+			};
+			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), (std::max)(LO, HI), local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 				F t, dA, dB;
 				for (size_t i = begin; i < end; i++) {
 					if (bind) {
-						local::bindPair(az, i, half, *rPrev);
-						local::bindPair(bz, i, half, *rPrev);
+						bindOne(az, i);
+						bindOne(bz, i);
+						if (i < HI) {
+							bindOne(az, half + i);
+							bindOne(bz, half + i);
+						}
 					}
-					F::mul(t, az[i], bz[i]);
-					s.v[0] += t;
-					F::sub(dA, az[half + i], az[i]);
-					F::sub(dB, bz[half + i], bz[i]);
-					F::mul(t, dA, dB);
-					s.v[1] += t;
+					if (i < HI) {
+						if (i < LO) {
+							F::mul(t, az[i], bz[i]);
+							s.v[0] += t;
+							F::sub(dA, az[half + i], az[i]);
+							F::sub(dB, bz[half + i], bz[i]);
+							F::mul(t, dA, dB);
+							s.v[1] += t;
+						} else {
+							// the lower elements are zero
+							F::mul(t, az[half + i], bz[half + i]);
+							s.v[1] += t;
+						}
+					} else {
+						// the upper elements are zero : (-a)(-b) = a b
+						F::mul(t, az[i], bz[i]);
+						s.v[0] += t;
+						s.v[1] += t;
+					}
 				}
 			});
 			const F& e0 = acc.v[0];

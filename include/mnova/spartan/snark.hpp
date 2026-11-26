@@ -242,7 +242,7 @@ struct RelaxedR1CSSNARK {
 		MP pABC(std::move(ABC)), pZ(std::move(z));
 		std::vector<F> ry;
 		F evalsInner[2];
-		if (!proof.scInner.proveQuadProd(ry, evalsInner, claimInner, pABC, pZ, T)) return false;
+		if (!proof.scInner.proveQuadProd(ry, evalsInner, claimInner, pABC, pZ, T, S0.numVars, size_t(S.numIO) + 1)) return false;
 		assert(ry.size() == ny);
 		// W~(ry[1..])
 		MP::evaluateWith(proof.evalW, padW, numVars, ry.data() + 1, nvLog);

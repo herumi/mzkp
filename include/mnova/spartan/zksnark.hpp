@@ -456,7 +456,7 @@ struct ZkR1CSSNARK {
 			F evalsInner[2];
 			SumcheckProof<F> sc;
 			T.setHook(&hook);
-			const bool b = sc.proveQuadProd(ry, evalsInner, claimInner, pABC, pZ, T);
+			const bool b = sc.proveQuadProd(ry, evalsInner, claimInner, pABC, pZ, T, S0.numVars, size_t(S.numIO) + 1);
 			T.setHook(0);
 			if (!b) return false;
 			evM = evalsInner[0];
