@@ -267,6 +267,57 @@ static bool setupKZG(DirectPublicParams& pp, const Circuit<F>& c)
 	return pp.setupKZG(c, srs);
 }
 
+// the rows of commitRows are the Pedersen commitments of the rows for any mixture of 0, 1, -1 and the other values
+CYBOZU_TEST_AUTO(commitRows)
+{
+	typedef ZkR1CSSNARK<E> S;
+	const size_t rowBits = 3;
+	const size_t R = size_t(1) << rowBits;
+	const size_t C = 32;
+	CommitmentKey<G> ck;
+	CYBOZU_TEST_ASSERT(ck.setup("commitRows", C));
+	// the kind of the rows : all 0, all 1, 0 / 1, mostly 0 / 1, mostly others, all others, small values, a short row of 0 / 1 / -1
+	const size_t n = R * C - 5;
+	std::vector<F> W(n);
+	for (size_t i = 0; i < n; i++) {
+		const size_t row = i / C, j = i % C;
+		F& x = W[i];
+		switch (row) {
+		case 0: x.clear(); break;
+		case 1: x = 1; break;
+		case 2: x = int(j * 7 % 3 == 0); break;
+		case 3: if (j % 8 == 5) x.setByCSPRNG(); else x = int(j & 1); break;
+		case 4: if (j % 8 == 5) x = int(j & 1); else x.setByCSPRNG(); break;
+		case 5: x.setByCSPRNG(); break;
+		case 6: x = int(j % 5); break;
+		default: if (j % 4 == 0) x = -1; else x = int(j % 2); break;
+		}
+	}
+	std::vector<F> blind(R);
+	for (size_t i = 0; i < R; i++) blind[i].setByCSPRNG();
+	const size_t savedThreads = getNumThreads();
+	for (int threads = 1; threads <= 16; threads *= 4) {
+		// R >= threads : a serial MSM for a row, R < threads : a parallel MSM
+		setNumThreads(threads);
+		std::vector<G> rows;
+		CYBOZU_TEST_ASSERT(S::commitRows(rows, ck, W, n, rowBits, blind));
+		CYBOZU_TEST_EQUAL(rows.size(), R);
+		for (size_t i = 0; i < R; i++) {
+			const size_t len = std::min(C, n - i * C);
+			G P, t;
+			P.clear();
+			for (size_t j = 0; j < len; j++) {
+				G::mul(t, ck.gen[j], W[i * C + j]);
+				P += t;
+			}
+			G::mul(t, ck.h, blind[i]);
+			P += t;
+			CYBOZU_TEST_EQUAL(rows[i], P);
+		}
+	}
+	setNumThreads(savedThreads);
+}
+
 CYBOZU_TEST_AUTO(cubic)
 {
 	CubicCircuit c;
