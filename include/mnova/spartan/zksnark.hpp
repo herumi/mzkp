@@ -154,49 +154,6 @@ struct ZkR1CSSNARK {
 		return EE::setup(pk.ee, vk.ee, ck);
 	}
 	/*
-		out = sum_i w[i] gen[i] (serial)
-		Most of the witness of a circuit is 0, 1 or -1, and a few large values in a row make the whole row an MSM of large scalars.
-		So the generators of 1 are added, those of -1 are subtracted, 0 is skipped and only the others go to the MSM.
-		gs, ss : the work area
-	*/
-	static void rowMSM(G& out, const G *gen, const F *w, size_t len, std::vector<G>& gs, std::vector<F>& ss)
-	{
-		F minusOne;
-		F::neg(minusOne, F::one());
-		size_t numOther = 0;
-		for (size_t j = 0; j < len; j++) {
-			if (!w[j].isZero() && !w[j].isOne() && w[j] != minusOne) numOther++;
-		}
-		if (numOther > len / 2) {
-			// not worth splitting
-			G::mulVecConstRefPar(out, gen, w, len, 0, mcl::ec::ParallelFor::seq());
-			return;
-		}
-		gs.clear();
-		ss.clear();
-		G pos, neg;
-		pos.clear();
-		neg.clear();
-		for (size_t j = 0; j < len; j++) {
-			if (w[j].isZero()) continue;
-			if (w[j].isOne()) {
-				pos += gen[j];
-			} else if (w[j] == minusOne) {
-				neg += gen[j];
-			} else {
-				gs.push_back(gen[j]);
-				ss.push_back(w[j]);
-			}
-		}
-		pos -= neg;
-		if (ss.empty()) {
-			out = pos;
-			return;
-		}
-		G::mulVecConstRefPar(out, gs.data(), ss.data(), ss.size(), 0, mcl::ec::ParallelFor::seq());
-		out += pos;
-	}
-	/*
 		the commitments of the rows of W0 (zero padded to numVars) : rows[i] = <W_i, G[0..C)> + blind[i] h
 		blind must have 2^rowBits elements (uniformly random and used only once)
 	*/
@@ -212,12 +169,11 @@ struct ZkR1CSSNARK {
 			// a thread for a row with the serial MSM
 			parallelFor(R, 1, [&](size_t begin, size_t end, size_t) {
 				G t;
-				std::vector<G> gs;
-				std::vector<F> ss;
 				for (size_t i = begin; i < end; i++) {
 					const size_t pos = i * C;
 					const size_t len = pos >= n0 ? 0 : std::min(C, n0 - pos);
-					rowMSM(rows[i], ck.gen.data(), w + (len ? pos : 0), len, gs, ss);
+					// mulVec of mcl handles 0, 1, -1 and the small values of the witness (the scalars are sorted by the bit size)
+					G::mulVecConstRefPar(rows[i], ck.gen.data(), w + (len ? pos : 0), len, 0, mcl::ec::ParallelFor::seq());
 					G::mul(t, ck.h, blind[i]);
 					rows[i] += t;
 				}

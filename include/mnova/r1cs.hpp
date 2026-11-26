@@ -524,11 +524,14 @@ struct CommitmentKey {
 			for (size_t i = begin; i < end; i++) {
 				if (!derive(p[i], label, i)) ok = false;
 			}
+			// affine generators : hashAndMapToG1 of BLS12-381 returns z != 1 and then mulVec of mcl normalizes a copy of them at every call
+			G::normalizeVec(p + begin, p + begin, end - begin);
 		});
 		if (!ok || !derive(h, label, n)) {
 			clear();
 			return false;
 		}
+		h.normalize();
 		return true;
 	}
 	/*
@@ -562,6 +565,7 @@ struct CommitmentKey {
 				return false;
 			}
 		}
+		G::normalizeVec(gen.data() + old, gen.data() + old, n - old);
 		return true;
 	}
 	/*
