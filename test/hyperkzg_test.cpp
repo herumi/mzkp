@@ -1,9 +1,9 @@
-#include <mnova/kzg.hpp>
+#include <mzkp/kzg.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 #include <stdlib.h>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 
 cybozu::XorShift g_rg;
@@ -124,7 +124,7 @@ CYBOZU_TEST_AUTO(ptauRoundTrip)
 	const uint32_t power = 4;
 	KZGSRS srs;
 	srs.setupInsecure((1u << (power + 1)) - 1);
-	const char *path = "/tmp/mnova_test_pot4.ptau";
+	const char *path = "/tmp/mzkp_test_pot4.ptau";
 	CYBOZU_TEST_ASSERT(srs.savePtau(path, power));
 	KZGSRS srs2;
 	CYBOZU_TEST_ASSERT(srs2.loadPtau(path, 1 << power));
@@ -136,8 +136,8 @@ CYBOZU_TEST_AUTO(ptauRoundTrip)
 	CYBOZU_TEST_EQUAL(srs2.tau3G2, srs.tau3G2);
 	CYBOZU_TEST_ASSERT(srs2.isValid());
 	// a file with less than four points of G2 can not be written
-	CYBOZU_TEST_ASSERT(!srs.savePtau("/tmp/mnova_test_pot1.ptau", 1));
-	remove("/tmp/mnova_test_pot1.ptau");
+	CYBOZU_TEST_ASSERT(!srs.savePtau("/tmp/mzkp_test_pot1.ptau", 1));
+	remove("/tmp/mzkp_test_pot1.ptau");
 	// too many points requested
 	CYBOZU_TEST_ASSERT(!srs2.loadPtau(path, 1 << (power + 1)));
 	// a broken file : flip a byte of a point
@@ -155,12 +155,12 @@ CYBOZU_TEST_AUTO(ptauRoundTrip)
 	remove(path);
 }
 
-// set MNOVA_PTAU=/path/to/powersOfTau28_hez_final_XX.ptau to test the loader with a real file
+// set MZKP_PTAU=/path/to/powersOfTau28_hez_final_XX.ptau to test the loader with a real file
 CYBOZU_TEST_AUTO(ptau)
 {
-	const char *path = getenv("MNOVA_PTAU");
+	const char *path = getenv("MZKP_PTAU");
 	if (path == 0) {
-		printf("skip ptau test (set MNOVA_PTAU)\n");
+		printf("skip ptau test (set MZKP_PTAU)\n");
 		return;
 	}
 	KZGSRS srs;
@@ -189,8 +189,8 @@ CYBOZU_TEST_AUTO(ptau)
 	printf("ptau ok : %s\n", path);
 }
 
-#include <mnova/spartan/hyperkzg.hpp>
-#include <mnova/spartan/ipa.hpp>
+#include <mzkp/spartan/hyperkzg.hpp>
+#include <mzkp/spartan/ipa.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 

@@ -1,10 +1,10 @@
-#include <mnova/spartan/ppsnark.hpp>
-#include <mnova/spartan/snark.hpp>
+#include <mzkp/spartan/ppsnark.hpp>
+#include <mzkp/spartan/snark.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 #include <stdio.h>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 
 cybozu::XorShift g_rg;
@@ -254,7 +254,7 @@ CYBOZU_TEST_AUTO(sumcheckBatched)
 	CYBOZU_TEST_ASSERT(e != expect);
 }
 
-#include <mnova/mnova.hpp>
+#include <mzkp/mzkp.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 

@@ -1,9 +1,9 @@
-#include <mnova/transcript.hpp>
-#include <mnova/spartan/poly.hpp>
+#include <mzkp/transcript.hpp>
+#include <mzkp/spartan/poly.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 
 cybozu::XorShift g_rg;
@@ -164,8 +164,8 @@ CYBOZU_TEST_AUTO(unipoly)
 	CYBOZU_TEST_EQUAL(d.evaluate(r), p.evaluate(r));
 }
 
-#include <mnova/spartan/sumcheck.hpp>
-#include <mnova/spartan/ipa.hpp>
+#include <mzkp/spartan/sumcheck.hpp>
+#include <mzkp/spartan/ipa.hpp>
 
 void randPoly(MultilinearPoly<F>& P, size_t n)
 {
@@ -452,8 +452,8 @@ CYBOZU_TEST_AUTO(ipa)
 	testIPA<BnEngine>(12);
 }
 
-#include <mnova/spartan/snark.hpp>
-#include <mnova/mnova.hpp>
+#include <mzkp/spartan/snark.hpp>
+#include <mzkp/mzkp.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>

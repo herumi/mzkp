@@ -1,14 +1,14 @@
-#include <mnova/mnova.hpp>
-#include <mnova/poly1305.hpp>
-#include <mnova/sha256.hpp>
-#include <mnova/direct.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/poly1305.hpp>
+#include <mzkp/sha256.hpp>
+#include <mzkp/direct.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <cybozu/xorshift.hpp>
 #include <string>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef Poly1305Gadget<F> Poly;

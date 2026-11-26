@@ -12,10 +12,10 @@
 	The verifier regenerates the (deterministic) public parameters and checks the proof for the salt, c and the DK (32 bytes) without the password
 	in a time independent of c.
 	-kzg or -ptau makes the compressed proof a HyperKZG one : -kzg uses an INSECURE SRS with a fixed tau (for the demo), -ptau loads the snarkjs .ptau file.
-	Note : the salt is at most 51 bytes. A password longer than 64 bytes is replaced by its SHA-256 (the key of HMAC), see mnova/pbkdf2.hpp.
+	Note : the salt is at most 51 bytes. A password longer than 64 bytes is replaced by its SHA-256 (the key of HMAC), see mzkp/pbkdf2.hpp.
 */
-#include <mnova/mnova.hpp>
-#include <mnova/pbkdf2.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/pbkdf2.hpp>
 #include <cybozu/option.hpp>
 #include <cybozu/mmap.hpp>
 #include <stdio.h>
@@ -26,7 +26,7 @@
 #include <fstream>
 #include <chrono>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Pbkdf2Sha256<F> Pbkdf2;
 
@@ -90,7 +90,7 @@ bool setup(PublicParams& pp, KZGSRS& srs, const Pbkdf2Sha256StepCircuit& step, c
 		if (strcmp(kzgArg, "kzg") == 0) {
 			// a fixed tau so that the prover and the verifier (separate processes) share the SRS : INSECURE, for the demo only
 			F tau;
-			tau.setHashOf("mnova pbkdf2 demo insecure tau", 30);
+			tau.setHashOf("mzkp pbkdf2 demo insecure tau", 29);
 			srs.setupInsecure(n, &tau);
 			printf("SRS             : INSECURE SRS of %zu points with a fixed tau (demo only)\n", n);
 		} else {

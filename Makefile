@@ -1,7 +1,7 @@
 MCL_DIR?=./src/mcl
 include $(MCL_DIR)/common.mk
 
-# the cycle of the curves : 1 = BN254 and Grumpkin, 2 = BN382 and Grumpkin382 (see include/mnova/config.hpp)
+# the cycle of the curves : 1 = BN254 and Grumpkin, 2 = BN382 and Grumpkin382 (see include/mzkp/config.hpp)
 # 0 = no cycle (only one pairing curve : BN254, BN382 if MCL_FP_BIT=384, BLS12-381 if MCL_FP_BIT=384 MCL_FR_BIT=256). The IVC and the C API are not built.
 # (to switch it, run make clean mcl_clean first or give another LIB_DIR / OBJ_DIR / EXE_DIR and MCL_LIB)
 MCL_USE_GRUMPKIN?=1
@@ -28,10 +28,10 @@ CFLAGS+=-I ./include -I $(MCL_DIR)/include
 CFLAGS+=$(CFLAGS_OPT_USER)
 LDFLAGS+=-lpthread
 
-MNOVA_LIB=$(LIB_DIR)/libmnova.a
-MNOVA_OBJ=$(OBJ_DIR)/mnova.o
+MZKP_LIB=$(LIB_DIR)/libmzkp.a
+MZKP_OBJ=$(OBJ_DIR)/mzkp.o
 
-TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mnova_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp zksnark_test.cpp
+TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mzkp_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp zksnark_test.cpp
 SAMPLE_SRC=hashchain.cpp sha256.cpp pbkdf2.cpp gen_ptau.cpp
 # circom.hpp supports only BN254
 ifeq ($(MCL_FP_BIT),384)
@@ -39,7 +39,7 @@ ifeq ($(MCL_FP_BIT),384)
 endif
 # the IVC (nova.hpp, compressed.hpp, pbkdf2.hpp, the gadgets of the partner curve) and the C API need the 2-cycle
 ifeq ($(MCL_USE_GRUMPKIN),0)
-  TEST_SRC:=$(filter-out nova_test.cpp compressed_test.cpp mnova_c_test.cpp gadget_test.cpp pbkdf2_test.cpp,$(TEST_SRC))
+  TEST_SRC:=$(filter-out nova_test.cpp compressed_test.cpp mzkp_c_test.cpp gadget_test.cpp pbkdf2_test.cpp,$(TEST_SRC))
   SAMPLE_SRC:=$(filter-out hashchain.cpp pbkdf2.cpp,$(SAMPLE_SRC))
 endif
 TEST_EXE=$(addprefix $(EXE_DIR)/,$(TEST_SRC:.cpp=.exe))
@@ -47,17 +47,17 @@ SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 
 ifeq ($(MCL_USE_GRUMPKIN),0)
 all:
-	@echo "MCL_USE_GRUMPKIN=0 : header only (lib/libmnova.a, the C API of the IVC, needs the 2-cycle)"
+	@echo "MCL_USE_GRUMPKIN=0 : header only (lib/libmzkp.a, the C API of the IVC, needs the 2-cycle)"
 else
-all: $(MNOVA_LIB)
+all: $(MZKP_LIB)
 endif
 
 $(MCL_LIB):
 	$(MAKE) -C $(MCL_DIR) lib/libmcl.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
 
-$(MNOVA_LIB): $(MNOVA_OBJ)
+$(MZKP_LIB): $(MZKP_OBJ)
 	$(MKDIR) $(LIB_DIR)
-	$(AR) $(ARFLAGS) $@ $(MNOVA_OBJ)
+	$(AR) $(ARFLAGS) $@ $(MZKP_OBJ)
 
 $(OBJ_DIR)/%.o: src/%.cpp
 	@$(MKDIR) $(OBJ_DIR)
@@ -75,9 +75,9 @@ $(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIB)
 	@$(MKDIR) $(EXE_DIR)
 	$(CXX) $< -o $@ $(MCL_LIB) $(LDFLAGS)
 
-$(EXE_DIR)/mnova_c_test.exe: $(OBJ_DIR)/mnova_c_test.o $(MNOVA_LIB) $(MCL_LIB)
+$(EXE_DIR)/mzkp_c_test.exe: $(OBJ_DIR)/mzkp_c_test.o $(MZKP_LIB) $(MCL_LIB)
 	@$(MKDIR) $(EXE_DIR)
-	$(CXX) $< -o $@ $(MNOVA_LIB) $(MCL_LIB) $(LDFLAGS)
+	$(CXX) $< -o $@ $(MZKP_LIB) $(MCL_LIB) $(LDFLAGS)
 
 sample: $(SAMPLE_EXE)
 

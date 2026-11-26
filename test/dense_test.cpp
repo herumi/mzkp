@@ -1,14 +1,14 @@
-#include <mnova/mnova.hpp>
-#include <mnova/spartan/dense.hpp>
-#include <mnova/spartan/hyperkzg.hpp>
-#include <mnova/kzg.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/spartan/dense.hpp>
+#include <mzkp/spartan/hyperkzg.hpp>
+#include <mzkp/kzg.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 #include <chrono>
 #include <stdio.h>
 #include <stdlib.h>
 
-using namespace mnova;
+using namespace mzkp;
 
 cybozu::XorShift g_rg;
 

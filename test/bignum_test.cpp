@@ -1,12 +1,12 @@
-#include <mnova/mnova.hpp>
-#include <mnova/bignum.hpp>
-#include <mnova/direct.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/bignum.hpp>
+#include <mzkp/direct.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <cybozu/xorshift.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef BigNumGadget<F> Big;
@@ -115,9 +115,9 @@ CYBOZU_TEST_AUTO(BigUint)
 	CYBOZU_TEST_ASSERT(!BigUint::divMod(&q, r, x, BigUint()));
 	// the field
 	F f = -1;
-#if MNOVA_CURVE == 1
+#if MZKP_CURVE == 1
 	CYBOZU_TEST_EQUAL((Big::fromF(f) + 1).getStr(), "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001");
-#elif MNOVA_CURVE == 3
+#elif MZKP_CURVE == 3
 	CYBOZU_TEST_EQUAL((Big::fromF(f) + 1).getStr(), "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001");
 #else
 	CYBOZU_TEST_EQUAL((Big::fromF(f) + 1).getStr(), "240026400f3d82b2e42de125b00158405b710818ac000007e0042f008e3e00000000001080046200000000000000000d");

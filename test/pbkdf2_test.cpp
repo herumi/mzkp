@@ -1,11 +1,11 @@
-#include <mnova/mnova.hpp>
-#include <mnova/pbkdf2.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/pbkdf2.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <string>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef Pbkdf2Sha256<F> Pbkdf2;

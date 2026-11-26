@@ -1,9 +1,9 @@
-#include <mnova/nova.hpp>
+#include <mzkp/nova.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 #include <stdio.h>
 
-using namespace mnova;
+using namespace mzkp;
 
 cybozu::XorShift g_rg;
 template<class T> void setRand(T& x) { x.setByCSPRNG(g_rg); }
@@ -189,7 +189,7 @@ void testPoint()
 		PG::scalarMulGLV(cs, pR, pP, cBits.data(), n, E::glvBeta());
 		printf("scalarMulGLV numCons=%u\n", cs.numCons() - c0);
 		PG::toNative(t, pR);
-		mnova::local::challengeToGLVScalar<E>(rg, c);
+		mzkp::local::challengeToGLVScalar<E>(rg, c);
 		G::mul(R, P, rg);
 		CYBOZU_TEST_EQUAL(t, R);
 		// with the shared products
@@ -212,7 +212,7 @@ void testPoint()
 		CYBOZU_TEST_EQUAL(t, R);
 		PG::scalarMulGLV(cs, pR, pP, maxBits.data(), n, E::glvBeta());
 		PG::toNative(t, pR);
-		mnova::local::challengeToGLVScalar<E>(rg, maxS);
+		mzkp::local::challengeToGLVScalar<E>(rg, maxS);
 		S e2 = 1;
 		for (size_t i = 0; i < 65; i++) e2 += e2;
 		e2 -= 1;
@@ -592,8 +592,8 @@ void testECCircuit()
 		randPoint<E>(in.Q2);
 		in.c = 12345;
 		typename E::Scalar c, r;
-		CYBOZU_TEST_ASSERT(mnova::local::convertField(c, in.c));
-		mnova::local::challengeToGLVScalar<E>(r, c);
+		CYBOZU_TEST_ASSERT(mzkp::local::convertField(c, in.c));
+		mzkp::local::challengeToGLVScalar<E>(r, c);
 		G::mul(in.P1, in.Q1, r);
 		G::neg(in.P1, in.P1);
 		G::mul(in.P2, in.Q2, r);
@@ -619,7 +619,7 @@ void testGLV()
 {
 	typedef typename E::Scalar S;
 	typedef typename E::Point G;
-	CYBOZU_TEST_ASSERT(mnova::local::checkGLV<E>());
+	CYBOZU_TEST_ASSERT(mzkp::local::checkGLV<E>());
 	const S& lambda = E::glvLambda();
 	CYBOZU_TEST_ASSERT(lambda * lambda * lambda == 1 && lambda != 1);
 	CYBOZU_TEST_ASSERT(E::glvBeta() * E::glvBeta() * E::glvBeta() == 1 && E::glvBeta() != 1);
@@ -635,20 +635,20 @@ void testGLV()
 	// r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2
 	S c, r;
 	c = 0;
-	mnova::local::challengeToGLVScalar<E>(r, c);
+	mzkp::local::challengeToGLVScalar<E>(r, c);
 	CYBOZU_TEST_EQUAL(r, lambda + 1);
 	c = 5;
-	mnova::local::challengeToGLVScalar<E>(r, c);
+	mzkp::local::challengeToGLVScalar<E>(r, c);
 	CYBOZU_TEST_EQUAL(r, lambda + 11);
 	S two64 = 1;
 	for (size_t i = 0; i < 64; i++) two64 += two64;
 	c = two64 * 3 + 1; // k1 = 1, k2 = 3
-	mnova::local::challengeToGLVScalar<E>(r, c);
+	mzkp::local::challengeToGLVScalar<E>(r, c);
 	CYBOZU_TEST_EQUAL(r, lambda * 7 + 3);
 	// the scalars of distinct challenges are distinct (a sample)
 	S r2;
 	c = two64 * 3 + 2;
-	mnova::local::challengeToGLVScalar<E>(r2, c);
+	mzkp::local::challengeToGLVScalar<E>(r2, c);
 	CYBOZU_TEST_ASSERT(r != r2);
 }
 

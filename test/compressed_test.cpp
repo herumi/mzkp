@@ -1,10 +1,10 @@
-#include <mnova/mnova.hpp>
+#include <mzkp/mzkp.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 

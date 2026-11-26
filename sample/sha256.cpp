@@ -10,8 +10,8 @@
 	The default is Spartan + IPA (no trusted setup). -kzg (an INSECURE SRS with a fixed tau, for the demo) or
 	-ptau (a snarkjs .ptau file) uses HyperKZG, and -c2 (with one of them) uses HyperKZGc2 (the opening by two commitments instead of one).
 */
-#include <mnova/mnova.hpp>
-#include <mnova/sha256.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/sha256.hpp>
 #include <cybozu/option.hpp>
 #include <cybozu/mmap.hpp>
 #include <stdio.h>
@@ -20,7 +20,7 @@
 #include <fstream>
 #include <chrono>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Sha256Gadget<F> Gadget;
 
@@ -78,7 +78,7 @@ static bool setup(DirectPublicParams& pp, const Sha256PreimageCircuit& c, const 
 		KZGSRS srs;
 		if (strcmp(kzgArg, "kzg") == 0) {
 			F tau;
-			tau.setHashOf("mnova.sha256.insecure.tau", 25);
+			tau.setHashOf("mzkp.sha256.insecure.tau", 24);
 			srs.setupInsecure(n, &tau);
 		} else if (!srs.loadPtau(kzgArg, n)) {
 			fprintf(stderr, "can't load %s (%zu points are necessary)\n", kzgArg, n);

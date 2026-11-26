@@ -1,10 +1,10 @@
-#include <mnova/mnova.hpp>
-#include <mnova/hidden.hpp>
-#include <mnova/bbs.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/hidden.hpp>
+#include <mzkp/bbs.hpp>
 #include <cybozu/test.hpp>
 #include <algorithm>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef mcl::G1 G;
 typedef Lin<F> L;
@@ -270,7 +270,7 @@ CYBOZU_TEST_AUTO(bbs)
 		bad.A.clear();
 		CYBOZU_TEST_ASSERT(!bad.verify(params, pub, m, n, s));
 		bbs::Params p2;
-		p2.setup(n, "mnova.bbs2");
+		p2.setup(n, "mzkp.bbs2");
 		CYBOZU_TEST_ASSERT(!sig.verify(p2, pub, m, n, s));
 	}
 	// two signatures of the same commitment
@@ -369,7 +369,7 @@ CYBOZU_TEST_AUTO(bbsProof)
 				sec2.getPublicKey(pub2, params);
 				CYBOZU_TEST_ASSERT(!prf.verify(params, pub2, dm.data(), disc.data(), dn, nonce, nonceSize));
 				bbs::Params p2;
-				p2.setup(n, "mnova.bbs2");
+				p2.setup(n, "mzkp.bbs2");
 				CYBOZU_TEST_ASSERT(!prf.verify(p2, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 			}
 			// modified proofs
@@ -654,7 +654,7 @@ CYBOZU_TEST_AUTO(bbsRange)
 	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
 	// the parameters of the predicate
 	CommitmentKey<G> hk;
-	hk.setup("mnova.bbs.pred", 1);
+	hk.setup("mzkp.bbs.pred", 1);
 	RangeCircuit vc(bits);
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(vc));
@@ -747,7 +747,7 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 	}
 	// the ranges of m[1] and m[4]
 	CommitmentKey<G> hk;
-	hk.setup("mnova.bbs.pred2", 2);
+	hk.setup("mzkp.bbs.pred2", 2);
 	RangeCircuit vc(bits, 2);
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(vc));

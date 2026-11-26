@@ -1,13 +1,13 @@
-#include <mnova/mnova.hpp>
-#include <mnova/direct.hpp>
-#include <mnova/circom.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/direct.hpp>
+#include <mzkp/circom.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 #include <stdlib.h>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr Fr;
 
 CYBOZU_TEST_AUTO(init)
@@ -353,14 +353,14 @@ CYBOZU_TEST_AUTO(direct)
 
 /*
 	the files made by circom and snarkjs :
-	MNOVA_CIRCOM_R1CS=circuit.r1cs MNOVA_CIRCOM_WTNS=witness.wtns bin/circom_test.exe
+	MZKP_CIRCOM_R1CS=circuit.r1cs MZKP_CIRCOM_WTNS=witness.wtns bin/circom_test.exe
 */
 CYBOZU_TEST_AUTO(file)
 {
-	const char *r1csPath = getenv("MNOVA_CIRCOM_R1CS");
-	const char *wtnsPath = getenv("MNOVA_CIRCOM_WTNS");
+	const char *r1csPath = getenv("MZKP_CIRCOM_R1CS");
+	const char *wtnsPath = getenv("MZKP_CIRCOM_WTNS");
 	if (r1csPath == 0 || wtnsPath == 0) {
-		printf("skip (MNOVA_CIRCOM_R1CS and MNOVA_CIRCOM_WTNS are not set)\n");
+		printf("skip (MZKP_CIRCOM_R1CS and MZKP_CIRCOM_WTNS are not set)\n");
 		return;
 	}
 	CircomR1CS r1cs;

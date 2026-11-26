@@ -1,7 +1,7 @@
-#include <mnova/mnova.hpp>
-#include <mnova/jpki.hpp>
-#include <mnova/hidden.hpp>
-#include <mnova/bbs.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/jpki.hpp>
+#include <mzkp/hidden.hpp>
+#include <mzkp/bbs.hpp>
 #define CYBOZU_TEST_DISABLE_AUTO_RUN
 #include <cybozu/test.hpp>
 #include <cybozu/option.hpp>
@@ -11,7 +11,7 @@
 #include <cybozu/xorshift.hpp>
 #include "jpki_test_cert.hpp"
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef Sha256Gadget<F> Sha;
@@ -907,7 +907,7 @@ struct Pred {
 	HiddenInputSNARK::VerifierKey vk;
 	bool setup(size_t n)
 	{
-		key.setup("mnova.jpki.pred", n);
+		key.setup("mzkp.jpki.pred", n);
 		RangeCircuit vc(jpki::BIRTH_BIT, n);
 		if (!pp.setup(vc)) return false;
 		return HiddenInputSNARK::setup(pk, vk, pp);

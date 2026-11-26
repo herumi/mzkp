@@ -1,6 +1,6 @@
 @echo off
 call "%~dp0setvar.bat"
-rem usage: mk.bat <source file> [extra options]   : build test\x.cpp or sample\x.cpp to bin\x.exe (static %MCL_DIR%\lib\mcl256.lib and lib\mnova.lib)
+rem usage: mk.bat <source file> [extra options]   : build test\x.cpp or sample\x.cpp to bin\x.exe (static %MCL_DIR%\lib\mcl256.lib and lib\mzkp.lib)
 rem        mk.bat all                               : build all the tests and samples
 rem        mk.bat test                              : build and run all the tests
 rem set USE_CLANG=2 (mklib clang=2 leaves it) to compile with clang-cl instead of cl
@@ -14,8 +14,8 @@ if "%USE_CLANG%"=="2" (
   set LOCAL_LDFLAGS=%LDFLAGS%
 )
 set LOCAL_CFLAGS=%LOCAL_CFLAGS% /DMCL_DONT_EXPORT
-set LIBS=lib\mnova.lib "%MCL_DIR%\lib\mcl256.lib"
-set TEST_SRC=r1cs_test poseidon_test nifs_test cs_test gadget_test nova_test mnova_c_test spartan_test compressed_test hyperkzg_test ppsnark_test direct_test circom_test logup_test matmul_test dense_test mlp_test cnn_test zkcnn_test
+set LIBS=lib\mzkp.lib "%MCL_DIR%\lib\mcl256.lib"
+set TEST_SRC=r1cs_test poseidon_test nifs_test cs_test gadget_test nova_test mzkp_c_test spartan_test compressed_test hyperkzg_test ppsnark_test direct_test circom_test logup_test matmul_test dense_test mlp_test cnn_test zkcnn_test
 set SAMPLE_SRC=hashchain
 if not exist bin mkdir bin
 if not exist obj mkdir obj

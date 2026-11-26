@@ -13,7 +13,7 @@
 	(the proof is 32 bytes shorter and the prover is faster ; the verifier computes three pairings instead of two).
 	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct (about 10 KB) and zero-knowledge.
 */
-#include <mnova/mnova.hpp>
+#include <mzkp/mzkp.hpp>
 #include <cybozu/option.hpp>
 #include <cybozu/mmap.hpp>
 #include <memory>
@@ -25,7 +25,7 @@
 #include <fstream>
 #include <chrono>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 
@@ -84,7 +84,7 @@ bool setup(PublicParams& pp, const HashChainCircuit& step, const char *kzgArg, b
 		if (strcmp(kzgArg, "kzg") == 0) {
 			// a fixed tau so that the prover and the verifier (separate processes) share the SRS : INSECURE, for the demo only
 			F tau;
-			tau.setHashOf("mnova hashchain demo insecure tau", 33);
+			tau.setHashOf("mzkp hashchain demo insecure tau", 32);
 			srs.setupInsecure(n, &tau);
 			printf("SRS             : INSECURE SRS of %zu points with a fixed tau (demo only)\n", n);
 		} else {

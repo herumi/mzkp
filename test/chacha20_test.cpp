@@ -1,12 +1,12 @@
-#include <mnova/mnova.hpp>
-#include <mnova/chacha20.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/chacha20.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <cybozu/xorshift.hpp>
 #include <string>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef ChaCha20Gadget<F> ChaCha;

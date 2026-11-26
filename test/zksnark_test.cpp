@@ -1,14 +1,14 @@
-#include <mnova/mnova.hpp>
-#include <mnova/direct.hpp>
-#include <mnova/hidden.hpp>
-#include <mnova/gadget.hpp>
-#include <mnova/sha256.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/direct.hpp>
+#include <mzkp/hidden.hpp>
+#include <mzkp/gadget.hpp>
+#include <mzkp/sha256.hpp>
 #include <cybozu/test.hpp>
 #include <stdio.h>
 #include <stdlib.h>
 #include <chrono>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef BnEngine E;
 typedef E::Point G;

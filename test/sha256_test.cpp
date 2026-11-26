@@ -1,11 +1,11 @@
-#include <mnova/mnova.hpp>
-#include <mnova/sha256.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/sha256.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <cybozu/xorshift.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef Sha256Gadget<F> Gadget;

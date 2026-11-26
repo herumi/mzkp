@@ -1,8 +1,8 @@
-#include <mnova/r1cs.hpp>
+#include <mzkp/r1cs.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 
 cybozu::XorShift g_rg;
 
@@ -81,7 +81,7 @@ void testCommitmentKey()
 			CYBOZU_TEST_ASSERT(!CommitmentKey<G>::derive(P, "test", i, 0));
 			CYBOZU_TEST_ASSERT(P.isZero());
 		}
-#if MNOVA_CURVE == 3
+#if MZKP_CURVE == 3
 		CYBOZU_TEST_EQUAL(fail, 0u); // hash_to_curve
 #else
 		CYBOZU_TEST_ASSERT(fail > 0 && fail < n); // a trial fails with probability about 1/2
@@ -508,7 +508,7 @@ void testPad()
 	CYBOZU_TEST_ASSERT(R::isSatRelaxed(P, ck, rU, rw));
 }
 
-#ifndef MNOVA_DONT_USE_AES
+#ifndef MZKP_DONT_USE_AES
 /*
 	the reference of fillRandomWithSeed : the first n elements of the segment seg
 	The candidates are generated one by one (FIELD_BYTE bytes of the keystream of AES-256-CTR whose counter block is seg 2^64 + block),
@@ -564,13 +564,13 @@ void testFillRandom()
 		seed2[i] = seed[i];
 	}
 	seed2[31] ^= 1;
-	const size_t SEG = mnova::local::RANDOM_SEGMENT;
+	const size_t SEG = mzkp::local::RANDOM_SEGMENT;
 	const size_t maxN = SEG * 21 + 7;
 	const size_t savedThreads = getNumThreads();
 	// the reference with one thread
 	setNumThreads(1);
 	std::vector<F> ref(maxN);
-	CYBOZU_TEST_ASSERT(mnova::local::fillRandomWithSeed(ref.data(), maxN, seed));
+	CYBOZU_TEST_ASSERT(mzkp::local::fillRandomWithSeed(ref.data(), maxN, seed));
 	const size_t segTbl[] = { 0, 1, 2, 20, 21 };
 	for (size_t k = 0; k < sizeof(segTbl) / sizeof(segTbl[0]); k++) {
 		const size_t seg = segTbl[k];
@@ -590,7 +590,7 @@ void testFillRandom()
 			const size_t n = nTbl[ni];
 			std::vector<F> v(n + 1);
 			v[n] = 123;
-			CYBOZU_TEST_ASSERT(mnova::local::fillRandomWithSeed(v.data(), n, seed));
+			CYBOZU_TEST_ASSERT(mzkp::local::fillRandomWithSeed(v.data(), n, seed));
 			CYBOZU_TEST_EQUAL(v[n], F(123)); // not written beyond n
 			bool same = true;
 			for (size_t i = 0; i < n; i++) if (v[i] != ref[i]) same = false;
@@ -601,7 +601,7 @@ void testFillRandom()
 	// another seed
 	{
 		std::vector<F> v(100);
-		CYBOZU_TEST_ASSERT(mnova::local::fillRandomWithSeed(v.data(), v.size(), seed2));
+		CYBOZU_TEST_ASSERT(mzkp::local::fillRandomWithSeed(v.data(), v.size(), seed2));
 		size_t diff = 0;
 		for (size_t i = 0; i < v.size(); i++) if (v[i] != ref[i]) diff++;
 		CYBOZU_TEST_EQUAL(diff, v.size());
@@ -610,8 +610,8 @@ void testFillRandom()
 	{
 		const size_t n = 10000;
 		std::vector<F> a(n), b(n);
-		CYBOZU_TEST_ASSERT(mnova::local::fillRandom(a.data(), n));
-		CYBOZU_TEST_ASSERT(mnova::local::fillRandom(b.data(), n));
+		CYBOZU_TEST_ASSERT(mzkp::local::fillRandom(a.data(), n));
+		CYBOZU_TEST_ASSERT(mzkp::local::fillRandom(b.data(), n));
 		size_t same = 0, zero = 0, dup = 0;
 		for (size_t i = 0; i < n; i++) {
 			if (a[i] == b[i]) same++;
@@ -621,7 +621,7 @@ void testFillRandom()
 		CYBOZU_TEST_EQUAL(same, 0u);
 		CYBOZU_TEST_EQUAL(zero, 0u);
 		CYBOZU_TEST_EQUAL(dup, 0u);
-		CYBOZU_TEST_ASSERT(mnova::local::fillRandom(a.data(), 0));
+		CYBOZU_TEST_ASSERT(mzkp::local::fillRandom(a.data(), 0));
 	}
 }
 

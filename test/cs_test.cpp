@@ -1,8 +1,8 @@
-#include <mnova/cs.hpp>
+#include <mzkp/cs.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 typedef Lin<F> L;
 typedef ConstraintSystem<F> CS;

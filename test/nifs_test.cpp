@@ -1,8 +1,8 @@
-#include <mnova/nifs.hpp>
+#include <mzkp/nifs.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 
 cybozu::XorShift g_rg;
 
@@ -24,26 +24,26 @@ CYBOZU_TEST_AUTO(convert)
 	Fr x;
 	x.setStr("0x1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 	Fp y;
-	CYBOZU_TEST_ASSERT(mnova::local::convertField(y, x));
+	CYBOZU_TEST_ASSERT(mzkp::local::convertField(y, x));
 	Fr z;
-	CYBOZU_TEST_ASSERT(mnova::local::convertField(z, y));
+	CYBOZU_TEST_ASSERT(mzkp::local::convertField(z, y));
 	CYBOZU_TEST_EQUAL(x, z);
 	// r - 1 (the modulus of Fr is less than that of Fp) : Fr -> Fp ok, Fp(p - 1) -> Fr fails
 	x = -1;
-	CYBOZU_TEST_ASSERT(mnova::local::convertField(y, x));
+	CYBOZU_TEST_ASSERT(mzkp::local::convertField(y, x));
 	y = -1;
-	CYBOZU_TEST_ASSERT(!mnova::local::convertField(z, y));
+	CYBOZU_TEST_ASSERT(!mzkp::local::convertField(z, y));
 	// limbs
 	Fp limbs[N_LIMBS];
 	x.setStr("0x0123456789abcdeffedcba987654321000112233445566778899aabbccddeeff");
-	mnova::local::toLimbs(limbs, x);
+	mzkp::local::toLimbs(limbs, x);
 	CYBOZU_TEST_EQUAL(limbs[0], Fp("0x8899aabbccddeeff"));
 	CYBOZU_TEST_EQUAL(limbs[1], Fp("0x0011223344556677"));
 	CYBOZU_TEST_EQUAL(limbs[2], Fp("0xfedcba9876543210"));
 	CYBOZU_TEST_EQUAL(limbs[3], Fp("0x0123456789abcdef"));
 	// challenge : the lowest 128 bits
 	Fr r;
-	mnova::local::toChallenge(r, x);
+	mzkp::local::toChallenge(r, x);
 	CYBOZU_TEST_EQUAL(r, Fr("0x00112233445566778899aabbccddeeff"));
 }
 
@@ -170,7 +170,7 @@ void testNIFS()
 		F r;
 		N::computeChallenge(r, ppDigest, U, u, commT);
 		uint8_t buf[FIELD_BYTE];
-		mnova::local::toLE(buf, r);
+		mzkp::local::toLE(buf, r);
 		for (size_t i = CHALLENGE_BIT / 8; i < FIELD_BYTE; i++) CYBOZU_TEST_EQUAL(buf[i], 0);
 		CYBOZU_TEST_ASSERT(!r.isZero());
 	}
@@ -186,7 +186,7 @@ CYBOZU_TEST_AUTO(nifs)
 
 CYBOZU_TEST_AUTO(nifsROScalar)
 {
-#if MNOVA_FIELD_BYTE == MNOVA_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
+#if MZKP_FIELD_BYTE == MZKP_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
 	testNIFS<BnEngine, ROScalar<BnEngine> >();
 #endif
 #if MCL_USE_GRUMPKIN != 0
@@ -347,7 +347,7 @@ CYBOZU_TEST_AUTO(nifsRelaxed)
 #if MCL_USE_GRUMPKIN != 0
 	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine> >();
 #endif
-#if MNOVA_FIELD_BYTE == MNOVA_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
+#if MZKP_FIELD_BYTE == MZKP_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
 	testNIFSRelaxed<BnEngine, ROScalar<BnEngine> >();
 #endif
 #if MCL_USE_GRUMPKIN != 0

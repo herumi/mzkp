@@ -1,13 +1,13 @@
-#include <mnova/mnova.hpp>
-#include <mnova/direct.hpp>
-#include <mnova/gadget.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/direct.hpp>
+#include <mzkp/gadget.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
 #include <stdio.h>
 #include <stdlib.h>
 
-using namespace mnova;
+using namespace mzkp;
 typedef mcl::Fr F;
 
 CYBOZU_TEST_AUTO(init)

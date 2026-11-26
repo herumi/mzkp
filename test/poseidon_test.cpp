@@ -1,16 +1,16 @@
-#include <mnova/poseidon.hpp>
+#include <mzkp/poseidon.hpp>
 #include <cybozu/test.hpp>
 
-using namespace mnova;
+using namespace mzkp;
 
 CYBOZU_TEST_AUTO(init)
 {
 	bool b;
 #if MCL_USE_GRUMPKIN != 0
 	mcl::initGrumpkin(&b);
-#elif MNOVA_CURVE == 1
+#elif MZKP_CURVE == 1
 	mcl::initPairing(&b, mcl::BN_SNARK1);
-#elif MNOVA_CURVE == 2
+#elif MZKP_CURVE == 2
 	mcl::initPairing(&b, mcl::BN382);
 #else
 	mcl::initPairing(&b, mcl::BLS12_381);

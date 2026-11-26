@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 print the constants of the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of the two curves of a cycle and of G1 of BLS12-381
-(glvLambda / glvBeta of BnEngine and GrumpkinEngine in include/mnova/r1cs.hpp)
+(glvLambda / glvBeta of BnEngine and GrumpkinEngine in include/mzkp/r1cs.hpp)
 
 beta, lambda : primitive cube roots of unity of the base field and of the scalar field.
 The pair is chosen so that [lambda] G = (beta G.x, G.y) for the generator G, which is verified here by the scalar multiplication.

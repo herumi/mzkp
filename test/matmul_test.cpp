@@ -1,14 +1,14 @@
-#include <mnova/mnova.hpp>
-#include <mnova/spartan/matmul.hpp>
-#include <mnova/spartan/hyperkzg.hpp>
-#include <mnova/kzg.hpp>
+#include <mzkp/mzkp.hpp>
+#include <mzkp/spartan/matmul.hpp>
+#include <mzkp/spartan/hyperkzg.hpp>
+#include <mzkp/kzg.hpp>
 #include <cybozu/test.hpp>
 #include <cybozu/xorshift.hpp>
 #include <chrono>
 #include <stdio.h>
 #include <stdlib.h>
 
-using namespace mnova;
+using namespace mzkp;
 
 cybozu::XorShift g_rg;
 template<class T> void setRand(T& x) { x.setByCSPRNG(g_rg); }
@@ -379,10 +379,10 @@ CYBOZU_TEST_AUTO(argumentHyperKZG)
 	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
 }
 
-// MNOVA_BENCH=1 : a x b matrix times a vector, and a square product
+// MZKP_BENCH=1 : a x b matrix times a vector, and a square product
 CYBOZU_TEST_AUTO(bench)
 {
-	if (!getenv("MNOVA_BENCH")) return;
+	if (!getenv("MZKP_BENCH")) return;
 	const size_t size = size_t(1) << 20;
 	KZGSRS srs;
 	srs.setupInsecure(size);
