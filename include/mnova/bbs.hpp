@@ -55,15 +55,17 @@ struct Params {
 	G1 P1;
 	G2 P2;
 	// numMsg : the number of the messages
-	void setup(size_t numMsg, const char *label = "mnova.bbs")
+	// return false if the derivation of a generator fails (see CommitmentKey::setup)
+	bool setup(size_t numMsg, const char *label = "mnova.bbs")
 	{
 		const std::string s(label);
-		key.setup((s + ".gen").c_str(), numMsg);
+		if (!key.setup((s + ".gen").c_str(), numMsg)) return false;
 		CommitmentKey<G1> t;
-		t.setup((s + ".P1").c_str(), 0);
+		if (!t.setup((s + ".P1").c_str(), 0)) return false;
 		P1 = t.h;
 		const std::string l2 = s + ".P2";
 		mcl::hashAndMapToG2(P2, l2.data(), l2.size());
+		return true;
 	}
 	size_t numMsg() const { return key.size(); }
 	bool commit(G1& C, const Fr *m, size_t n, const Fr& s) const

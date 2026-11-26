@@ -50,7 +50,7 @@ void testCommitmentKey()
 	typedef typename E::Point G;
 	CommitmentKey<G> ck;
 	const size_t n = 300;
-	ck.setup("test", n);
+	CYBOZU_TEST_ASSERT(ck.setup("test", n));
 	CYBOZU_TEST_EQUAL(ck.size(), n);
 	for (size_t i = 0; i < n; i++) {
 		CYBOZU_TEST_ASSERT(ck.gen[i].isValid());
@@ -60,11 +60,33 @@ void testCommitmentKey()
 	CYBOZU_TEST_ASSERT(ck.h.isValid());
 	// deterministic
 	CommitmentKey<G> ck2;
-	ck2.setup("test", 10);
+	CYBOZU_TEST_ASSERT(ck2.setup("test", 10));
 	for (size_t i = 0; i < 10; i++) CYBOZU_TEST_EQUAL(ck.gen[i], ck2.gen[i]);
 	CYBOZU_TEST_ASSERT(ck.h != ck2.h); // h depends on n
-	ck2.extend("test", n);
+	CYBOZU_TEST_ASSERT(ck2.extend("test", n));
 	for (size_t i = 0; i < n; i++) CYBOZU_TEST_EQUAL(ck.gen[i], ck2.gen[i]);
+	// derive with a limit of trials : the same point as without the limit if a trial succeeds, false and zero otherwise
+	{
+		size_t fail = 0;
+		for (size_t i = 0; i < n; i++) {
+			G P;
+			CYBOZU_TEST_ASSERT(CommitmentKey<G>::derive(P, "test", i));
+			CYBOZU_TEST_EQUAL(P, ck.gen[i]);
+			if (CommitmentKey<G>::derive(P, "test", i, 1)) {
+				CYBOZU_TEST_EQUAL(P, ck.gen[i]);
+			} else {
+				CYBOZU_TEST_ASSERT(P.isZero());
+				fail++;
+			}
+			CYBOZU_TEST_ASSERT(!CommitmentKey<G>::derive(P, "test", i, 0));
+			CYBOZU_TEST_ASSERT(P.isZero());
+		}
+#if MNOVA_CURVE == 3
+		CYBOZU_TEST_EQUAL(fail, 0u); // hash_to_curve
+#else
+		CYBOZU_TEST_ASSERT(fail > 0 && fail < n); // a trial fails with probability about 1/2
+#endif
+	}
 	// different label
 	CommitmentKey<G> ck3;
 	ck3.setup("test2", 10);

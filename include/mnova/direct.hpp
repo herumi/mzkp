@@ -142,7 +142,7 @@ private:
 		if (srs) {
 			if (!local::setupKeyFromSRS(ck, *srs, n, "mnova.direct.ck")) return false;
 		} else {
-			ck.setup("mnova.direct.ck", n);
+			if (!ck.setup("mnova.direct.ck", n)) return false;
 		}
 		computeDigest();
 		return true;
@@ -154,7 +154,7 @@ private:
 		if (shape.numIO + 1 > numVarsP) return false;
 		if ((size_t(1) << rowBits) >= numVarsP) return false;
 		const size_t C = numVarsP >> rowBits;
-		ck.setup("mnova.direct.ck", C < 4 ? 4 : C);
+		if (!ck.setup("mnova.direct.ck", C < 4 ? 4 : C)) return false;
 		computeDigest();
 		return true;
 	}

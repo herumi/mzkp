@@ -13,6 +13,7 @@
 #include <mnova/random.hpp>
 #include <mnova/pool.hpp>
 #include <vector>
+#include <atomic>
 #include <algorithm>
 #include <string.h>
 #include <stdint.h>
@@ -511,39 +512,57 @@ struct CommitmentKey {
 	/*
 		generate n generators and h
 		label is a domain separator
+		return false (and leave the key empty) if derive fails for some generator
 	*/
-	void setup(const char *label, size_t n)
+	bool setup(const char *label, size_t n)
 	{
 		kzgG2.clear();
 		gen.resize(n);
 		G *p = gen.data();
+		std::atomic<bool> ok(true);
 		parallelFor(n, 256, [&](size_t begin, size_t end, size_t) {
-			for (size_t i = begin; i < end; i++) derive(p[i], label, i);
+			for (size_t i = begin; i < end; i++) {
+				if (!derive(p[i], label, i)) ok = false;
+			}
 		});
-		derive(h, label, n);
+		if (!ok || !derive(h, label, n)) {
+			clear();
+			return false;
+		}
+		return true;
 	}
 	/*
 		KZG key from the powers of tau : the first n points of tauG1 and h derived from the label (h is not in the SRS)
-		return false if the SRS is too short
+		return false if the SRS is too short, or (leaving the key empty) if derive fails for h
 	*/
 	bool setupFromSRS(const std::vector<G>& tauG1, const std::vector<uint8_t>& g2Bytes, size_t n, const char *label)
 	{
 		if (tauG1.size() < n || g2Bytes.empty()) return false;
 		gen.assign(tauG1.begin(), tauG1.begin() + n);
-		derive(h, label, n);
+		if (!derive(h, label, n)) {
+			clear();
+			return false;
+		}
 		kzgG2 = g2Bytes;
 		return true;
 	}
-	// extend to n generators (the first generators are unchanged)
-	void extend(const char *label, size_t n)
+	/*
+		extend to n generators (the first generators are unchanged)
+		return false (and leave the key empty) if derive fails for some generator
+	*/
+	bool extend(const char *label, size_t n)
 	{
 		assert(!isKZG());
-		if (n <= gen.size()) return;
+		if (n <= gen.size()) return true;
 		size_t old = gen.size();
 		gen.resize(n);
 		for (size_t i = old; i < n; i++) {
-			derive(gen[i], label, i);
+			if (!derive(gen[i], label, i)) {
+				clear();
+				return false;
+			}
 		}
+		return true;
 	}
 	/*
 		out = sum_{i<n} v[i] gen[i] + r h
@@ -599,15 +618,21 @@ struct CommitmentKey {
 		size_t m = h.serialize(buf, sizeof(buf));
 		hash.update(buf, m);
 	}
-private:
 	/*
-		P = the point whose x is the first valid value of H(label || "mnova.ck" || i || ctr) for ctr = 0, 1, ...
+		the number of trials of derive for one generator
+		A trial fails with probability about 1/2 (negligible for BLS12-381), so the limit is reached with probability about 2^-256 :
+		it does not change the generators, it only makes derive halt for every label.
+	*/
+	static const uint32_t DERIVE_MAX_TRY = 256;
+	/*
+		P = the point whose x is the first valid value of H(label || "mnova.ck" || i || ctr) for ctr = 0, 1, ..., maxTry - 1
+		return false (P is zero) if no trial gives a valid point
 		y is the even one of the two square roots
 		BLS12-381 : P = hash_to_curve(label || i (8 bytes, little endian) || ctr (4 bytes, little endian)) of the suite BLS12381G1_XMD:SHA-256_SSWU_RO_
 		with the DST "MNOVA-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_" (ctr is 0 unless P is zero).
 		A point on the curve is not in the subgroup of the order r in general, so try-and-increment without clearing the cofactor can not be used.
 	*/
-	static void derive(G& P, const char *label, size_t i)
+	static bool derive(G& P, const char *label, size_t i, uint32_t maxTry = DERIVE_MAX_TRY)
 	{
 #if MNOVA_CURVE == 3
 		static const char dst[] = "MNOVA-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_";
@@ -615,15 +640,15 @@ private:
 		std::vector<uint8_t> msg(labelSize + 8 + 4);
 		memcpy(msg.data(), label, labelSize);
 		for (size_t k = 0; k < 8; k++) msg[labelSize + k] = uint8_t(uint64_t(i) >> (8 * k));
-		for (uint32_t ctr = 0; ; ctr++) {
+		for (uint32_t ctr = 0; ctr < maxTry; ctr++) {
 			for (size_t k = 0; k < 4; k++) msg[labelSize + 8 + k] = uint8_t(ctr >> (8 * k));
 			mcl::hashAndMapToG1(P, msg.data(), msg.size(), dst, sizeof(dst) - 1);
-			if (!P.isZero()) return;
+			if (!P.isZero()) return true;
 		}
 #else
 		cybozu::Sha256 hash;
 		const uint64_t idx = i;
-		for (uint32_t ctr = 0; ; ctr++) {
+		for (uint32_t ctr = 0; ctr < maxTry; ctr++) {
 			uint8_t md[32];
 			hash.clear();
 			hash.update(label, strlen(label));
@@ -635,10 +660,20 @@ private:
 			if (G::getYfromX(y, x, false)) {
 				bool b;
 				P.set(&b, x, y, true);
-				if (b && !P.isZero()) return;
+				if (b && !P.isZero()) return true;
 			}
 		}
 #endif
+		P.clear();
+		return false;
+	}
+private:
+	// empty the key so that a caller which ignores the failure can not use a partial key
+	void clear()
+	{
+		gen.clear();
+		h.clear();
+		kzgG2.clear();
 	}
 };
 

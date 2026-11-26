@@ -454,9 +454,9 @@ private:
 			srs->getG2Bytes(g2);
 			if (!ck1.setupFromSRS(srs->tauG1, g2, n1, "mnova.ck1")) return false;
 		} else {
-			ck1.setup("mnova.ck1", n1);
+			if (!ck1.setup("mnova.ck1", n1)) return false;
 		}
-		ck2.setup("mnova.ck2", local::nextPow2(std::max(shape2.numVars, shape2.numCons)));
+		if (!ck2.setup("mnova.ck2", local::nextPow2(std::max(shape2.numVars, shape2.numCons)))) return false;
 		computeDigest();
 		return true;
 	}
