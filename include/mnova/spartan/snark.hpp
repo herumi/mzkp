@@ -400,17 +400,37 @@ private:
 		The rows scatter to the columns, so each chunk of the rows has its own array and the arrays are summed.
 		The number of the chunks is at most ABC_MAX_CHUNKS to bound the memory (2 numVars elements per chunk).
 	*/
+	// out[col] += val s[row] for the nonzeros of M of the columns [colBegin, colEnd) (the other columns are skipped)
+	static void accumulateCols(F *out, const SparseMatrix<F>& M, const F *s, size_t colBegin, size_t colEnd)
+	{
+		const F minusOne = -1;
+		const size_t numRows = M.numRows;
+		const uint32_t width = uint32_t(colEnd - colBegin);
+		const uint32_t *rowPtr = M.rowPtr.data();
+		const uint32_t *colIdx = M.colIdx.data();
+		for (size_t row = 0; row < numRows; row++) {
+			for (uint32_t k = rowPtr[row]; k < rowPtr[row + 1]; k++) {
+				const uint32_t c = colIdx[k];
+				if (uint32_t(c - uint32_t(colBegin)) >= width) continue;
+				local::addMulSmall(out[c], M.val[k], s[row], minusOne);
+			}
+		}
+	}
+	/*
+		ABC[col] = sum_row eqRx[row] (A + r B + r2 C)[row][col]
+		parallel : a thread owns a range of the columns and reads all the nonzeros to add those of its columns,
+		so that no thread needs a private table of the size of ABC and nothing is merged
+		(reading the column indices is much cheaper than clearing, filling and merging the private tables).
+		The ranges are balanced by the number of the nonzeros.
+	*/
 	static void accumulateABC(std::vector<F>& ABC, const R1CSShape<F>& S, const std::vector<F>& eqRx, const F& r, const F& r2)
 	{
-		const size_t ABC_MAX_CHUNKS = 8;
 		const size_t PAR_MIN_NNZ = 32768;
 		const size_t len = 2 * size_t(S.numVars);
 		const size_t numRows = S.numCons;
 		const F one = 1;
-		size_t maxChunks = (S.A.nnz() + S.B.nnz() + S.C.nnz()) / PAR_MIN_NNZ;
-		if (maxChunks > ABC_MAX_CHUNKS) maxChunks = ABC_MAX_CHUNKS;
-		const size_t minRows = maxChunks <= 1 ? numRows : (numRows + maxChunks - 1) / maxChunks;
-		const size_t nt = local::numChunks(numRows, minRows);
+		const SparseMatrix<F> *Ms[3] = { &S.A, &S.B, &S.C };
+		const size_t nt = local::numChunks(S.A.nnz() + S.B.nnz() + S.C.nnz(), PAR_MIN_NNZ);
 		local::resizeZero(ABC, len);
 		if (nt <= 1) {
 			accumulate(ABC.data(), S.A, eqRx, one, 0, numRows);
@@ -418,27 +438,68 @@ private:
 			accumulate(ABC.data(), S.C, eqRx, r2, 0, numRows);
 			return;
 		}
-		// the chunk 0 writes to ABC and the others to part[tid - 1] (allocated and cleared by the thread which uses it)
-		std::vector<std::vector<F> > part(nt - 1);
-		parallelFor(numRows, minRows, [&](size_t begin, size_t end, size_t tid) {
-			F *out = ABC.data();
-			if (tid > 0) {
-				local::resizeZero(part[tid - 1], len);
-				out = part[tid - 1].data();
+		// sB = r eqRx, sC = r2 eqRx
+		std::vector<F> sB, sC;
+		local::PoolGuard<F> gB(sB), gC(sC);
+		local::poolTake(sB, numRows);
+		local::poolTake(sC, numRows);
+		{
+			const F *e = eqRx.data();
+			F *pb = sB.data();
+			F *pc = sC.data();
+			parallelFor(numRows, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = begin; i < end; i++) {
+					F::mul(pb[i], e[i], r);
+					F::mul(pc[i], e[i], r2);
+				}
+			});
+		}
+		// the ranges of the columns of the same number of the nonzeros : the histogram of the columns by the blocks of 2^COL_SHIFT
+		const size_t COL_SHIFT = 8;
+		const size_t numBlocks = (len >> COL_SHIFT) + 1;
+		std::vector<uint32_t> hist(numBlocks);
+		{
+			std::vector<std::vector<uint32_t> > part(nt);
+			for (int m = 0; m < 3; m++) {
+				const uint32_t *colIdx = Ms[m]->colIdx.data();
+				parallelFor(Ms[m]->nnz(), PAR_MIN_NNZ, [&](size_t begin, size_t end, size_t tid) {
+					std::vector<uint32_t> h(numBlocks);
+					for (size_t k = begin; k < end; k++) h[colIdx[k] >> COL_SHIFT]++;
+					if (part[tid].empty()) {
+						part[tid].swap(h);
+					} else {
+						for (size_t i = 0; i < numBlocks; i++) part[tid][i] += h[i];
+					}
+				});
 			}
-			accumulate(out, S.A, eqRx, one, begin, end);
-			accumulate(out, S.B, eqRx, r, begin, end);
-			accumulate(out, S.C, eqRx, r2, begin, end);
-		});
-		F *dst = ABC.data();
-		parallelFor(len, local::PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
-			for (size_t t = 0; t + 1 < nt; t++) {
+			for (size_t t = 0; t < nt; t++) {
 				if (part[t].empty()) continue;
-				const F *src = part[t].data();
-				for (size_t i = begin; i < end; i++) dst[i] += src[i];
+				for (size_t i = 0; i < numBlocks; i++) hist[i] += part[t][i];
+			}
+		}
+		std::vector<size_t> bnd(nt + 1);
+		{
+			uint64_t total = 0;
+			for (size_t i = 0; i < numBlocks; i++) total += hist[i];
+			uint64_t sum = 0;
+			size_t c = 1;
+			bnd[0] = 0;
+			for (size_t i = 0; i < numBlocks && c < nt; i++) {
+				sum += hist[i];
+				while (c < nt && sum * nt >= total * c) {
+					bnd[c++] = (std::min)((i + 1) << COL_SHIFT, len);
+				}
+			}
+			while (c <= nt) bnd[c++] = len;
+		}
+		F *out = ABC.data();
+		const F *se[3] = { eqRx.data(), sB.data(), sC.data() };
+		parallelFor(nt, 1, [&](size_t cBegin, size_t cEnd, size_t) {
+			for (size_t c = cBegin; c < cEnd; c++) {
+				if (bnd[c] == bnd[c + 1]) continue;
+				for (int m = 0; m < 3; m++) accumulateCols(out, *Ms[m], se[m], bnd[c], bnd[c + 1]);
 			}
 		});
-		for (size_t t = 0; t + 1 < nt; t++) local::poolGive(part[t]);
 	}
 	/*
 		M~(rx, ry) = sum_row eq(rx)[row] sum_(col, val) eq(ry)[col] val for M = A, B, C

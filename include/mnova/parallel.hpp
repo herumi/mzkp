@@ -193,15 +193,21 @@ void parallelFor(size_t n, size_t minChunk, const Func& f)
 }
 
 /*
-	a parallel reduction : part[tid] (initialized by zero) is accumulated by f(begin, end, part[tid]) and
+	a parallel reduction : a partial sum (initialized by zero) is accumulated by f(begin, end, s) for each chunk and
 	the parts are summed by += in the order of tid (the result does not depend on the number of threads if + is associative and commutative)
+	f accumulates into a local variable of the thread : the elements of part are adjacent in memory,
+	so accumulating into part[tid] directly makes the threads fight for the same cache lines (false sharing).
 */
 template<class T, class Func>
 T parallelSum(const T& zero, size_t n, size_t minChunk, const Func& f)
 {
 	const size_t nt = local::numChunks(n, minChunk);
 	std::vector<T> part(nt, zero);
-	parallelFor(n, minChunk, [&](size_t begin, size_t end, size_t tid) { f(begin, end, part[tid]); });
+	parallelFor(n, minChunk, [&](size_t begin, size_t end, size_t tid) {
+		T s = zero;
+		f(begin, end, s);
+		part[tid] = s;
+	});
 	T s = part[0];
 	for (size_t i = 1; i < nt; i++) s += part[i];
 	return s;
