@@ -1,6 +1,7 @@
 # mzkp
 
-Nova (folding-scheme based IVC, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) on the BN254 / Grumpkin cycle, built on [mcl](https://github.com/herumi/mcl).
+mzkp is a C++ library of zero-knowledge proofs built on [mcl](https://github.com/herumi/mcl).
+It implements Nova (folding-scheme based IVC, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) on the BN254 / Grumpkin cycle (or the BN382 / Grumpkin382 cycle) and SNARKs for a single R1CS circuit on BN254, BN382 or BLS12-381.
 
 The API follows [microsoft/Nova](https://github.com/microsoft/Nova) (StepCircuit / PublicParams / RecursiveSNARK / CompressedSNARK) and the IVC is built with [CycleFold](https://eprint.iacr.org/2023/1192) : the BN254 side circuit runs the step and folds its own instances natively, and the two point operations of the folding are delegated to a small Grumpkin side circuit (about 1.6k constraints : the folding scalar is r = (2 k1 + 1) + lambda (2 k2 + 1) for the 128-bit challenge c = k1 + 2^64 k2, so the circuit computes r Q with the GLV endomorphism of BN254 in 64 shared doublings) whose instances are folded by the BN254 side circuit. The Poseidon parameters and the circuits are not compatible with microsoft/Nova.
 
