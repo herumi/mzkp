@@ -268,15 +268,19 @@ struct DirectSNARKT {
 	{
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
+		// Az, Bz and Cz of the witness are taken from the synthesis
+		R1CSProducts<F> abc;
 		{
 			ConstraintSystem<F> cs(false);
+			abc.reserve(pp.shape.numCons);
+			cs.rec = &abc;
 			if (!c.synthesize(cs)) return false;
 			if (!cs.ok) return false;
 			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
 			cs.getWitness(w.W, u.X);
 		}
 		if (X) *X = u.X;
-		return proveStrict(pp, pk, u, w, pre);
+		return proveStrict(pp, pk, u, w, pre, &abc);
 	}
 	/*
 		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape (for a shape made outside)
@@ -453,13 +457,7 @@ struct DirectSNARKZT {
 		R1CSProducts<F> abc;
 		{
 			ConstraintSystem<F> cs(false);
-			const size_t padded = pk.pk.S.numCons;
-			local::poolTake(abc.Az, padded);
-			local::poolTake(abc.Bz, padded);
-			local::poolTake(abc.Cz, padded);
-			abc.Az.clear();
-			abc.Bz.clear();
-			abc.Cz.clear();
+			abc.reserve(pk.pk.S.numCons);
 			cs.rec = &abc;
 			if (!c.synthesize(cs)) return false;
 			if (!cs.ok) return false;

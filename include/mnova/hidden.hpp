@@ -110,8 +110,12 @@ public:
 		if (k == 0 || k > pp.shape.numIO) return false;
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
+		// Az, Bz and Cz of the witness are taken from the synthesis
+		R1CSProducts<F> abc, abcR;
 		{
 			ConstraintSystem<F> cs(false);
+			abc.reserve(pp.shape.numCons);
+			cs.rec = &abc;
 			if (!c.synthesize(cs)) return false;
 			if (!cs.ok) return false;
 			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
@@ -131,7 +135,6 @@ public:
 		U1.setFromR1CS(u);
 		W1.setFromR1CS(pp.shape, std::move(w));
 		// 2. fold a random relaxed pair whose hidden inputs are random
-		R1CSProducts<F> abc, abcR;
 		{
 			RelaxedR1CSWitness<E> Wr;
 			if (!R1CS<E>::sampleRandomInstanceWitness(Ur, Wr, pp.shape, pp.ck, &abcR, true, k)) return false;
@@ -351,13 +354,7 @@ struct HiddenInputSNARKZT {
 		R1CSProducts<F> abc;
 		{
 			ConstraintSystem<F> cs(false);
-			const size_t padded = pk.pk.S.numCons;
-			local::poolTake(abc.Az, padded);
-			local::poolTake(abc.Bz, padded);
-			local::poolTake(abc.Cz, padded);
-			abc.Az.clear();
-			abc.Bz.clear();
-			abc.Cz.clear();
+			abc.reserve(pk.pk.S.numCons);
 			cs.rec = &abc;
 			if (!c.synthesize(cs)) return false;
 			if (!cs.ok) return false;

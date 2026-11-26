@@ -711,6 +711,16 @@ struct R1CSProducts {
 	}
 	bool empty() const { return Az.empty(); }
 	bool isSize(size_t n) const { return Az.size() == n && Bz.size() == n && Cz.size() == n; }
+	// empty with the capacity of n (for ConstraintSystem::rec, which appends the values)
+	void reserve(size_t n)
+	{
+		local::poolTake(Az, n);
+		local::poolTake(Bz, n);
+		local::poolTake(Cz, n);
+		Az.clear();
+		Bz.clear();
+		Cz.clear();
+	}
 	// empty (the buffers go back to the pool)
 	void clear()
 	{
