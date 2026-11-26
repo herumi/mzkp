@@ -173,14 +173,50 @@ struct MultilinearPoly {
 		});
 		Z.resize(n);
 	}
-	// sum_i Z[i] eq~(r, bits(i))
+	/*
+		sum_i Z[i] eq~(r, bits(i))
+		eq~(r, (hi, lo)) = eq~(rHi, hi) eq~(rLo, lo) : only the two tables of about sqrt(n) elements are made and
+		out = sum_hi eq~(rHi, hi) (sum_lo Z[hi, lo] eq~(rLo, lo)), which halves the multiplications of the full table.
+		Z[i] = 0 is skipped and Z[i] = 1 is added without the multiplication (most of the witness of the bit-oriented circuits).
+	*/
 	static void evaluateWith(F& out, const F *Z, size_t n, const F *r, size_t numVars)
 	{
 		assert(n == (size_t(1) << numVars));
-		std::vector<F> e;
-		local::PoolGuard<F> ge(e);
-		EqPoly<F>::evals(e, r, numVars);
-		out = local::innerProduct(Z, e.data(), n);
+		const size_t loBits = numVars / 2;
+		const size_t hiBits = numVars - loBits;
+		const size_t loN = size_t(1) << loBits;
+		const size_t hiN = size_t(1) << hiBits;
+		(void)n;
+		std::vector<F> eHi, eLo;
+		local::PoolGuard<F> gh(eHi), gl(eLo);
+		EqPoly<F>::evals(eHi, r, hiBits);
+		EqPoly<F>::evals(eLo, r + hiBits, loBits);
+		const F *ph = eHi.data();
+		const F *pl = eLo.data();
+		F zero;
+		zero.clear();
+		const size_t minChunk = loN >= local::PAR_MIN_CHUNK ? 1 : local::PAR_MIN_CHUNK / loN;
+		out = parallelSum<F>(zero, hiN, minChunk, [&](size_t begin, size_t end, F& s) {
+			F t, u;
+			for (size_t hi = begin; hi < end; hi++) {
+				const F *z = Z + hi * loN;
+				bool any = false;
+				t.clear();
+				for (size_t lo = 0; lo < loN; lo++) {
+					if (z[lo].isZero()) continue;
+					any = true;
+					if (z[lo].isOne()) {
+						t += pl[lo];
+					} else {
+						F::mul(u, z[lo], pl[lo]);
+						t += u;
+					}
+				}
+				if (!any) continue;
+				t *= ph[hi];
+				s += t;
+			}
+		});
 	}
 	F evaluate(const F *r, size_t numVars) const
 	{

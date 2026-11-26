@@ -103,6 +103,41 @@ CYBOZU_TEST_AUTO(multilinear)
 	CYBOZU_TEST_EQUAL(SparsePoly<F>::evaluate(n, Zs.data(), Zs.size(), r.data()), MultilinearPoly<F>(Zd).evaluate(r));
 }
 
+// evaluateWith (the two small tables, 0 and 1 without the multiplication) agrees with the full table
+CYBOZU_TEST_AUTO(multilinearSplit)
+{
+	for (size_t n = 0; n <= 15; n++) {
+		const size_t N = size_t(1) << n;
+		std::vector<F> r(n);
+		for (size_t i = 0; i < n; i++) setRand(r[i]);
+		std::vector<F> e;
+		EqPoly<F>::evals(e, r.data(), n);
+		for (int kind = 0; kind < 4; kind++) {
+			// 0 : random, 1 : 0 / 1 / random, 2 : zeros in the upper half, 3 : all zero
+			std::vector<F> Z(N);
+			for (size_t i = 0; i < N; i++) {
+				F x;
+				setRand(x);
+				uint8_t b[32];
+				const size_t len = x.serialize(b, sizeof(b));
+				const int sel = len > 0 ? b[0] % 4 : 0;
+				switch (kind) {
+				case 0: Z[i] = x; break;
+				case 1: if (sel == 0) Z[i].clear(); else if (sel == 1) Z[i] = 1; else Z[i] = x; break;
+				case 2: if (i < N / 2) Z[i] = sel < 2 ? F(sel) : x; else Z[i].clear(); break;
+				default: Z[i].clear(); break;
+				}
+			}
+			F expect;
+			expect.clear();
+			for (size_t i = 0; i < N; i++) expect += Z[i] * e[i];
+			F v;
+			MultilinearPoly<F>::evaluateWith(v, Z.data(), N, r.data(), n);
+			CYBOZU_TEST_EQUAL(v, expect);
+		}
+	}
+}
+
 CYBOZU_TEST_AUTO(unipoly)
 {
 	UniPoly<F> p;
