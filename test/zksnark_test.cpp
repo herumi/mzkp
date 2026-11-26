@@ -334,6 +334,76 @@ void runDirect(const Circuit<F>& c, const DirectPublicParams& pp, const char *na
 	printf("%s : cons=%u vars=%u prove %.1f ms verify %.2f ms proof %zu bytes\n", name, pp.numCons(), pp.numVars(), tp, tv, ds.getSerializedByteSize());
 }
 
+// the linear-size opening (LinearEE) : the proof holds the opened vector of 2^(numVarsLog - rowBits) scalars
+CYBOZU_TEST_AUTO(linear)
+{
+	{
+		CubicCircuit c;
+		c.set(3);
+		DirectPublicParams pp;
+		CYBOZU_TEST_ASSERT(pp.setup(c));
+		testCircuit<DirectSNARKZL>(c, pp, "cubic linear", true);
+		testCircuit<DirectSNARKZL>(c, pp, "cubic linear", true, 1);
+	}
+	PreimageCircuit c;
+	c.set(3, 4);
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(c));
+	testCircuit<DirectSNARKZL>(c, pp, "poseidon linear", true);
+	testCircuit<DirectSNARKZL>(c, pp, "poseidon linear", true, 4);
+	testCircuit<DirectSNARKZL>(c, pp, "poseidon linear", false, 10);
+	const size_t rowBits = 5;
+	DirectPublicParams ppR;
+	CYBOZU_TEST_ASSERT(ppR.setupRows(c, rowBits));
+	testCircuit<DirectSNARKZL>(c, ppR, "poseidon linear (key of rows)", true, rowBits);
+	typedef DirectSNARKZL DS;
+	DS::ProverKey pk;
+	DS::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(DS::setup(pk, vk, ppR, rowBits));
+	DS ds;
+	std::vector<F> X;
+	CYBOZU_TEST_ASSERT(ds.prove(ppR, pk, c, &X));
+	CYBOZU_TEST_ASSERT(ds.verify(vk, ppR, X));
+	const size_t n = ds.snark.ee.a.size();
+	CYBOZU_TEST_EQUAL(n, ppR.ck.size());
+	// the opened vector
+	DS bad;
+	for (size_t i = 0; i < n; i += n / 8) {
+		bad = ds; bad.snark.ee.a[i] += 1; CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	}
+	bad = ds; bad.snark.ee.a[n - 1] += 1; CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; std::swap(bad.snark.ee.a[0], bad.snark.ee.a[1]); CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; bad.snark.ee.a.pop_back(); CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; bad.snark.ee.a.push_back(F(0)); CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; bad.snark.ee.a.resize(n / 2); CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; bad.snark.ee.a.clear(); CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	// the evaluation and the commitments of the mask
+	bad = ds; bad.snark.y += 1; CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; bad.snark.rz += 1; CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	bad = ds; bad.snark.D += ppR.ck.gen[0]; CYBOZU_TEST_ASSERT(!bad.verify(vk, ppR, X));
+	// the proof of the IPA version is another type : its bytes are rejected
+	{
+		DirectSNARKZ::ProverKey pkI;
+		DirectSNARKZ::VerifierKey vkI;
+		CYBOZU_TEST_ASSERT(DirectSNARKZ::setup(pkI, vkI, ppR, rowBits));
+		DirectSNARKZ di;
+		CYBOZU_TEST_ASSERT(di.prove(ppR, pkI, c));
+		std::vector<uint8_t> buf(di.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(di.serialize(buf.data(), buf.size()), buf.size());
+		DS t;
+		CYBOZU_TEST_ASSERT(t.deserialize(buf.data(), buf.size()) == 0 || !t.verify(vk, ppR, X));
+	}
+	// the serialization
+	{
+		std::vector<uint8_t> buf(ds.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(ds.serialize(buf.data(), buf.size()), buf.size());
+		DS t;
+		CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(t == ds);
+		CYBOZU_TEST_ASSERT(t.verify(vk, ppR, X));
+	}
+}
+
 CYBOZU_TEST_AUTO(sha256)
 {
 	// two blocks
@@ -345,6 +415,7 @@ CYBOZU_TEST_AUTO(sha256)
 	testCircuit<DirectSNARKZ>(c, pp, "sha256 IPA (zk)", false);
 	testCircuit<DirectSNARKZ>(c, pp, "sha256 IPA (zk)", false, 4);
 	testCircuit<DirectSNARKZ>(c, pp, "sha256 IPA (zk)", false, 8);
+	testCircuit<DirectSNARKZL>(c, pp, "sha256 linear (zk)", false, 8);
 	runDirect<DirectSNARK>(c, pp, "sha256 IPA (direct)");
 	DirectPublicParams ppK;
 	CYBOZU_TEST_ASSERT(setupKZG(ppK, c));
@@ -402,17 +473,16 @@ struct HiddenPreimageCircuit : Circuit<F> {
 	}
 };
 
-template<class C>
-void testHidden(const C& c, const std::vector<F>& hidden, size_t rowBits, const char *name)
+template<class HS, class C>
+void testHiddenT(const C& c, const std::vector<F>& hidden, size_t rowBits, const char *name)
 {
-	typedef HiddenInputSNARKZ HS;
 	const size_t k = hidden.size();
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(c));
 	CommitmentKey<G> hk;
 	hk.setup("zksnark_test.hk", k);
-	HS::ProverKey pk;
-	HS::VerifierKey vk;
+	typename HS::ProverKey pk;
+	typename HS::VerifierKey vk;
 	CYBOZU_TEST_ASSERT(HS::setup(pk, vk, pp, rowBits));
 	F rX;
 	rX.setByCSPRNG();
@@ -466,7 +536,7 @@ void testHidden(const C& c, const std::vector<F>& hidden, size_t rowBits, const 
 		std::vector<F> X2 = Xpub;
 		X2.insert(X2.end(), hidden.begin(), hidden.end());
 		CYBOZU_TEST_ASSERT(!hs.verify(vk, pp, hk, X2, commX));
-		CYBOZU_TEST_ASSERT(!ZkR1CSSNARK<E>::verify(hs.snark, vk.vk, pp.ck, hs.commW, X2));
+		CYBOZU_TEST_ASSERT(!HS::S::verify(hs.snark, vk.vk, pp.ck, hs.commW, X2));
 	}
 	// the proof
 	HS bad;
@@ -512,6 +582,12 @@ void testHidden(const C& c, const std::vector<F>& hidden, size_t rowBits, const 
 	}
 }
 
+template<class C>
+void testHidden(const C& c, const std::vector<F>& hidden, size_t rowBits, const char *name)
+{
+	testHiddenT<HiddenInputSNARKZ>(c, hidden, rowBits, name);
+}
+
 CYBOZU_TEST_AUTO(hidden)
 {
 	{
@@ -533,5 +609,7 @@ CYBOZU_TEST_AUTO(hidden)
 		std::vector<F> hidden = { c.a, c.b };
 		testHidden(c, hidden, 0, "hidden poseidon");
 		testHidden(c, hidden, 4, "hidden poseidon");
+		testHiddenT<HiddenInputSNARKZL>(c, hidden, 0, "hidden poseidon linear");
+		testHiddenT<HiddenInputSNARKZL>(c, hidden, 5, "hidden poseidon linear");
 	}
 }

@@ -403,5 +403,6 @@ struct HiddenInputSNARKZT {
 };
 
 typedef HiddenInputSNARKZT<BnEngine> HiddenInputSNARKZ;
+typedef HiddenInputSNARKZT<BnEngine, LinearEE<BnEngine::Point> > HiddenInputSNARKZL; // the linear-size opening (see DirectSNARKZL)
 
 } // mnova

@@ -29,6 +29,7 @@
 #include <mnova/spartan/ppsnark.hpp>
 #include <mnova/spartan/hyperkzg.hpp>
 #include <mnova/spartan/zksnark.hpp>
+#include <mnova/spartan/linear.hpp>
 
 namespace mnova {
 
@@ -531,5 +532,10 @@ typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngi
 // ZkR1CSSNARK : the sum-checks run on the original witness (Pedersen + IPA, and HyperKZG)
 typedef DirectSNARKZT<BnEngine> DirectSNARKZ;
 typedef DirectSNARKZT<BnEngine, HyperKZGc1<BnEngine> > DirectSNARKZKZG;
+/*
+	the linear-size opening (spartan/linear.hpp) : the proof has 2^(numVarsLog - rowBits) more scalars and the prover does not run the IPA.
+	Use it with rowBits about the half of numVarsLog (rowBits = 0 sends a vector as long as the witness).
+*/
+typedef DirectSNARKZT<BnEngine, LinearEE<BnEngine::Point> > DirectSNARKZL;
 
 } // mnova
