@@ -46,6 +46,7 @@ struct Lin {
 	F value;
 	/*
 		trackTerms = false : only the values are computed (the terms are left empty).
+		The additions and the subtractions then touch only the values (no multiplication by 1 or -1).
 		ConstraintSystem sets it to recordShape for its lifetime : the terms are needed only to record the shape at setup,
 		and the prover (recordShape = false) skips the merging of the linear combinations.
 	*/
@@ -105,11 +106,19 @@ struct Lin {
 	}
 	Lin& operator+=(const F& c)
 	{
+		if (!trackTerms()) {
+			value += c;
+			return *this;
+		}
 		addTerm(Var::one(), c, F(1));
 		return *this;
 	}
 	Lin& operator-=(const F& c)
 	{
+		if (!trackTerms()) {
+			value -= c;
+			return *this;
+		}
 		F mc;
 		F::neg(mc, c);
 		return *this += mc;
@@ -160,11 +169,19 @@ struct Lin {
 	}
 	Lin& operator+=(const Lin& x)
 	{
+		if (!trackTerms()) {
+			value += x.value;
+			return *this;
+		}
 		addMul(x, F(1));
 		return *this;
 	}
 	Lin& operator-=(const Lin& x)
 	{
+		if (!trackTerms()) {
+			value -= x.value;
+			return *this;
+		}
 		addMul(x, F(-1));
 		return *this;
 	}
@@ -173,7 +190,16 @@ struct Lin {
 	friend Lin operator*(const Lin& a, const F& c) { Lin d(a); d *= c; return d; }
 	friend Lin operator+(const Lin& a, const F& c) { Lin d(a); d += c; return d; }
 	friend Lin operator-(const Lin& a, const F& c) { Lin d(a); d -= c; return d; }
-	Lin operator-() const { Lin d(*this); d *= F(-1); return d; }
+	Lin operator-() const
+	{
+		Lin d(*this);
+		if (!trackTerms()) {
+			F::neg(d.value, d.value);
+			return d;
+		}
+		d *= F(-1);
+		return d;
+	}
 };
 
 /*
