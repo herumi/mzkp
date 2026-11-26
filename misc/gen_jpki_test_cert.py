@@ -124,7 +124,7 @@ def main():
     for i, (cn, name, address, birth, gender) in enumerate(tests):
         cert, key = makeCert(caKey, caName, 0x1000 + i, cn, name, address, birth, gender, validity[i][0], validity[i][1])
         der = cert.public_bytes(serialization.Encoding.DER)
-        msg = ("mnova jpki test message %d" % i).encode()
+        msg = ("mzkp jpki test message %d" % i).encode()
         sig = key.sign(msg, padding.PKCS1v15(), hashes.SHA256())
         msgs.append(msg)
         print("// tbs %d bytes, sha256(tbs) = %s" % (len(cert.tbs_certificate_bytes), hashlib.sha256(cert.tbs_certificate_bytes).hexdigest()))
