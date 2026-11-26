@@ -2,7 +2,9 @@
 #include <mnova/jpki.hpp>
 #include <mnova/hidden.hpp>
 #include <mnova/bbs.hpp>
+#define CYBOZU_TEST_DISABLE_AUTO_RUN
 #include <cybozu/test.hpp>
+#include <cybozu/option.hpp>
 #include <map>
 #define CYBOZU_BENCH_CHRONO
 #include <cybozu/benchmark.hpp>
@@ -18,6 +20,14 @@ typedef BigNumGadget<F> Big;
 
 cybozu::XorShift g_rg;
 const size_t g_numCert = CYBOZU_NUM_OF_ARRAY(g_jpkiTestCertTbl);
+/*
+	-full : all the negative tests for all the certificates and the proofs of all the certificates (slow)
+	default : all the kinds of the tests are run once (the negative tests of the circuits and the proofs by IPA for the first certificate,
+	the wrong paddings of hashVar for sampled bytes), and the other certificates are tested only for the satisfiability
+*/
+bool g_full = false;
+// the number of the certificates for the proofs
+size_t numProofCert() { return g_full ? 3 : 1; }
 
 double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
@@ -105,8 +115,9 @@ CYBOZU_TEST_AUTO(hashVar)
 		// a wrong length
 		CYBOZU_TEST_ASSERT(!runHashVar(h, 0, padded, len + 1));
 		if (len > 0) CYBOZU_TEST_ASSERT(!runHashVar(h, 0, padded, len - 1));
-		// a wrong padding : each byte after the message
+		// a wrong padding : each byte after the message (-full), otherwise the first two, the last two and every 13th byte
 		for (size_t j = len; j < padded.size(); j++) {
+			if (!g_full && j > len + 1 && j + 2 < padded.size() && (j - len) % 13 != 0) continue;
 			std::vector<uint8_t> bad = padded;
 			bad[j] ^= uint8_t(1 << (g_rg.get32() % 8));
 			CYBOZU_TEST_ASSERT(!runHashVar(h, 0, bad, len));
@@ -322,6 +333,7 @@ CYBOZU_TEST_AUTO(circuit)
 			CYBOZU_TEST_ASSERT(cs.ok);
 			CYBOZU_TEST_ASSERT(cs.getInputs() == X);
 		}
+		if (!g_full && i > 0) continue;
 		// a wrong signature
 		{
 			JpkiCertCircuit bad = c;
@@ -597,6 +609,10 @@ CYBOZU_TEST_AUTO(issue)
 			CYBOZU_TEST_ASSERT(c.getSerial(serial));
 			CYBOZU_TEST_EQUAL(serial, F(uint64_t(0x1000 + i)));
 			CYBOZU_TEST_EQUAL(X.back(), serial);
+		}
+		if (!g_full && i > 0) continue;
+		// a modified serial number
+		{
 			JpkiIssueCircuit bad = c;
 			bad.tbs[jpki::SERIAL_POS] ^= 1;
 			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
@@ -695,6 +711,7 @@ void testIssueSnark(const char *name, const KZGSRS *srs)
 			CYBOZU_TEST_ASSERT(!snark.prove(pp, pk, c));
 			continue;
 		}
+		if (i >= numProofCert()) continue;
 		std::vector<F> X, X2;
 		cybozu::CpuClock clk;
 		clk.begin();
@@ -724,6 +741,7 @@ void testIssueSnark(const char *name, const KZGSRS *srs)
 CYBOZU_TEST_AUTO(issueSnark)
 {
 	testIssueSnark<DirectSNARK>("jpkiIssue(IPA)", 0);
+	if (!g_full) return; // HyperKZG is tested by -full (the circuit is the same)
 	JpkiIssueCircuit c(getParam());
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(c));
@@ -839,7 +857,7 @@ CYBOZU_TEST_AUTO(hiddenAttr)
 		CYBOZU_TEST_ASSERT(cs.getShape(S0));
 		printf("JpkiIssueCircuit(hiddenAttr) maxBlocks=%zu : %u constraints, %u variables, %u public inputs\n", param.maxBlocks, S0.numCons, S0.numVars, S0.numIO);
 	}
-	for (size_t i = 0; i < 3; i++) {
+	for (size_t i = 0; i < numProofCert(); i++) {
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		JpkiIssueCircuit c(param);
 		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
@@ -971,7 +989,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 	const CommitmentKey<mcl::G1>& hk = issuer.hk;
 	const DirectPublicParams& pp = issuer.pp;
 	const typename S::ProverKey& pk = issuer.pk;
-	for (size_t i = 0; i < 3; i++) {
+	for (size_t i = 0; i < numProofCert(); i++) {
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		// the holder
 		JpkiIssueCircuit c(param);
@@ -1019,7 +1037,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 			bbs::Signature sig2;
 			CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof, C, serial, tc.msg, g_now, today, expiry));
 			CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof, C, serial, tc.msg, g_now, expiry, expiry + 100));
-			if (i == 2) {
+			if (i + 1 == numProofCert()) {
 				// after the expiration
 				CYBOZU_TEST_ASSERT(issuer.issue(sig2, proof, C, serial, tc.msg, g_now, expiry + 1, expiry + 100));
 				m[MSG_EXPIRY] = expiry + 100;
@@ -1153,6 +1171,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 CYBOZU_TEST_AUTO(bbs)
 {
 	testBbs<HiddenInputSNARK>("jpkiBbs(IPA)", 0);
+	if (!g_full) return; // HyperKZG is tested by -full (the circuit is the same)
 	JpkiIssueCircuit c(getHiddenParam());
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(c));
@@ -1217,10 +1236,23 @@ void testSnark(const char *name, const KZGSRS *srs)
 CYBOZU_TEST_AUTO(snark)
 {
 	testSnark<DirectSNARK>("jpki(IPA)", 0);
+	if (!g_full) return; // HyperKZG is tested by -full (the circuit is the same)
 	JpkiCertCircuit c(getParam());
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(c));
 	KZGSRS srs;
 	srs.setupInsecure(pp.keySize(false));
 	testSnark<DirectSNARKKZG>("jpki(HyperKZG)", &srs);
+}
+
+int main(int argc, char *argv[])
+{
+	cybozu::Option opt;
+	opt.appendBoolOpt(&g_full, "full", ": all the negative tests and the proofs (IPA and HyperKZG) for all the certificates (slow)");
+	opt.appendHelp("h", ": show this message");
+	if (!opt.parse(argc, argv)) {
+		opt.usage();
+		return 1;
+	}
+	return cybozu::test::autoRun.run(argc, argv);
 }
