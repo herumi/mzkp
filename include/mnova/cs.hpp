@@ -285,25 +285,48 @@ public:
 	Lin<F> allocLin(const F& v)
 	{
 		Lin<F> x;
-		x.addTerm(alloc(v), F(1), v);
+		const Var var = alloc(v);
+		if (!Lin<F>::trackTerms()) {
+			x.value = v;
+			return x;
+		}
+		x.addTerm(var, F(1), v);
 		return x;
 	}
 	Lin<F> allocInputLin(const F& v)
 	{
 		Lin<F> x;
-		x.addTerm(allocInput(v), F(1), v);
+		const Var var = allocInput(v);
+		if (!Lin<F>::trackTerms()) {
+			x.value = v;
+			return x;
+		}
+		x.addTerm(var, F(1), v);
 		return x;
 	}
 	static Lin<F> constant(const F& c) { return Lin<F>(c); }
 	static Lin<F> one() { return Lin<F>(F(1)); }
 	static Lin<F> zero() { return Lin<F>(); }
 
+	// z = a b : the witnesses are mostly 0 or 1, so the multiplication is skipped for them
+	static void mulValue(F& z, const F& a, const F& b)
+	{
+		if (a.isZero() || b.isZero()) {
+			z.clear();
+		} else if (a.isOne()) {
+			z = b;
+		} else if (b.isOne()) {
+			z = a;
+		} else {
+			F::mul(z, a, b);
+		}
+	}
 	// a * b = c
 	void enforce(const Lin<F>& a, const Lin<F>& b, const Lin<F>& c)
 	{
 		if (checkSat) {
 			F t;
-			F::mul(t, a.value, b.value);
+			mulValue(t, a.value, b.value);
 			if (t != c.value) ok = false;
 		}
 		if (rec) {
@@ -322,7 +345,7 @@ public:
 	void mul(Lin<F>& z, const Lin<F>& a, const Lin<F>& b)
 	{
 		F v;
-		F::mul(v, a.value, b.value);
+		mulValue(v, a.value, b.value);
 		Lin<F> t = allocLin(v); // t : z may alias a or b
 		enforce(a, b, t);
 		z = t;

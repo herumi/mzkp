@@ -154,6 +154,26 @@ struct Sha256Gadget {
 	static T toLin(const Word& w)
 	{
 		T x;
+		if (!L::trackTerms()) {
+			// the values only : pack the bits into an integer (the general path below if a value is not 0 or 1)
+			uint32_t v = 0;
+			bool isBit = true;
+			for (size_t i = 0; i < 32; i++) {
+				x.c = x.c && w[i].c;
+				const F& b = w[i].v.value;
+				if (b.isZero()) continue;
+				if (!b.isOne()) {
+					isBit = false;
+					break;
+				}
+				v |= uint32_t(1) << i;
+			}
+			if (isBit) {
+				x.v.value = F(v);
+				return x;
+			}
+			x = T();
+		}
 		F pw = 1;
 		for (size_t i = 0; i < 32; i++) {
 			x.v.addMul(w[i].v, pw);
@@ -183,6 +203,24 @@ struct Sha256Gadget {
 		size_t cb = 0;
 		while ((size_t(1) << cb) < num) cb++;
 		const size_t n = 32 + cb;
+		bool small = !L::trackTerms();
+		for (size_t i = 8; small && i < sizeof(buf); i++) small = buf[i] == 0;
+		if (small) {
+			// the values only : sum is the integer v, so (sum - sum_i 2^i b_i) / 2^(n-1) = v >> (n-1)
+			for (size_t i = 0; i + 1 < n; i++) {
+				const L b = cs.allocBit((v >> i) & 1);
+				if (i < 32) z[i] = T(b);
+			}
+			L top;
+			const uint64_t tv = v >> (n - 1);
+			if (tv == 1) {
+				top.value = F::one();
+			} else if (tv != 0) {
+				top.value = F(tv);
+			}
+			cs.assertBoolean(top);
+			return;
+		}
 		L rest = sum.v;
 		F pw = 1;
 		for (size_t i = 0; i + 1 < n; i++) {
