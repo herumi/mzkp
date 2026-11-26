@@ -347,8 +347,18 @@ struct HiddenInputSNARKZT {
 		const size_t k = hk.size();
 		if (k == 0 || k > pp.shape.numIO) return false;
 		std::vector<F> W, X;
+		// Az, Bz and Cz are taken from the synthesis (see DirectSNARKZT::prove)
+		R1CSProducts<F> abc;
 		{
 			ConstraintSystem<F> cs(false);
+			const size_t padded = pk.pk.S.numCons;
+			local::poolTake(abc.Az, padded);
+			local::poolTake(abc.Bz, padded);
+			local::poolTake(abc.Cz, padded);
+			abc.Az.clear();
+			abc.Bz.clear();
+			abc.Cz.clear();
+			cs.rec = &abc;
 			if (!c.synthesize(cs)) return false;
 			if (!cs.ok) return false;
 			if (cs.numCons() != pp.shape.numCons || cs.numVars() != pp.shape.numVars || cs.numIO() != pp.shape.numIO) return false;
@@ -365,7 +375,7 @@ struct HiddenInputSNARKZT {
 		std::vector<F> r(numRows);
 		for (size_t i = 0; i < numRows; i++) r[i].setByCSPRNG();
 		if (!S::commitRows(commW, pp.ck, W, pk.pk.S.numVars, pk.pk.rowBits, r)) return false;
-		return S::prove(snark, pp.ck, pk.pk, pp.shape, commW, X, W, r, 0, &hid);
+		return S::prove(snark, pp.ck, pk.pk, pp.shape, commW, X, W, r, &abc, &hid);
 	}
 	// verify the proof with the public inputs Xpub and the commitment commX of the hidden inputs
 	bool verify(const VerifierKey& vk, const PP& pp, const HK& hk, const std::vector<F>& Xpub, const G& commX) const
