@@ -216,7 +216,8 @@ struct IPA {
 					wt.resize(1);
 				} else {
 					// the scalars are common to all i : G::foldVec uses the batch affine addition over i
-					parallelFor(m, 32, [&](size_t begin, size_t end, size_t) {
+					// (it needs c2 <= 16 and at least 32 outputs. Otherwise foldVec is an MSM of c2 points per output, so split [0, m) finely)
+					parallelFor(m, c2 <= 16 ? 32 : 1, [&](size_t begin, size_t end, size_t) {
 						G::foldVec(png + begin, base + begin, pw, c2, end - begin, m);
 					});
 					wt.assign(1, F(1));
