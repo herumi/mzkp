@@ -35,6 +35,13 @@
 	msg should contain the nonce of the verifier and c so that the signature is bound to the session.
 	notAfter is kept secret (it may be related to the birthday). notBefore is not compared.
 
+	If Param::addrChunks = k > 0 (with Param::hiddenAttr), the address is split into k + 1 scalars
+	for the disclosure of a prefix of the address by the selective disclosure of BBS :
+	  chunk_j = sum_{i < 3} 256^i v[3 j + i] (j < k, zeros after the length) : appended after the four scalars
+	  m_1 = attrToScalar(v[3 k..]) : the rest of the address
+	A full-width character is 3 bytes in UTF-8, so chunk_j is the j-th character if the address consists of them.
+	The circuit does not parse UTF-8 : the chunks are those of the bytes for any address.
+
 	The OIDs, the tags and the formats of the values are not verified against a real card.
 	The revocation is not treated here.
 */
@@ -58,6 +65,7 @@ const size_t RSA_BYTE = RSA_BIT / 8;
 const size_t OID_TLV_SIZE = 12; // 06 0a + 10 bytes
 const size_t PATTERN_SIZE = OID_TLV_SIZE + 1; // + a0
 const size_t PACK_BYTE = 31; // the bytes packed in an element of the field
+const size_t ADDR_CHUNK_BYTE = 3; // the bytes of a chunk of the address (a full-width character of UTF-8)
 
 // the last arc of the OID of the attribute
 inline uint8_t getOidLast(size_t idx)
@@ -90,11 +98,18 @@ struct Param {
 		true : the string must be 8 digits YYYYMMDD and the scalar is the decimal integer (for the predicates on the age)
 	*/
 	bool birthAsInt;
+	/*
+		0 : the scalar of the address is attrToScalar of the whole string
+		k > 0 (JpkiIssueCircuit with hiddenAttr only) : the first ADDR_CHUNK_BYTE k bytes of the address are k scalars of
+		ADDR_CHUNK_BYTE bytes, which are the hidden inputs after m[0..NUM_ATTR), and m[ATTR_ADDRESS] is attrToScalar of the rest
+	*/
+	size_t addrChunks;
 	Param()
 		: maxBlocks(32)
 		, w(32)
 		, hiddenAttr(false)
 		, birthAsInt(false)
+		, addrChunks(0)
 	{
 		maxLen[ATTR_NAME] = 124;
 		maxLen[ATTR_ADDRESS] = 248;
@@ -103,6 +118,11 @@ struct Param {
 		for (size_t i = 0; i < NUM_ATTR; i++) tag[i] = 0x0c; // UTF8String
 	}
 	size_t maxTbsSize() const { return maxBlocks * 64 - 9; }
+	// the number of the scalars of the attributes
+	size_t numScalars() const { return NUM_ATTR + addrChunks; }
+	// the bytes of the address which are split into the chunks
+	size_t addrSkip() const { return ADDR_CHUNK_BYTE * addrChunks; }
+	bool isValid() const { return (addrChunks == 0 || hiddenAttr) && addrSkip() <= maxLen[ATTR_ADDRESS]; }
 };
 
 /*
@@ -356,12 +376,35 @@ inline uint64_t birthLimit(uint64_t today, uint64_t years)
 	return today - years * 10000;
 }
 
-// the scalar of the value v[0..len) of the idx-th attribute for param
+// m = sum_{i < ADDR_CHUNK_BYTE} 256^i v[ADDR_CHUNK_BYTE j + i] : the j-th chunk of the address v[0..len) (zeros after len)
+template<class F>
+void addrChunkToScalar(F& m, const void *v, size_t len, size_t j)
+{
+	const uint8_t *p = static_cast<const uint8_t*>(v);
+	uint64_t x = 0;
+	for (size_t i = 0; i < ADDR_CHUNK_BYTE; i++) {
+		const size_t pos = ADDR_CHUNK_BYTE * j + i;
+		if (pos < len) x |= uint64_t(p[pos]) << (8 * i);
+	}
+	m = x;
+}
+
+/*
+	the scalar of the value v[0..len) of the idx-th attribute for param
+	If param.addrChunks > 0, the scalar of the address is that of the rest v[param.addrSkip()..len) (see addrChunkToScalar for the chunks).
+*/
 template<class F>
 bool toScalar(F& m, const Param& param, size_t idx, const void *v, size_t len)
 {
 	if (idx >= NUM_ATTR || len > param.maxLen[idx]) return false;
 	if (idx == ATTR_BIRTH && param.birthAsInt) return birthToScalar(m, v, len);
+	if (idx == ATTR_ADDRESS && param.addrChunks > 0) {
+		const size_t skip = param.addrSkip();
+		if (skip > param.maxLen[idx]) return false;
+		const uint8_t *p = static_cast<const uint8_t*>(v);
+		if (len <= skip) return attrToScalar(m, p, 0, param.maxLen[idx] - skip);
+		return attrToScalar(m, p + skip, len - skip, param.maxLen[idx] - skip);
+	}
 	return attrToScalar(m, v, len, param.maxLen[idx]);
 }
 
@@ -473,8 +516,9 @@ struct JpkiGadget {
 		  pat (06 0a OID a0) | len1 | tag | len2 | value
 		where len1 and len2 are the short form (< 0x80) or the long form of one byte (81 xx).
 		len1 is not compared with len2 (the certificate is well-formed because it is signed).
+		eqOut (optional) : the one-hot of len (maxLen + 1 bits)
 	*/
-	static void getAttr(CS& cs, L& len, std::vector<L>& val, const std::vector<L>& tbs, size_t off, uint8_t last, uint8_t tag, size_t maxLen)
+	static void getAttr(CS& cs, L& len, std::vector<L>& val, const std::vector<L>& tbs, size_t off, uint8_t last, uint8_t tag, size_t maxLen, std::vector<L> *eqOut = 0)
 	{
 		assert(maxLen <= 255);
 		const size_t P = jpki::PATTERN_SIZE;
@@ -506,8 +550,10 @@ struct JpkiGadget {
 		const size_t vLen = toSize(len.value);
 		L sum, idx, ge; // ge = (i >= len) = sum_{j <= i} eq_j
 		val.resize(maxLen);
+		if (eqOut) eqOut->clear();
 		for (size_t i = 0; i <= maxLen; i++) {
 			const L eq = cs.allocBit(i == vLen);
+			if (eqOut) eqOut->push_back(eq);
 			sum += eq;
 			idx.addMul(eq, F(uint64_t(i)));
 			ge += eq;
@@ -550,6 +596,29 @@ struct JpkiGadget {
 			}
 		}
 		PoseidonGadget<F>::hash(cs, m, in);
+	}
+	/*
+		the scalars of the address which is split (see jpki::addrChunkToScalar and jpki::toScalar)
+		chunk[j] = the j-th chunk (j < n), rest = attrToScalar(val[skip..]) for skip = ADDR_CHUNK_BYTE n
+		val : the bytes of the address (zeros after the length), eq : the one-hot of the length (see getAttr)
+		The chunks and the length of the rest max(len - skip, 0) are linear, so the cost is that of attrToScalar.
+	*/
+	static void addrToScalars(CS& cs, L& rest, L *chunk, size_t n, const std::vector<L>& eq, const std::vector<L>& val)
+	{
+		const size_t skip = jpki::ADDR_CHUNK_BYTE * n;
+		assert(skip <= val.size() && eq.size() == val.size() + 1);
+		for (size_t j = 0; j < n; j++) {
+			chunk[j].clear();
+			F pw = 1;
+			for (size_t i = 0; i < jpki::ADDR_CHUNK_BYTE; i++) {
+				chunk[j].addMul(val[jpki::ADDR_CHUNK_BYTE * j + i], pw);
+				pw *= F(256);
+			}
+		}
+		L restLen;
+		for (size_t t = skip + 1; t < eq.size(); t++) restLen.addMul(eq[t], F(uint64_t(t - skip)));
+		const std::vector<L> restVal(val.begin() + skip, val.end());
+		attrToScalar(cs, rest, restLen, restVal);
 	}
 	/*
 		N = the modulus of subjectPublicKeyInfo at the offset off of tbs (the bytes)
@@ -731,6 +800,7 @@ struct JpkiCertCircuitT : Circuit<F> {
 	bool set(const uint8_t *der, size_t size, const BigUint& caN, const F& _blind)
 	{
 		jpki::Cert cert;
+		if (!param.isValid()) return false;
 		if (!cert.parse(der, size)) return false;
 		if (cert.tbs.size() > param.maxTbsSize()) return false;
 		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
@@ -754,13 +824,15 @@ struct JpkiCertCircuitT : Circuit<F> {
 		v.assign(reinterpret_cast<const char*>(tbs.data()) + pos.valOff, pos.len);
 		return true;
 	}
-	// the scalars of the attributes
-	bool getScalars(F m[jpki::NUM_ATTR]) const
+	// the scalars of the attributes : m[0..param.numScalars()) (the chunks of the address are after the four scalars)
+	bool getScalars(F *m) const
 	{
 		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
 			std::string v;
 			if (!getAttr(v, i)) return false;
 			if (!jpki::toScalar(m[i], param, i, v.data(), v.size())) return false;
+			if (i != jpki::ATTR_ADDRESS) continue;
+			for (size_t j = 0; j < param.addrChunks; j++) jpki::addrChunkToScalar(m[jpki::NUM_ATTR + j], v.data(), v.size(), j);
 		}
 		return true;
 	}
@@ -775,11 +847,10 @@ struct JpkiCertCircuitT : Circuit<F> {
 	}
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
-		if (param.hiddenAttr) return false;
-		std::vector<Lin<F> > bytes;
-		Lin<F> m[jpki::NUM_ATTR];
+		if (param.hiddenAttr || param.addrChunks > 0) return false;
+		std::vector<Lin<F> > bytes, m;
 		const bool ok = synthesizeCert(cs, bytes, m);
-		allocCommitment(cs, m);
+		allocCommitment(cs, m.data());
 		return ok;
 	}
 	// the public input c = Poseidon(m, blind)
@@ -796,12 +867,14 @@ struct JpkiCertCircuitT : Circuit<F> {
 	}
 	/*
 		the public inputs N, the signature of the CA and the attributes
-		bytes : the bytes of the padded tbs, m : the scalars of the attributes
+		bytes : the bytes of the padded tbs, m : the scalars of the attributes (param.numScalars() elements)
 	*/
-	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bytes, Lin<F> m[jpki::NUM_ATTR]) const
+	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bytes, std::vector<Lin<F> >& m) const
 	{
 		typedef Lin<F> L;
 		typedef Sha256Gadget<F> Sha;
+		if (param.addrSkip() > param.maxLen[jpki::ATTR_ADDRESS]) return false;
+		m.assign(param.numScalars(), L());
 		const size_t w = param.w;
 		const size_t nl = numLimbs();
 		// the modulus
@@ -825,11 +898,14 @@ struct JpkiCertCircuitT : Circuit<F> {
 		Gadget::bitsToBytes(bytes, bits);
 		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
 			L len;
-			std::vector<L> val;
-			Gadget::getAttr(cs, len, val, bytes, off[i], jpki::getOidLast(i), param.tag[i], param.maxLen[i]);
+			std::vector<L> val, eq;
+			const bool split = i == jpki::ATTR_ADDRESS && param.addrChunks > 0;
+			Gadget::getAttr(cs, len, val, bytes, off[i], jpki::getOidLast(i), param.tag[i], param.maxLen[i], split ? &eq : 0);
 			if (i == jpki::ATTR_BIRTH && param.birthAsInt) {
 				if (param.maxLen[i] < jpki::BIRTH_DIGITS) return false;
 				Gadget::birthToScalar(cs, m[i], len, val);
+			} else if (split) {
+				Gadget::addrToScalars(cs, m[i], &m[jpki::NUM_ATTR], param.addrChunks, eq, val);
 			} else {
 				Gadget::attrToScalar(cs, m[i], len, val);
 			}
@@ -846,8 +922,8 @@ typedef JpkiCertCircuitT<mcl::Fr> JpkiCertCircuit;
 	h = Sha256Gadget::digestToX(SHA-256(msg)), now = jpki::makeTime(...) (UTC), serial = jpki::getSerial(tbs)
 	The serial number is public : the verifier (the issuer of a credential) checks the revocation and the double issuance by it.
 
-	If param.hiddenAttr, X = (the limbs of N, h[0], h[1], now, serial, m[0], ..., m[NUM_ATTR - 1]) without c and blind.
-	The scalars m are hidden by HiddenInputSNARK with the generators of BBS (jpki::NUM_ATTR hidden inputs),
+	If param.hiddenAttr, X = (the limbs of N, h[0], h[1], now, serial, m[0], ..., m[param.numScalars() - 1]) without c and blind.
+	The scalars m are hidden by HiddenInputSNARK with the generators of BBS (param.numScalars() hidden inputs),
 	then the commitment of m which the verifier gets is that of the blind issuance of BBS.
 */
 template<class F>
@@ -925,11 +1001,11 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
 		typedef Lin<F> L;
-		std::vector<L> bytes;
-		L m[jpki::NUM_ATTR];
-		const bool ok = this->synthesizeCert(cs, bytes, m);
 		const bool hidden = this->param.hiddenAttr;
-		if (!hidden) this->allocCommitment(cs, m);
+		if (!this->param.isValid()) return false;
+		std::vector<L> bytes, m;
+		const bool ok = this->synthesizeCert(cs, bytes, m);
+		if (!hidden) this->allocCommitment(cs, m.data());
 		std::vector<F> hx;
 		Sha256Gadget<F>::digestToX(hx, msgDigest);
 		L h[2];
@@ -955,7 +1031,7 @@ struct JpkiIssueCircuitT : JpkiCertCircuitT<F> {
 		Gadget::getNotAfter(cs, notAfter, bytes, validityOff);
 		Gadget::assertValid(cs, notAfter, t);
 		if (hidden) {
-			for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
+			for (size_t i = 0; i < m.size(); i++) {
 				const L x = cs.allocInputLin(m[i].value);
 				cs.assertEqual(m[i], x);
 			}

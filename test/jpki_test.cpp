@@ -758,6 +758,17 @@ jpki::Param getHiddenParam()
 	return param;
 }
 
+// the prefecture (at most 4 characters) and the municipality (at most 10 characters) are in the chunks
+const size_t ADDR_CHUNKS = 14;
+
+// getHiddenParam + the address is split into the chunks and the rest
+jpki::Param getChunkParam()
+{
+	jpki::Param param = getHiddenParam();
+	param.addrChunks = ADDR_CHUNKS;
+	return param;
+}
+
 // birthToScalar on the bytes v[0..len) (the bound is 16 bytes)
 bool runBirth(F *m, const char *v, size_t len)
 {
@@ -838,9 +849,8 @@ CYBOZU_TEST_AUTO(birth)
 }
 
 // the circuit whose attributes are the hidden public inputs
-CYBOZU_TEST_AUTO(hiddenAttr)
+void testHiddenAttr(const jpki::Param& param)
 {
-	const jpki::Param param = getHiddenParam();
 	// JpkiCertCircuit does not have this mode
 	{
 		JpkiCertCircuit c(param);
@@ -855,9 +865,11 @@ CYBOZU_TEST_AUTO(hiddenAttr)
 		cs.checkSat = false;
 		CYBOZU_TEST_ASSERT(c.synthesize(cs));
 		CYBOZU_TEST_ASSERT(cs.getShape(S0));
-		printf("JpkiIssueCircuit(hiddenAttr) maxBlocks=%zu : %u constraints, %u variables, %u public inputs\n", param.maxBlocks, S0.numCons, S0.numVars, S0.numIO);
+		printf("JpkiIssueCircuit(hiddenAttr, addrChunks=%zu) maxBlocks=%zu : %u constraints, %u variables, %u public inputs\n", param.addrChunks, param.maxBlocks, S0.numCons, S0.numVars, S0.numIO);
 	}
-	for (size_t i = 0; i < numProofCert(); i++) {
+	// all the certificates if the address is split (the lengths of the addresses are 37, 126 and 198 bytes)
+	const size_t numCert = param.addrChunks > 0 ? 3 : numProofCert();
+	for (size_t i = 0; i < numCert; i++) {
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		JpkiIssueCircuit c(param);
 		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
@@ -869,15 +881,66 @@ CYBOZU_TEST_AUTO(hiddenAttr)
 		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
 		// X = (the public part, m)
 		c.makePublicX(X2, getCaN(), tc.msg, strlen(tc.msg), g_now, F(uint64_t(0x1000 + i)));
-		CYBOZU_TEST_EQUAL(X2.size() + jpki::NUM_ATTR, X.size());
-		F m[jpki::NUM_ATTR];
-		CYBOZU_TEST_ASSERT(c.getScalars(m));
+		CYBOZU_TEST_EQUAL(X2.size() + param.numScalars(), X.size());
+		std::vector<F> m(param.numScalars());
+		CYBOZU_TEST_ASSERT(c.getScalars(m.data()));
 		for (size_t j = 0; j < jpki::NUM_ATTR; j++) {
 			F m2;
 			CYBOZU_TEST_ASSERT(jpki::toScalar(m2, param, j, tc.attr[j], strlen(tc.attr[j])));
 			CYBOZU_TEST_EQUAL(m[j], m2);
-			X2.push_back(m[j]);
 		}
+		if (param.addrChunks > 0) {
+			// the chunks and the rest by the definition
+			const uint8_t *addr = reinterpret_cast<const uint8_t*>(tc.attr[jpki::ATTR_ADDRESS]);
+			const size_t len = strlen(tc.attr[jpki::ATTR_ADDRESS]);
+			const size_t skip = jpki::ADDR_CHUNK_BYTE * param.addrChunks;
+			CYBOZU_TEST_EQUAL(param.addrSkip(), skip);
+			for (size_t j = 0; j < param.addrChunks; j++) {
+				uint64_t x = 0;
+				for (size_t k = 0; k < 3; k++) {
+					if (3 * j + k < len) x += uint64_t(addr[3 * j + k]) << (8 * k);
+				}
+				CYBOZU_TEST_EQUAL(m[jpki::NUM_ATTR + j], F(x));
+				F m2;
+				jpki::addrChunkToScalar(m2, addr, len, j);
+				CYBOZU_TEST_EQUAL(m2, F(x));
+				// the chunks of a prefix of the address are those of the address
+				if (3 * (j + 1) <= len) {
+					jpki::addrChunkToScalar(m2, addr, 3 * (j + 1), j);
+					CYBOZU_TEST_EQUAL(m2, F(x));
+				}
+			}
+			// the rest is the scalar of the string after the chunks
+			const std::string rest = len > skip ? std::string(tc.attr[jpki::ATTR_ADDRESS] + skip) : std::string();
+			F m2, m3;
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2, rest.data(), rest.size(), param.maxLen[jpki::ATTR_ADDRESS] - skip));
+			CYBOZU_TEST_EQUAL(m[jpki::ATTR_ADDRESS], m2);
+			// it is not the scalar of the whole address
+			CYBOZU_TEST_ASSERT(jpki::attrToScalar(m3, addr, len, param.maxLen[jpki::ATTR_ADDRESS]));
+			CYBOZU_TEST_ASSERT(m2 != m3);
+			// a modified byte of the address changes only its chunk or the rest
+			jpki::AttrPos ap;
+			CYBOZU_TEST_ASSERT(jpki::findAttr(ap, c.tbs.data(), c.tbs.size(), jpki::getOidLast(jpki::ATTR_ADDRESS), param.tag[jpki::ATTR_ADDRESS], param.maxLen[jpki::ATTR_ADDRESS]));
+			CYBOZU_TEST_EQUAL(ap.len, len);
+			// -full : each byte, otherwise the bytes around the boundaries
+			for (size_t pos = 0; pos < len; pos++) {
+				if (!g_full && pos != 0 && pos != 4 && pos + 1 != skip && pos != skip && pos + 1 != len) continue;
+				JpkiIssueCircuit c2 = c;
+				c2.tbs[ap.valOff + pos] ^= 1;
+				std::vector<F> X3;
+				// the signature is wrong, but the hidden inputs are computed
+				ConstraintSystem<F> cs(false);
+				c2.synthesize(cs);
+				X3 = cs.getInputs();
+				CYBOZU_TEST_EQUAL(X3.size(), X.size());
+				const size_t base = X.size() - param.numScalars();
+				const size_t changed = pos < skip ? base + jpki::NUM_ATTR + pos / 3 : base + jpki::ATTR_ADDRESS;
+				for (size_t k = base; k < X.size(); k++) {
+					CYBOZU_TEST_EQUAL(X3[k] != X[k], k == changed);
+				}
+			}
+		}
+		for (size_t j = 0; j < m.size(); j++) X2.push_back(m[j]);
 		CYBOZU_TEST_ASSERT(X == X2);
 		// the date of birth is an integer
 		CYBOZU_TEST_EQUAL(m[jpki::ATTR_BIRTH], F(uint64_t(atol(tc.attr[jpki::ATTR_BIRTH]))));
@@ -892,6 +955,65 @@ CYBOZU_TEST_AUTO(hiddenAttr)
 		bad = c;
 		bad.sig += 1;
 		CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+	}
+}
+
+CYBOZU_TEST_AUTO(hiddenAttr)
+{
+	testHiddenAttr(getHiddenParam());
+}
+
+// the address is split into the chunks and the rest
+CYBOZU_TEST_AUTO(addrChunks)
+{
+	const jpki::Param param = getChunkParam();
+	CYBOZU_TEST_EQUAL(param.numScalars(), jpki::NUM_ATTR + ADDR_CHUNKS);
+	CYBOZU_TEST_ASSERT(param.isValid());
+	testHiddenAttr(param);
+	const JpkiTestCert& tc = g_jpkiTestCertTbl[0];
+	// the chunks need hiddenAttr
+	{
+		jpki::Param bad = param;
+		bad.hiddenAttr = false;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		JpkiIssueCircuit c(bad);
+		CYBOZU_TEST_ASSERT(!setIssue(c, tc, F(0), g_now));
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(!c.synthesize(cs));
+	}
+	// the chunks are in the bound of the address
+	{
+		jpki::Param p2 = param;
+		p2.maxLen[jpki::ATTR_ADDRESS] = 42;
+		CYBOZU_TEST_ASSERT(p2.isValid());
+		p2.maxLen[jpki::ATTR_ADDRESS] = 41;
+		CYBOZU_TEST_ASSERT(!p2.isValid());
+		JpkiIssueCircuit c(p2);
+		CYBOZU_TEST_ASSERT(!setIssue(c, tc, F(0), g_now));
+		ConstraintSystem<F> cs(true);
+		cs.checkSat = false;
+		CYBOZU_TEST_ASSERT(!c.synthesize(cs));
+		F m;
+		CYBOZU_TEST_ASSERT(!jpki::toScalar(m, p2, jpki::ATTR_ADDRESS, "abc", 3));
+	}
+	// the address is just the chunks (37 bytes in 13 chunks) : the rest is empty
+	{
+		jpki::Param p2 = param;
+		p2.addrChunks = 13;
+		p2.maxLen[jpki::ATTR_ADDRESS] = 39;
+		JpkiIssueCircuit c(p2);
+		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
+		std::vector<F> X;
+		CYBOZU_TEST_ASSERT(synthIssue(&X, 0, c));
+		std::vector<F> m(p2.numScalars());
+		CYBOZU_TEST_ASSERT(c.getScalars(m.data()));
+		for (size_t j = 0; j < m.size(); j++) CYBOZU_TEST_EQUAL(X[X.size() - m.size() + j], m[j]);
+		F m2;
+		CYBOZU_TEST_ASSERT(jpki::attrToScalar(m2, "", 0, 0));
+		CYBOZU_TEST_EQUAL(m[jpki::ATTR_ADDRESS], m2);
+		// the last chunk has one byte
+		CYBOZU_TEST_EQUAL(m.back(), F(uint64_t(uint8_t(tc.attr[jpki::ATTR_ADDRESS][36]))));
 	}
 }
 
@@ -922,9 +1044,7 @@ CYBOZU_TEST_AUTO(predSetup)
 	CYBOZU_TEST_EQUAL(jpki::birthLimit(20261123, 20), 20061123u);
 }
 
-// the messages of BBS : the attributes and the expiration date (YYYYMMDD) which the issuer sets
-const size_t MSG_EXPIRY = jpki::NUM_ATTR;
-const size_t NUM_MSG = jpki::NUM_ATTR + 1;
+// the messages of BBS : the scalars of the attributes and the expiration date (YYYYMMDD) which the issuer sets
 
 /*
 	the issuer of the credential : it does not see the attributes
@@ -944,8 +1064,8 @@ struct Issuer {
 	bool setup(const jpki::Param& _param, const KZGSRS *srs)
 	{
 		param = _param;
-		bp.setup(NUM_MSG);
-		if (!bp.getSubKey(hk, jpki::NUM_ATTR)) return false;
+		bp.setup(param.numScalars() + 1);
+		if (!bp.getSubKey(hk, param.numScalars())) return false;
 		sec.init();
 		sec.getPublicKey(pub, bp);
 		JpkiIssueCircuit vc(param);
@@ -977,9 +1097,11 @@ struct Issuer {
 	the issuer verifies it and signs (C, the expiration date), and the holder gets the signature of the scalars.
 */
 template<class S>
-void testBbs(const char *name, const KZGSRS *srs)
+void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 {
-	const jpki::Param param = getHiddenParam();
+	const size_t NUM_HIDDEN = param.numScalars();
+	const size_t MSG_EXPIRY = NUM_HIDDEN;
+	const size_t NUM_MSG = NUM_HIDDEN + 1;
 	const uint64_t today = 20261123, expiry = 20261223;
 	Issuer<S> issuer;
 	CYBOZU_TEST_ASSERT(issuer.setup(param, srs));
@@ -994,7 +1116,9 @@ void testBbs(const char *name, const KZGSRS *srs)
 		// the holder
 		JpkiIssueCircuit c(param);
 		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
-		F m[NUM_MSG], s, serial;
+		std::vector<F> mv(NUM_MSG);
+		F *const m = mv.data();
+		F s, serial;
 		CYBOZU_TEST_ASSERT(c.getScalars(m));
 		CYBOZU_TEST_ASSERT(c.getSerial(serial));
 		s.setByCSPRNG();
@@ -1004,7 +1128,7 @@ void testBbs(const char *name, const KZGSRS *srs)
 		clk.begin();
 		CYBOZU_TEST_ASSERT(snark.prove(pp, pk, hk, c, s, 0, &C));
 		clk.end();
-		CYBOZU_TEST_ASSERT(hk.commit(C2, m, jpki::NUM_ATTR, s));
+		CYBOZU_TEST_ASSERT(hk.commit(C2, m, NUM_HIDDEN, s));
 		CYBOZU_TEST_EQUAL(C, C2);
 		std::vector<uint8_t> buf(snark.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(snark.serialize(buf.data(), buf.size()), buf.size());
@@ -1013,10 +1137,9 @@ void testBbs(const char *name, const KZGSRS *srs)
 		CYBOZU_TEST_EQUAL(proof.deserialize(buf.data(), buf.size()), buf.size());
 		bbs::Signature sig;
 		{
-			F m2[jpki::NUM_ATTR];
-			for (size_t k = 0; k < jpki::NUM_ATTR; k++) m2[k] = m[k];
+			std::vector<F> m2(m, m + NUM_HIDDEN);
 			m2[jpki::ATTR_BIRTH] = 20100101;
-			CYBOZU_TEST_ASSERT(hk.commit(C2, m2, jpki::NUM_ATTR, s));
+			CYBOZU_TEST_ASSERT(hk.commit(C2, m2.data(), NUM_HIDDEN, s));
 			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C2, serial, tc.msg, g_now, today, expiry));
 			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial + 1, tc.msg, g_now, today, expiry));
 			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial, tc.msg, g_now + 1, today, expiry));
@@ -1145,12 +1268,52 @@ void testBbs(const char *name, const KZGSRS *srs)
 				CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(bp, pub, 0, 0, 0, nonce, strlen(nonce), pred.key, com2, 2));
 			}
 		}
+		/*
+			the presentation of a prefix of the address : the first k chunks are disclosed
+			(the verifier makes the scalars from the string of 3 k bytes) and the others are hidden.
+			k = 3 is the prefecture and k = 7 is the municipality of the first certificate.
+		*/
+		for (size_t k = 3; k <= 7 && k <= param.addrChunks; k += 4) {
+			const char *nonce = "address nonce";
+			const char *addr = tc.attr[jpki::ATTR_ADDRESS];
+			const std::string prefix(addr, jpki::ADDR_CHUNK_BYTE * k);
+			std::vector<size_t> disc(k);
+			for (size_t j = 0; j < k; j++) disc[j] = jpki::NUM_ATTR + j;
+			// the holder
+			bbs::Proof prf;
+			cybozu::CpuClock pclk;
+			pclk.begin();
+			CYBOZU_TEST_ASSERT(prf.prove(bp, pub, sig, m, NUM_MSG, s, disc.data(), k, nonce, strlen(nonce)));
+			pclk.end();
+			// the verifier
+			std::vector<F> dm(k);
+			for (size_t j = 0; j < k; j++) jpki::addrChunkToScalar(dm[j], prefix.data(), prefix.size(), j);
+			cybozu::CpuClock pvclk;
+			pvclk.begin();
+			CYBOZU_TEST_ASSERT(prf.verify(bp, pub, dm.data(), disc.data(), k, nonce, strlen(nonce)));
+			pvclk.end();
+			if (srs == 0) printf("the first %zu characters of the address (%s) : prove %.1f msec, verify %.1f msec, the BBS proof %zu bytes\n", k, prefix.c_str(), msec(pclk), msec(pvclk), prf.getSerializedByteSize());
+			// another prefix : each byte
+			for (size_t j = 0; j < prefix.size(); j++) {
+				std::string bad = prefix;
+				bad[j] ^= 1;
+				for (size_t t = 0; t < k; t++) jpki::addrChunkToScalar(dm[t], bad.data(), bad.size(), t);
+				CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, dm.data(), disc.data(), k, nonce, strlen(nonce)));
+			}
+			// a shorter prefix with the same proof, the chunks at other positions
+			for (size_t j = 0; j < k; j++) jpki::addrChunkToScalar(dm[j], prefix.data(), prefix.size(), j);
+			CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, dm.data(), disc.data(), k - 1, nonce, strlen(nonce)));
+			disc[k - 1]++;
+			CYBOZU_TEST_ASSERT(!prf.verify(bp, pub, dm.data(), disc.data(), k, nonce, strlen(nonce)));
+			// the next chunk is disclosed : the scalar of the previous chunk is accepted only if they are the same
+			CYBOZU_TEST_ASSERT(prf.prove(bp, pub, sig, m, NUM_MSG, s, disc.data(), k, nonce, strlen(nonce)));
+			CYBOZU_TEST_EQUAL(prf.verify(bp, pub, dm.data(), disc.data(), k, nonce, strlen(nonce)), m[disc[k - 1]] == dm[k - 1]);
+		}
 		// the signature is not that of other messages
 		for (size_t j = 0; j < NUM_MSG; j++) {
-			F m2[NUM_MSG];
-			for (size_t k = 0; k < NUM_MSG; k++) m2[k] = m[k];
+			std::vector<F> m2(m, m + NUM_MSG);
 			m2[j] += 1;
-			CYBOZU_TEST_ASSERT(!sig.verify(bp, pub, m2, NUM_MSG, s));
+			CYBOZU_TEST_ASSERT(!sig.verify(bp, pub, m2.data(), NUM_MSG, s));
 		}
 		if (i > 0) continue;
 		// the holder can not prove with a modified certificate or after the expiration
@@ -1170,14 +1333,16 @@ void testBbs(const char *name, const KZGSRS *srs)
 
 CYBOZU_TEST_AUTO(bbs)
 {
-	testBbs<HiddenInputSNARK>("jpkiBbs(IPA)", 0);
-	if (!g_full) return; // HyperKZG is tested by -full (the circuit is the same)
-	JpkiIssueCircuit c(getHiddenParam());
+	// the address is split into the chunks. The single scalar of the address and HyperKZG are tested by -full.
+	testBbs<HiddenInputSNARK>("jpkiBbs(IPA, addrChunks)", 0, getChunkParam());
+	if (!g_full) return;
+	testBbs<HiddenInputSNARK>("jpkiBbs(IPA)", 0, getHiddenParam());
+	JpkiIssueCircuit c(getChunkParam());
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(c));
 	KZGSRS srs;
 	srs.setupInsecure(pp.keySize(false));
-	testBbs<HiddenInputSNARKKZG>("jpkiBbs(HyperKZG)", &srs);
+	testBbs<HiddenInputSNARKKZG>("jpkiBbs(HyperKZG, addrChunks)", &srs, getChunkParam());
 }
 
 template<class S>
