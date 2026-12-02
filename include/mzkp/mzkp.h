@@ -58,7 +58,7 @@ typedef struct {
 MCL_DLL_API int mzkpInit(int compiledTimeVar);
 
 /*
-	set the number of threads used by the prover and the verifier (the thread pool of mzkp, which the MSM of mcl also uses)
+	set the number of threads used by the prover and the verifier (the thread pool of mcl, which the MSM of mcl also uses)
 	n = 0 : the default (the environment variable MZKP_NUM_THREADS if it is set, otherwise the hardware concurrency)
 	The results do not depend on the number of threads.
 	This function is not thread safe. Do not call it while other functions are running.

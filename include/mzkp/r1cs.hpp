@@ -115,7 +115,7 @@ inline bool checkGLV()
 } // mzkp::local
 
 /*
-	initialize the cycle fixed by MCL_USE_GRUMPKIN (Fp, Fr, G1, G2, GT of the BN curve and GG), and register the thread pool to the MSM of mcl
+	initialize the cycle fixed by MCL_USE_GRUMPKIN (Fp, Fr, G1, G2, GT of the BN curve and GG), and register the parallel-for of mzkp to the MSM of mcl
 	MCL_USE_GRUMPKIN=0 : initialize only the pairing curve (MZKP_CURVE)
 */
 inline void init(bool *pb)
