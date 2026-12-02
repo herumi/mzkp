@@ -403,6 +403,16 @@ CYBOZU_TEST_AUTO(circuit)
 
 const uint64_t g_now = jpki::makeTime(2026, 11, 23, 3, 0, 0);
 
+/*
+	the last second (UTC) of the date YYYYMMDD in the form of jpki::makeTime
+	the public time of JpkiIssueCircuit for a credential which expires on the date:
+	"the time <= notAfter" then means that the certificate is valid until the end of the date
+*/
+uint64_t dateToEndTime(uint64_t date)
+{
+	return jpki::makeTime(int(date / 10000), int(date / 100 % 100), int(date % 100), 23, 59, 59);
+}
+
 bool setIssue(JpkiIssueCircuit& c, const JpkiTestCert& tc, const F& blind, uint64_t now)
 {
 	return c.set(tc.der, tc.size, getCaN(), blind, tc.msg, strlen(tc.msg), tc.sig, now);
@@ -1073,13 +1083,17 @@ struct Issuer {
 		return S::setup(pk, vk, pp);
 	}
 	/*
-		issue the credential which expires on `expiry` for the commitment C of the attributes
-		serial is given by the holder and is bound by the proof (the revocation is checked by it : not implemented).
+		issue the credential which expires on `expiry` (YYYYMMDD) for the commitment C of the attributes
+		The issuer decides expiry (today + 30 days) and tells it to the holder before the proof.
+		The public time of the proof is the end of expiry instead of the current time,
+		so the credential does not live longer than the certificate (the issuer does not see notAfter).
+		serial is given by the holder and is bound by the proof (the revocation is checked by it: not implemented).
 	*/
-	bool issue(bbs::Signature& sig, const S& proof, const mcl::G1& C, const F& serial, const char *msg, uint64_t now, uint64_t today, uint64_t expiry)
+	bool issue(bbs::Signature& sig, const S& proof, const mcl::G1& C, const F& serial, const char *msg, uint64_t today, uint64_t expiry)
 	{
+		if (expiry < today) return false;
 		std::vector<F> X;
-		JpkiIssueCircuit(param).makePublicX(X, getCaN(), msg, strlen(msg), now, serial);
+		JpkiIssueCircuit(param).makePublicX(X, getCaN(), msg, strlen(msg), dateToEndTime(expiry), serial);
 		if (!proof.verify(vk, pp, hk, X, C)) return false;
 		const std::string key = serial.getStr(16);
 		std::map<std::string, uint64_t>::const_iterator i = ledger.find(key);
@@ -1093,7 +1107,9 @@ struct Issuer {
 
 /*
 	the blind issuance of BBS :
-	the holder proves the statement of JpkiIssueCircuit for the committed scalars C of the attributes,
+	the issuer tells the expiration date of the credential (today + 30 days) to the holder,
+	the holder proves the statement of JpkiIssueCircuit for the committed scalars C of the attributes
+	with the end of the expiration date as the public time (the certificate is valid until then),
 	the issuer verifies it and signs (C, the expiration date), and the holder gets the signature of the scalars.
 */
 template<class S>
@@ -1102,7 +1118,8 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 	const size_t NUM_HIDDEN = param.numScalars();
 	const size_t MSG_EXPIRY = NUM_HIDDEN;
 	const size_t NUM_MSG = NUM_HIDDEN + 1;
-	const uint64_t today = 20261123, expiry = 20261223;
+	const uint64_t today = 20261123, expiry = 20261223; // expiry = today + 30 days
+	const uint64_t expiry2 = 20270122; // expiry + 30 days (the second issuance)
 	Issuer<S> issuer;
 	CYBOZU_TEST_ASSERT(issuer.setup(param, srs));
 	// the public parameters
@@ -1115,7 +1132,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		// the holder
 		JpkiIssueCircuit c(param);
-		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
+		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), dateToEndTime(expiry)));
 		std::vector<F> mv(NUM_MSG);
 		F *const m = mv.data();
 		F s, serial;
@@ -1132,7 +1149,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 		CYBOZU_TEST_EQUAL(C, C2);
 		std::vector<uint8_t> buf(snark.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(snark.serialize(buf.data(), buf.size()), buf.size());
-		// the issuer rejects : another commitment, another serial number, another time, another message
+		// the issuer rejects: another commitment, another serial number, another expiration date (the proof is bound to it), another message
 		S proof;
 		CYBOZU_TEST_EQUAL(proof.deserialize(buf.data(), buf.size()), buf.size());
 		bbs::Signature sig;
@@ -1140,16 +1157,17 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 			std::vector<F> m2(m, m + NUM_HIDDEN);
 			m2[jpki::ATTR_BIRTH] = 20100101;
 			CYBOZU_TEST_ASSERT(hk.commit(C2, m2.data(), NUM_HIDDEN, s));
-			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C2, serial, tc.msg, g_now, today, expiry));
-			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial + 1, tc.msg, g_now, today, expiry));
-			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial, tc.msg, g_now + 1, today, expiry));
-			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial, "another message", g_now, today, expiry));
+			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C2, serial, tc.msg, today, expiry));
+			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial + 1, tc.msg, today, expiry));
+			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial, tc.msg, today, expiry + 1));
+			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial, tc.msg, today, expiry - 1));
+			CYBOZU_TEST_ASSERT(!issuer.issue(sig, proof, C, serial, "another message", today, expiry));
 			CYBOZU_TEST_ASSERT(issuer.ledger.find(serial.getStr(16)) == issuer.ledger.end());
 		}
 		// the issuer
 		cybozu::CpuClock vclk;
 		vclk.begin();
-		CYBOZU_TEST_ASSERT(issuer.issue(sig, proof, C, serial, tc.msg, g_now, today, expiry));
+		CYBOZU_TEST_ASSERT(issuer.issue(sig, proof, C, serial, tc.msg, today, expiry));
 		vclk.end();
 		// the holder
 		m[MSG_EXPIRY] = expiry;
@@ -1158,12 +1176,20 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 		// the double issuance is rejected while the credential is valid
 		{
 			bbs::Signature sig2;
-			CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof, C, serial, tc.msg, g_now, today, expiry));
-			CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof, C, serial, tc.msg, g_now, expiry, expiry + 100));
+			CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof, C, serial, tc.msg, today, expiry));
 			if (i + 1 == numProofCert()) {
-				// after the expiration
-				CYBOZU_TEST_ASSERT(issuer.issue(sig2, proof, C, serial, tc.msg, g_now, expiry + 1, expiry + 100));
-				m[MSG_EXPIRY] = expiry + 100;
+				// the second issuance needs a new proof for the new expiration date
+				JpkiIssueCircuit c2(param);
+				CYBOZU_TEST_ASSERT(setIssue(c2, tc, F(0), dateToEndTime(expiry2)));
+				S proof2;
+				CYBOZU_TEST_ASSERT(proof2.prove(pp, pk, hk, c2, s, 0, &C2));
+				CYBOZU_TEST_EQUAL(C, C2);
+				// the credential is still valid on the last day
+				CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof2, C, serial, tc.msg, expiry, expiry2));
+				// after the expiration: the old proof is not accepted for the new expiration date
+				CYBOZU_TEST_ASSERT(!issuer.issue(sig2, proof, C, serial, tc.msg, expiry + 1, expiry2));
+				CYBOZU_TEST_ASSERT(issuer.issue(sig2, proof2, C, serial, tc.msg, expiry + 1, expiry2));
+				m[MSG_EXPIRY] = expiry2;
 				CYBOZU_TEST_ASSERT(sig2.verify(bp, pub, m, NUM_MSG, s));
 				CYBOZU_TEST_ASSERT(!sig.verify(bp, pub, m, NUM_MSG, s));
 				m[MSG_EXPIRY] = expiry;
@@ -1327,6 +1353,12 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 			bad = c;
 			bad.now = tc.notAfter + 1;
 			CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, hk, bad, s));
+			// a credential can not expire after the certificate: notAfter of the cert 0 is 2031/1/1 00:00:00, so the last expiration date is 2030/12/31
+			CYBOZU_TEST_EQUAL(tc.notAfter, jpki::makeTime(2031, 1, 1));
+			bad.now = dateToEndTime(20310101);
+			CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, hk, bad, s));
+			bad.now = dateToEndTime(20301231);
+			CYBOZU_TEST_ASSERT(s2.prove(pp, pk, hk, bad, s));
 		}
 	}
 }
