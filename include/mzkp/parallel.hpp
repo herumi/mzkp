@@ -6,13 +6,17 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	parallelFor(n, minChunk, f) calls f(begin, end, tid) on at most getNumThreads() chunks of [0, n) of at least minChunk elements.
+	parallelFor(n, minChunk, f) calls f(begin, end, tid) on at most getActiveNumThreads() chunks of [0, n) of at least minChunk elements.
 	The chunks are run by the thread pool of mcl (mcl::ec::parallelForThreadN; persistent workers created lazily) and the calling thread.
 	mzkp has no thread of its own.
 	A parallelFor called from a chunk (nested) runs serially on the caller.
 	The number of threads is MZKP_NUM_THREADS (environment variable) or the hardware concurrency; setNumThreads() overrides it.
 	mclParallelFor is registered to mcl (mcl::ec::setParallelFor by registerMclParallelFor, called by initAll and setNumThreads),
 	so the MSM of mcl (mulVec) uses the same number of threads and runs serially if it is called from a chunk.
+
+	ThreadLimit (a guard on the calling thread) lowers the number of threads of parallelFor and of the MSM of mcl in its scope.
+	The provers and the verifiers of a small circuit use ThreadLimit(numThreadsForCons(numCons)): a small circuit is mostly sequential,
+	so waking many cores costs more than it gains (on a CPU of many cores the sequential code slows down while the other cores are active).
 */
 #include <thread> // std::thread::hardware_concurrency
 #include <vector>
@@ -48,6 +52,13 @@ inline bool& inParallelFlag()
 	return f;
 }
 
+// the limit of the number of threads set by ThreadLimit on this thread (0: no limit)
+inline size_t& threadLimitStorage()
+{
+	static thread_local size_t n = 0;
+	return n;
+}
+
 } // mzkp::local
 
 inline size_t getNumThreads()
@@ -57,13 +68,60 @@ inline size_t getNumThreads()
 	return n;
 }
 
+// the number of threads which parallelFor uses now on this thread: getNumThreads() or the limit of ThreadLimit if it is smaller
+inline size_t getActiveNumThreads()
+{
+	size_t nt = getNumThreads();
+	const size_t limit = local::threadLimitStorage();
+	if (limit && limit < nt) nt = limit;
+	return nt;
+}
+
+/*
+	parallelFor and the MSM of mcl called from this thread use at most n threads while the guard is alive (n = 0: no change).
+	The guards can be nested: the smallest limit is used.
+*/
+struct ThreadLimit {
+	size_t saved;
+	explicit ThreadLimit(size_t n)
+	{
+		size_t& limit = local::threadLimitStorage();
+		saved = limit;
+		if (n && (limit == 0 || n < limit)) limit = n;
+	}
+	~ThreadLimit() { local::threadLimitStorage() = saved; }
+	ThreadLimit(const ThreadLimit&) = delete;
+	ThreadLimit& operator=(const ThreadLimit&) = delete;
+};
+
+#ifndef MZKP_PAR_MIN_CONS
+	/*
+		a SNARK of numCons constraints uses at most max(1, numCons / MZKP_PAR_MIN_CONS) threads (0: no limit).
+		RangeCircuit with HiddenInputSNARK on Xeon w9-3495X (BLS12-381, msec, prove with 1 / 4 / 16 / 56 threads):
+		56 constraints: 8.5 / 8.3 / 9.0 / 9.1, 112: 13.2 / 9.7 / 9.5 / 11.1, 448: 30.8 / 17.8 / 16.4 / 19.2, 3584: 142 / 55.8 / 31.1 / 33.0
+	*/
+	#define MZKP_PAR_MIN_CONS 32
+#endif
+
+// the number of threads for a SNARK of numCons constraints (the argument of ThreadLimit; 0: no limit)
+inline size_t numThreadsForCons(size_t numCons)
+{
+#if MZKP_PAR_MIN_CONS > 0
+	const size_t n = numCons / MZKP_PAR_MIN_CONS;
+	return n ? n : 1;
+#else
+	(void)numCons;
+	return 0;
+#endif
+}
+
 namespace local {
 
 // the number of chunks that parallelFor(n, minChunk) uses
 inline size_t numChunks(size_t n, size_t minChunk)
 {
 	if (inParallelFlag()) return 1;
-	size_t nt = getNumThreads();
+	size_t nt = getActiveNumThreads();
 	if (minChunk == 0) minChunk = 1;
 	size_t maxT = n / minChunk;
 	if (maxT < nt) nt = maxT;
@@ -140,7 +198,7 @@ T parallelSum(const T& zero, size_t n, size_t minChunk, const Func& f)
 namespace local {
 
 /*
-	the parallel-for registered to mcl: the thread pool of mcl with getNumThreads() threads (a call from a chunk of parallelFor runs serially)
+	the parallel-for registered to mcl: the thread pool of mcl with getActiveNumThreads() threads (a call from a chunk of parallelFor runs serially)
 	The threads take the n tasks one by one from a shared counter instead of equal shares decided in advance,
 	so a slow thread (an efficiency core of a hybrid CPU) takes fewer tasks and the others do not wait for it.
 */

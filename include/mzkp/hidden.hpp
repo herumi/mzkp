@@ -106,6 +106,7 @@ public:
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const HK& hk, const Circuit<F>& c, const F& rX, std::vector<F> *Xpub = 0, G *commX = 0)
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		const size_t k = hk.size();
 		if (k == 0 || k > pp.shape.numIO) return false;
 		R1CSInstance<E> u;
@@ -172,6 +173,7 @@ public:
 	*/
 	bool verify(const VerifierKey& vk, const PP& pp, const HK& hk, const std::vector<F>& Xpub, const G& commX) const
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		const size_t k = hk.size();
 		if (k == 0 || k > pp.shape.numIO) return false;
 		const size_t numPub = pp.shape.numIO - k;
@@ -347,6 +349,7 @@ struct HiddenInputSNARKZT {
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const HK& hk, const Circuit<F>& c, const F& rX, std::vector<F> *Xpub = 0, G *commX = 0)
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		const size_t k = hk.size();
 		if (k == 0 || k > pp.shape.numIO) return false;
 		std::vector<F> W, X;
@@ -377,6 +380,7 @@ struct HiddenInputSNARKZT {
 	// verify the proof with the public inputs Xpub and the commitment commX of the hidden inputs
 	bool verify(const VerifierKey& vk, const PP& pp, const HK& hk, const std::vector<F>& Xpub, const G& commX) const
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		typename S::HiddenInput hid;
 		hid.hk = &hk;
 		hid.commX = commX;

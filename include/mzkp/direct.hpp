@@ -266,6 +266,7 @@ struct DirectSNARKT {
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0, Precomputed *pre = 0)
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
 		// Az, Bz and Cz of the witness are taken from the synthesis
@@ -290,6 +291,7 @@ struct DirectSNARKT {
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, Precomputed *pre = 0, const F *rW = 0)
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
 		// Az, Bz, Cz of the witness are kept for the next steps
 		R1CSProducts<F> abc;
@@ -353,6 +355,7 @@ public:
 	// verify the proof with the public inputs X
 	bool verify(const VerifierKey& vk, const PP& pp, const std::vector<F>& X) const
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		if (X.size() != pp.shape.numIO || !Ur.X.empty()) return false;
 		if (!commW.isValid() || !Ur.commW.isValid() || !Ur.commE.isValid() || !T.isValid()) return false;
 		RelaxedR1CSInstance<E> U1;
@@ -451,6 +454,7 @@ struct DirectSNARKZT {
 	// prove : the circuit c holds the values of the public inputs and the private witness. X (optional) receives the public inputs
 	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0)
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		R1CSInstance<E> u;
 		R1CSWitness<E> w;
 		// Az, Bz and Cz are taken from the synthesis (the buffers have the padded size, so that the prover does not reallocate them)
@@ -474,6 +478,7 @@ struct DirectSNARKZT {
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, const std::vector<F> *rW = 0)
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		if (W.size() != pp.shape.numVars || X.size() != pp.shape.numIO) return false;
 		return proveStrict(pp, pk, W, X, rW);
 	}
@@ -496,6 +501,7 @@ public:
 	// verify the proof with the public inputs X
 	bool verify(const VerifierKey& vk, const PP& pp, const std::vector<F>& X) const
 	{
+		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
 		return S::verify(snark, vk.vk, pp.ck, commW, X);
 	}
 	bool operator==(const DirectSNARKZT& rhs) const { return commW == rhs.commW && snark == rhs.snark; }

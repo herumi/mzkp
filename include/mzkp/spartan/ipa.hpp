@@ -48,11 +48,11 @@ struct IPA {
 	}
 	/*
 		the MSM for the sizes mcl does not run in parallel (n < 2048 = MCL_MSM_PAR_MIN_CHUNK) :
-		split the points into at most getNumThreads() chunks of at least 16 points and add the partial MSMs
+		split the points into at most getActiveNumThreads() chunks of at least 16 points and add the partial MSMs
 	*/
 	static void msmSmall(G& out, const G *pts, const F *sc, size_t n)
 	{
-		const size_t nt = getNumThreads();
+		const size_t nt = getActiveNumThreads();
 		size_t numChunk = n / 16;
 		if (numChunk > nt) numChunk = nt;
 		if (n >= 2048 || numChunk <= 1) {

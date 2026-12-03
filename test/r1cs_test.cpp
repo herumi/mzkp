@@ -632,6 +632,70 @@ CYBOZU_TEST_AUTO(fillRandom)
 }
 #endif
 
+// ThreadLimit lowers the number of threads of parallelFor and of the MSM of mcl in its scope
+CYBOZU_TEST_AUTO(threadLimit)
+{
+	typedef mcl::Fr F;
+	typedef mcl::G1 G;
+	const size_t savedThreads = getNumThreads();
+	setNumThreads(8);
+	CYBOZU_TEST_EQUAL(getActiveNumThreads(), 8u);
+#if MZKP_PAR_MIN_CONS > 0
+	CYBOZU_TEST_EQUAL(numThreadsForCons(0), 1u);
+	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 2 - 1), 1u);
+	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 2), 2u);
+	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 1000), 1000u);
+#else
+	CYBOZU_TEST_EQUAL(numThreadsForCons(100), 0u);
+#endif
+	// the reference of the MSM with all the threads
+	const size_t n = 300;
+	std::vector<G> pts(n);
+	std::vector<F> sc(n);
+	for (size_t i = 0; i < n; i++) {
+		mcl::hashAndMapToG1(pts[i], &i, sizeof(i));
+		sc[i].setByCSPRNG();
+	}
+	G ref;
+	mzkp::local::msm(ref, pts.data(), sc.data(), n);
+	const size_t limitTbl[] = { 0, 1, 3, 8, 100 };
+	for (size_t li = 0; li < sizeof(limitTbl) / sizeof(limitTbl[0]); li++) {
+		const size_t limit = limitTbl[li];
+		const size_t expected = (limit == 0 || limit > 8) ? 8 : limit;
+		{
+			const ThreadLimit tl(limit);
+			CYBOZU_TEST_EQUAL(getActiveNumThreads(), expected);
+			CYBOZU_TEST_EQUAL(getNumThreads(), 8u);
+			// the number of chunks of parallelFor and the cover of [0, 1000)
+			std::vector<uint8_t> hit(1000);
+			std::vector<uint8_t> tidUsed(8);
+			parallelFor(hit.size(), 1, [&](size_t begin, size_t end, size_t tid) {
+				if (tid < tidUsed.size()) tidUsed[tid] = 1;
+				for (size_t i = begin; i < end; i++) hit[i]++;
+			});
+			size_t chunks = 0, covered = 0;
+			for (size_t i = 0; i < tidUsed.size(); i++) chunks += tidUsed[i];
+			for (size_t i = 0; i < hit.size(); i++) if (hit[i] == 1) covered++;
+			CYBOZU_TEST_EQUAL(chunks, expected);
+			CYBOZU_TEST_EQUAL(covered, hit.size());
+			// the MSM of mcl gives the same result
+			G z;
+			mzkp::local::msm(z, pts.data(), sc.data(), n);
+			CYBOZU_TEST_EQUAL(z, ref);
+			// nested: the smallest limit is used and the outer one is restored
+			{
+				const ThreadLimit inner(2);
+				CYBOZU_TEST_EQUAL(getActiveNumThreads(), expected < 2 ? expected : size_t(2));
+				const ThreadLimit larger(5);
+				CYBOZU_TEST_EQUAL(getActiveNumThreads(), expected < 2 ? expected : size_t(2));
+			}
+			CYBOZU_TEST_EQUAL(getActiveNumThreads(), expected);
+		}
+		CYBOZU_TEST_EQUAL(getActiveNumThreads(), 8u);
+	}
+	setNumThreads(savedThreads);
+}
+
 CYBOZU_TEST_AUTO(pad)
 {
 	testPad<BnEngine>();

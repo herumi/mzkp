@@ -165,7 +165,7 @@ struct ZkR1CSSNARK {
 		rows.resize(R);
 		const size_t n0 = W0.size();
 		const F *w = W0.data();
-		if (R > 1 && R >= getNumThreads()) {
+		if (R > 1 && R >= getActiveNumThreads()) {
 			// a thread for a row with the serial MSM
 			parallelFor(R, 1, [&](size_t begin, size_t end, size_t) {
 				G t;
