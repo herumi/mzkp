@@ -17,6 +17,7 @@
 	ThreadLimit (a guard on the calling thread) lowers the number of threads of parallelFor and of the MSM of mcl in its scope.
 	The provers and the verifiers of a small circuit use ThreadLimit(numThreadsForCons(numCons)): a small circuit is mostly sequential,
 	so waking many cores costs more than it gains (on a CPU of many cores the sequential code slows down while the other cores are active).
+	The limit is used only if getNumThreads() > MZKP_PAR_MANY_THREADS: with a few threads a small circuit is the fastest with all of them.
 */
 #include <thread> // std::thread::hardware_concurrency
 #include <vector>
@@ -96,7 +97,8 @@ struct ThreadLimit {
 
 #ifndef MZKP_PAR_MIN_CONS
 	/*
-		a SNARK of numCons constraints uses at most max(MZKP_PAR_MIN_THREADS, numCons / MZKP_PAR_MIN_CONS) threads (0: no limit).
+		a SNARK of numCons constraints uses at most max(MZKP_PAR_MIN_THREADS, numCons / MZKP_PAR_MIN_CONS) threads
+		if getNumThreads() > MZKP_PAR_MANY_THREADS (0: no limit).
 		RangeCircuit with HiddenInputSNARK on Xeon w9-3495X (BLS12-381, msec, prove with 1 / 4 / 16 / 56 threads):
 		56 constraints: 8.5 / 8.3 / 9.0 / 9.1, 112: 13.2 / 9.7 / 9.5 / 11.1, 448: 30.8 / 17.8 / 16.4 / 19.2, 3584: 142 / 55.8 / 31.1 / 33.0
 	*/
@@ -109,11 +111,21 @@ struct ThreadLimit {
 	*/
 	#define MZKP_PAR_MIN_THREADS 4
 #endif
+#ifndef MZKP_PAR_MANY_THREADS
+	/*
+		the limit is used only if getNumThreads() is larger than this value.
+		Up to this number of threads the time does not grow with the number of threads, so the limit only loses.
+		168 constraints with 4 / 5 / 8 / 14 threads without the limit on Apple M4 Pro (msec, prove): 10.3 / 9.7 / 8.6 / 8.6
+		(the limit is 5 threads). 112 constraints on Xeon w9-3495X with 4 / 16 / 56 threads: 9.4 / 9.4 / 11.2
+	*/
+	#define MZKP_PAR_MANY_THREADS 16
+#endif
 
 // the number of threads for a SNARK of numCons constraints (the argument of ThreadLimit; 0: no limit)
 inline size_t numThreadsForCons(size_t numCons)
 {
 #if MZKP_PAR_MIN_CONS > 0
+	if (getNumThreads() <= MZKP_PAR_MANY_THREADS) return 0;
 	const size_t n = numCons / MZKP_PAR_MIN_CONS;
 	return n < MZKP_PAR_MIN_THREADS ? MZKP_PAR_MIN_THREADS : n;
 #else

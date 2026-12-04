@@ -638,9 +638,12 @@ CYBOZU_TEST_AUTO(threadLimit)
 	typedef mcl::Fr F;
 	typedef mcl::G1 G;
 	const size_t savedThreads = getNumThreads();
-	setNumThreads(8);
-	CYBOZU_TEST_EQUAL(getActiveNumThreads(), 8u);
 #if MZKP_PAR_MIN_CONS > 0
+	// the limit is used only with more than MZKP_PAR_MANY_THREADS threads
+	setNumThreads(MZKP_PAR_MANY_THREADS);
+	CYBOZU_TEST_EQUAL(numThreadsForCons(0), 0u);
+	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 1000), 0u);
+	setNumThreads(MZKP_PAR_MANY_THREADS + 1);
 	CYBOZU_TEST_EQUAL(numThreadsForCons(0), size_t(MZKP_PAR_MIN_THREADS));
 	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * MZKP_PAR_MIN_THREADS - 1), size_t(MZKP_PAR_MIN_THREADS));
 	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * (MZKP_PAR_MIN_THREADS + 1)), size_t(MZKP_PAR_MIN_THREADS + 1));
@@ -648,6 +651,8 @@ CYBOZU_TEST_AUTO(threadLimit)
 #else
 	CYBOZU_TEST_EQUAL(numThreadsForCons(100), 0u);
 #endif
+	setNumThreads(8);
+	CYBOZU_TEST_EQUAL(getActiveNumThreads(), 8u);
 	// the reference of the MSM with all the threads
 	const size_t n = 300;
 	std::vector<G> pts(n);
