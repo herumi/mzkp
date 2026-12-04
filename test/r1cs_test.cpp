@@ -641,9 +641,9 @@ CYBOZU_TEST_AUTO(threadLimit)
 	setNumThreads(8);
 	CYBOZU_TEST_EQUAL(getActiveNumThreads(), 8u);
 #if MZKP_PAR_MIN_CONS > 0
-	CYBOZU_TEST_EQUAL(numThreadsForCons(0), 1u);
-	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 2 - 1), 1u);
-	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 2), 2u);
+	CYBOZU_TEST_EQUAL(numThreadsForCons(0), size_t(MZKP_PAR_MIN_THREADS));
+	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * MZKP_PAR_MIN_THREADS - 1), size_t(MZKP_PAR_MIN_THREADS));
+	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * (MZKP_PAR_MIN_THREADS + 1)), size_t(MZKP_PAR_MIN_THREADS + 1));
 	CYBOZU_TEST_EQUAL(numThreadsForCons(MZKP_PAR_MIN_CONS * 1000), 1000u);
 #else
 	CYBOZU_TEST_EQUAL(numThreadsForCons(100), 0u);

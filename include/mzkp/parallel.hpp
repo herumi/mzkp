@@ -96,11 +96,18 @@ struct ThreadLimit {
 
 #ifndef MZKP_PAR_MIN_CONS
 	/*
-		a SNARK of numCons constraints uses at most max(1, numCons / MZKP_PAR_MIN_CONS) threads (0: no limit).
+		a SNARK of numCons constraints uses at most max(MZKP_PAR_MIN_THREADS, numCons / MZKP_PAR_MIN_CONS) threads (0: no limit).
 		RangeCircuit with HiddenInputSNARK on Xeon w9-3495X (BLS12-381, msec, prove with 1 / 4 / 16 / 56 threads):
 		56 constraints: 8.5 / 8.3 / 9.0 / 9.1, 112: 13.2 / 9.7 / 9.5 / 11.1, 448: 30.8 / 17.8 / 16.4 / 19.2, 3584: 142 / 55.8 / 31.1 / 33.0
 	*/
 	#define MZKP_PAR_MIN_CONS 32
+#endif
+#ifndef MZKP_PAR_MIN_THREADS
+	/*
+		the lower bound of the limit: a few threads do not slow down the sequential code and a small circuit still gains from them.
+		56 constraints with 1 / 4 / all the threads without the limit (msec, prove): Xeon w9-3495X 8.5 / 8.3 / 9.1, Core i9-13900H 8.2 / 7.1 / 7.1
+	*/
+	#define MZKP_PAR_MIN_THREADS 4
 #endif
 
 // the number of threads for a SNARK of numCons constraints (the argument of ThreadLimit; 0: no limit)
@@ -108,7 +115,7 @@ inline size_t numThreadsForCons(size_t numCons)
 {
 #if MZKP_PAR_MIN_CONS > 0
 	const size_t n = numCons / MZKP_PAR_MIN_CONS;
-	return n ? n : 1;
+	return n < MZKP_PAR_MIN_THREADS ? MZKP_PAR_MIN_THREADS : n;
 #else
 	(void)numCons;
 	return 0;
