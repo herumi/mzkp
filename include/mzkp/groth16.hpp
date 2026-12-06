@@ -40,6 +40,7 @@
 	  bool ok = vk.verify(proof, X);
 */
 #include <mzkp/circom.hpp>
+#include <mzkp/pool.hpp>
 #include <mcl/ntt.hpp>
 #include <atomic>
 #include <string>
@@ -557,19 +558,40 @@ struct Groth16Proof {
 		if (pk.numVars == 0 || n != pk.numVars || !z[0].isOne()) return false;
 		const size_t N = pk.domainSize;
 		// h[i] = a(g w^i) b(g w^i) - c(g w^i)
-		std::vector<Fr> va(N), vb(N), vc(N);
+		std::vector<Fr> va, vb, vc;
+		local::PoolGuard<Fr> ga(va), gb(vb), gc(vc);
+		local::poolTake(va, N);
+		local::poolTake(vb, N);
+		local::poolTake(vc, N);
 		Fr *a = va.data();
 		Fr *b = vb.data();
 		Fr *c = vc.data();
-		pk.A.mulVec(a, z);
-		pk.B.mulVec(b, z);
-		parallelFor(N, 4096, [&](size_t begin, size_t end, size_t) {
-			for (size_t i = begin; i < end; i++) Fr::mul(c[i], a[i], b[i]);
-		});
+		{
+			// a = A z, b = B z, c = a o b
+			const SparseMatrix<Fr>& MA = pk.A;
+			const SparseMatrix<Fr>& MB = pk.B;
+			const Fr minusOne = -1;
+			parallelFor(N, 1024, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = begin; i < end; i++) {
+					Fr sa, sb;
+					sa.clear();
+					sb.clear();
+					for (uint32_t k = MA.rowPtr[i]; k < MA.rowPtr[i + 1]; k++) {
+						local::addMulSmall(sa, MA.val[k], z[MA.colIdx[k]], minusOne);
+					}
+					for (uint32_t k = MB.rowPtr[i]; k < MB.rowPtr[i + 1]; k++) {
+						local::addMulSmall(sb, MB.val[k], z[MB.colIdx[k]], minusOne);
+					}
+					a[i] = sa;
+					b[i] = sb;
+					Fr::mul(c[i], sa, sb);
+				}
+			});
+		}
 		pk.ntt.evalOnCoset(a, pk.inc);
 		pk.ntt.evalOnCoset(b, pk.inc);
 		pk.ntt.evalOnCoset(c, pk.inc);
-		parallelFor(N, 4096, [&](size_t begin, size_t end, size_t) {
+		parallelFor(N, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 			for (size_t i = begin; i < end; i++) {
 				a[i] *= b[i];
 				a[i] -= c[i];
@@ -581,14 +603,14 @@ struct Groth16Proof {
 		G1 B1;
 		G1::mulVecConstRef(A, pk.pA.data(), z, n);
 		{
+			// the wires of B (b is free now. numVars may be larger than N)
 			const size_t nb = pk.bIdx.size();
-			Fr *zb = b; // nb <= numVars, but numVars may be larger than N
-			std::vector<Fr> vzb;
-			if (nb > N) {
-				vzb.resize(nb);
-				zb = vzb.data();
-			}
-			for (size_t k = 0; k < nb; k++) zb[k] = z[pk.bIdx[k]];
+			if (nb > N) local::poolTake(vb, nb);
+			Fr *zb = vb.data();
+			const uint32_t *idx = pk.bIdx.data();
+			parallelFor(nb, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+				for (size_t k = begin; k < end; k++) zb[k] = z[idx[k]];
+			});
 			G1::mulVecConstRef(B1, pk.pB1.data(), zb, nb);
 			G2::mulVecConstRef(B, pk.pB2.data(), zb, nb);
 		}
