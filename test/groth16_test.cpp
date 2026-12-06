@@ -525,6 +525,341 @@ CYBOZU_TEST_AUTO(proveFile)
 	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
 }
 
+// the same key : the points and the matrices
+static bool isSameKey(const Groth16ProvingKey& a, const Groth16ProvingKey& b)
+{
+	return a.numVars == b.numVars && a.numPublic == b.numPublic && a.domainSize == b.domainSize
+		&& a.alpha1 == b.alpha1 && a.beta1 == b.beta1 && a.delta1 == b.delta1 && a.beta2 == b.beta2 && a.delta2 == b.delta2
+		&& a.A == b.A && a.B == b.B && a.pA == b.pA && a.bIdx == b.bIdx && a.pB1 == b.pB1 && a.pB2 == b.pB2 && a.pC == b.pC && a.pH == b.pH;
+}
+
+static std::string getTmpPath(const char *name)
+{
+	const char *dir = getenv("TMPDIR");
+	return std::string(dir ? dir : "/tmp") + "/" + name;
+}
+
+// setup, save, load, prove and verify. z : the wires
+static void setupTest(const R1CSShape<Fr>& shape, const std::vector<Fr>& z, bool reduceB, const char *tmpName)
+{
+	Groth16ProvingKey pk;
+	Groth16VerifyingKey vk;
+	CYBOZU_TEST_ASSERT(groth16Setup(pk, vk, shape, reduceB));
+	CYBOZU_TEST_EQUAL(pk.numVars, z.size());
+	CYBOZU_TEST_EQUAL(pk.numPublic, shape.numIO);
+	CYBOZU_TEST_ASSERT(pk.domainSize >= shape.numCons + shape.numIO + 1 && pk.domainSize < 2 * (shape.numCons + shape.numIO + 1));
+	CYBOZU_TEST_ASSERT(pk.A.isValid() && pk.B.isValid());
+	CYBOZU_TEST_EQUAL(pk.A.nnz() + pk.B.nnz(), shape.A.nnz() + shape.B.nnz() + shape.numIO + 1);
+	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);
+	Groth16Proof proof;
+	CYBOZU_TEST_ASSERT(proof.prove(pk, z));
+	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
+	{
+		Groth16Proof p2;
+		CYBOZU_TEST_ASSERT(p2.proveWithRandom(pk, z.data(), z.size(), 0, 0));
+		CYBOZU_TEST_ASSERT(vk.verify(p2, X));
+		// a wrong witness
+		std::vector<Fr> z2 = z;
+		z2.back() += 1;
+		CYBOZU_TEST_ASSERT(p2.prove(pk, z2));
+		CYBOZU_TEST_ASSERT(!vk.verify(p2, X));
+		// a wrong public value
+		if (!X.empty()) {
+			std::vector<Fr> X2 = X;
+			X2[0] += 1;
+			CYBOZU_TEST_ASSERT(!vk.verify(proof, X2));
+		}
+	}
+	// the .zkey file
+	const std::string path = getTmpPath(tmpName);
+	CYBOZU_TEST_ASSERT(groth16SaveZkey(path.c_str(), pk, vk));
+	Groth16ProvingKey pk2;
+	Groth16VerifyingKey vk2;
+	CYBOZU_TEST_ASSERT(pk2.loadZkey(path.c_str()));
+	CYBOZU_TEST_ASSERT(vk2.loadZkey(path.c_str()));
+	remove(path.c_str());
+	CYBOZU_TEST_ASSERT(isSameKey(pk, pk2));
+	CYBOZU_TEST_ASSERT(vk.alpha1 == vk2.alpha1 && vk.beta2 == vk2.beta2 && vk.gamma2 == vk2.gamma2 && vk.delta2 == vk2.delta2 && vk.IC == vk2.IC);
+	Groth16Proof proof2;
+	CYBOZU_TEST_ASSERT(proof2.prove(pk2, z));
+	CYBOZU_TEST_ASSERT(vk.verify(proof2, X));
+	CYBOZU_TEST_ASSERT(vk2.verify(proof, X));
+}
+
+CYBOZU_TEST_AUTO(setup)
+{
+	CircomR1CS r1cs;
+	CYBOZU_TEST_ASSERT(r1cs.load(g_cubicR1cs, sizeof(g_cubicR1cs)));
+	const R1CSShape<Fr>& shape = r1cs.shape;
+	std::vector<Fr> z;
+	CYBOZU_TEST_ASSERT(groth16LoadWitness(z, g_cubicWtns, sizeof(g_cubicWtns)));
+	{
+		// the order of the wires
+		std::vector<Fr> W, X, z2;
+		CYBOZU_TEST_ASSERT(r1cs.loadWitness(W, X, g_cubicWtns, sizeof(g_cubicWtns)));
+		groth16MakeWires(z2, shape, W.data(), X.data());
+		CYBOZU_TEST_ASSERT(z == z2);
+	}
+	setupTest(shape, z, false, "mzkp_groth16_test0.zkey");
+	setupTest(shape, z, true, "mzkp_groth16_test1.zkey");
+	Groth16Toxic tx;
+	CYBOZU_TEST_ASSERT(tx.setByCSPRNG());
+	Groth16ProvingKey pk;
+	Groth16VerifyingKey vk;
+	CYBOZU_TEST_ASSERT(groth16Setup(pk, vk, shape, tx, false));
+	// the same form as the key of snarkjs
+	{
+		Groth16ProvingKey sj;
+		CYBOZU_TEST_ASSERT(sj.loadZkey(g_cubicZkey, sizeof(g_cubicZkey)));
+		CYBOZU_TEST_EQUAL(pk.numVars, sj.numVars);
+		CYBOZU_TEST_EQUAL(pk.numPublic, sj.numPublic);
+		CYBOZU_TEST_EQUAL(pk.domainSize, sj.domainSize);
+		CYBOZU_TEST_ASSERT(pk.A == sj.A);
+		CYBOZU_TEST_ASSERT(pk.B == sj.B);
+		CYBOZU_TEST_ASSERT(pk.bIdx == sj.bIdx);
+		CYBOZU_TEST_EQUAL(pk.pC.size(), sj.pC.size());
+		CYBOZU_TEST_ASSERT(pk.inc == sj.inc);
+		for (size_t i = 0; i < pk.pA.size(); i++) {
+			CYBOZU_TEST_EQUAL(pk.pA[i].isZero(), sj.pA[i].isZero());
+		}
+	}
+	// the points by the definition : L_j(tau) = prod_{k != j} (tau - w^k) / (w^j - w^k)
+	{
+		const size_t N = pk.domainSize;
+		const size_t n = pk.numVars;
+		const Fr w = pk.ntt.getW();
+		std::vector<Fr> L(N), Lc(N);
+		for (size_t j = 0; j < N; j++) {
+			Fr wj, cj;
+			Fr::pow(wj, w, j);
+			cj = wj * pk.inc;
+			Fr num = 1, den = 1, numC = 1, denC = 1;
+			for (size_t k = 0; k < N; k++) {
+				if (k == j) continue;
+				Fr wk;
+				Fr::pow(wk, w, k);
+				num *= tx.tau - wk;
+				den *= wj - wk;
+				numC *= tx.tau - wk * pk.inc;
+				denC *= cj - wk * pk.inc;
+			}
+			L[j] = num / den;
+			Lc[j] = numC / denC;
+		}
+		std::vector<Fr> At(n), Bt(n), Ct(n);
+		for (size_t i = 0; i < n; i++) {
+			At[i].clear();
+			Bt[i].clear();
+			Ct[i].clear();
+		}
+		for (size_t j = 0; j < N; j++) {
+			for (uint32_t k = pk.A.rowPtr[j]; k < pk.A.rowPtr[j + 1]; k++) At[pk.A.colIdx[k]] += pk.A.val[k] * L[j];
+			for (uint32_t k = pk.B.rowPtr[j]; k < pk.B.rowPtr[j + 1]; k++) Bt[pk.B.colIdx[k]] += pk.B.val[k] * L[j];
+		}
+		const uint32_t numPrv = shape.numVars;
+		for (size_t j = 0; j < shape.numCons; j++) {
+			for (uint32_t k = shape.C.rowPtr[j]; k < shape.C.rowPtr[j + 1]; k++) {
+				const uint32_t col = shape.C.colIdx[k];
+				const size_t wire = col < numPrv ? col + shape.numIO + 1 : col - numPrv;
+				Ct[wire] += shape.C.val[k] * L[j];
+			}
+		}
+		const G1 P = pk.alpha1 * (1 / tx.alpha);
+		const G2 Q = pk.beta2 * (1 / tx.beta);
+		CYBOZU_TEST_ASSERT(!P.isZero() && !Q.isZero());
+		CYBOZU_TEST_EQUAL(pk.beta1, P * tx.beta);
+		CYBOZU_TEST_EQUAL(pk.delta1, P * tx.delta);
+		CYBOZU_TEST_EQUAL(pk.delta2, Q * tx.delta);
+		CYBOZU_TEST_EQUAL(vk.gamma2, Q * tx.gamma);
+		size_t pos = 0;
+		for (size_t i = 0; i < n; i++) {
+			CYBOZU_TEST_EQUAL(pk.pA[i], P * At[i]);
+			if (!Bt[i].isZero()) {
+				CYBOZU_TEST_ASSERT(pos < pk.bIdx.size());
+				CYBOZU_TEST_EQUAL(pk.bIdx[pos], i);
+				CYBOZU_TEST_EQUAL(pk.pB1[pos], P * Bt[i]);
+				CYBOZU_TEST_EQUAL(pk.pB2[pos], Q * Bt[i]);
+				pos++;
+			}
+			const Fr K = tx.beta * At[i] + tx.alpha * Bt[i] + Ct[i];
+			if (i <= pk.numPublic) {
+				CYBOZU_TEST_EQUAL(vk.IC[i], P * (K / tx.gamma));
+			} else {
+				CYBOZU_TEST_EQUAL(pk.pC[i - pk.numPublic - 1], P * (K / tx.delta));
+			}
+		}
+		CYBOZU_TEST_EQUAL(pos, pk.bIdx.size());
+		Fr Z;
+		Fr::pow(Z, tx.tau, N);
+		Z -= 1;
+		for (size_t i = 0; i < N; i++) {
+			CYBOZU_TEST_EQUAL(pk.pH[i], P * (Lc[i] * Z / (tx.delta * -2)));
+		}
+	}
+	// the values which are not usable
+	{
+		Groth16ProvingKey pk2;
+		Groth16VerifyingKey vk2;
+		Groth16Toxic t = tx;
+		t.delta = 0;
+		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, shape, t));
+		t = tx;
+		t.tau = pk.ntt.getW(); // in the domain
+		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, shape, t));
+		t.tau = pk.inc; // in the coset
+		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, shape, t));
+		CYBOZU_TEST_EQUAL(pk2.numVars, 0u);
+		R1CSShape<Fr> empty;
+		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, empty, tx));
+		CYBOZU_TEST_ASSERT(!groth16SaveZkey(getTmpPath("mzkp_groth16_test2.zkey").c_str(), pk2, vk2));
+	}
+}
+
+/*
+	a random R1CS : the wire of the constraint j is (A_j z)(B_j z) where A_j and B_j are random sums of the wires before it
+	the first numIO constraints make the public values
+*/
+static void makeRandomR1CS(R1CSShape<Fr>& shape, std::vector<Fr>& z, uint32_t numCons, uint32_t numIO, uint32_t numIn)
+{
+	std::vector<uint32_t> row[3], col[3];
+	std::vector<Fr> val[3];
+	const uint32_t numPrv = numIn + numCons - numIO;
+	// the columns of the shape are (W, 1, X). the wires are (1, X, W)
+	auto colOf = [&](uint32_t wire) { return wire <= numIO ? numPrv + wire : wire - numIO - 1; };
+	z.resize(1 + numIO + numPrv);
+	z[0] = 1;
+	for (uint32_t i = 0; i < numIn; i++) z[1 + numIO + i].setByCSPRNG();
+	uint32_t seed = 12345;
+	auto rnd = [&]() {
+		seed = seed * 1103515245 + 12345;
+		return (seed >> 8) & 0xffffff;
+	};
+	// the wires which have a value : the constant, the inputs and the outputs of the constraints before
+	std::vector<uint32_t> known;
+	known.push_back(0);
+	for (uint32_t i = 0; i < numIn; i++) known.push_back(1 + numIO + i);
+	for (uint32_t j = 0; j < numCons; j++) {
+		Fr v[2];
+		for (int m = 0; m < 2; m++) {
+			v[m].clear();
+			const uint32_t n = 1 + rnd() % 4;
+			for (uint32_t k = 0; k < n; k++) {
+				// the recent wires and the others
+				const size_t idx = (rnd() & 1) ? known.size() - 1 - rnd() % (std::min<size_t>)(known.size(), 8) : rnd() % known.size();
+				const uint32_t wire = known[idx];
+				const uint32_t r = rnd() % 4;
+				Fr c;
+				if (r == 0) {
+					c = 1;
+				} else if (r == 1) {
+					c = -1;
+				} else {
+					c.setByCSPRNG();
+				}
+				row[m].push_back(j);
+				col[m].push_back(colOf(wire));
+				val[m].push_back(c);
+				v[m] += c * z[wire];
+			}
+		}
+		const uint32_t out = j < numIO ? 1 + j : 1 + numIO + numIn + (j - numIO);
+		z[out] = v[0] * v[1];
+		row[2].push_back(j);
+		col[2].push_back(colOf(out));
+		val[2].push_back(1);
+		known.push_back(out);
+	}
+	CYBOZU_TEST_ASSERT(shape.set(numCons, numPrv, numIO,
+		row[0].data(), col[0].data(), val[0].data(), val[0].size(),
+		row[1].data(), col[1].data(), val[1].data(), val[1].size(),
+		row[2].data(), col[2].data(), val[2].data(), val[2].size()));
+}
+
+CYBOZU_TEST_AUTO(setupRandom)
+{
+	const struct {
+		uint32_t numCons, numIO, numIn;
+	} tbl[] = {
+		{ 1, 0, 1 },
+		{ 3, 1, 1 },
+		{ 4, 3, 2 }, // 4 + 3 + 1 = 8 rows
+		{ 5, 3, 2 }, // 9 rows
+		{ 100, 5, 7 },
+#ifdef NDEBUG
+		{ 5000, 17, 300 },
+#endif
+	};
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+		R1CSShape<Fr> shape;
+		std::vector<Fr> z;
+		makeRandomR1CS(shape, z, tbl[i].numCons, tbl[i].numIO, tbl[i].numIn);
+		std::vector<uint8_t> swp;
+		const size_t nb = local::groth16ChooseB(swp, shape);
+		size_t numSwp = 0;
+		for (size_t j = 0; j < swp.size(); j++) numSwp += swp[j];
+		setupTest(shape, z, false, "mzkp_groth16_test3.zkey");
+		setupTest(shape, z, true, "mzkp_groth16_test4.zkey");
+		Groth16ProvingKey pk0, pk1;
+		Groth16VerifyingKey vk;
+		CYBOZU_TEST_ASSERT(groth16Setup(pk0, vk, shape, false));
+		CYBOZU_TEST_ASSERT(groth16Setup(pk1, vk, shape, true));
+		printf("numCons %u numIO %u : wires of B %zu -> %zu (%zu constraints exchanged)\n", tbl[i].numCons, tbl[i].numIO, pk0.bIdx.size(), pk1.bIdx.size(), numSwp);
+		CYBOZU_TEST_ASSERT(pk1.bIdx.size() <= pk0.bIdx.size());
+		// bIdx may have the constant
+		CYBOZU_TEST_ASSERT(pk1.bIdx.size() == nb || pk1.bIdx.size() == nb + 1);
+	}
+}
+
+/*
+	setup of the R1CS of Circom, prove the witness of snarkjs and verify the proof :
+	MZKP_GROTH16_R1CS=circuit.r1cs MZKP_GROTH16_WTNS=witness.wtns bin/groth16_test.exe
+	MZKP_GROTH16_OUT_ZKEY=out.zkey writes the key (for snarkjs / rapidsnark), MZKP_GROTH16_REDUCE_B=0 keeps A and B
+*/
+CYBOZU_TEST_AUTO(setupFile)
+{
+	const char *r1csPath = getenv("MZKP_GROTH16_R1CS");
+	const char *wtnsPath = getenv("MZKP_GROTH16_WTNS");
+	const char *outZkey = getenv("MZKP_GROTH16_OUT_ZKEY");
+	const char *reduceStr = getenv("MZKP_GROTH16_REDUCE_B");
+	const bool reduceB = reduceStr == 0 || atoi(reduceStr) != 0;
+	if (r1csPath == 0 || wtnsPath == 0) {
+		printf("skip (MZKP_GROTH16_R1CS and MZKP_GROTH16_WTNS are not set)\n");
+		return;
+	}
+	CircomR1CS r1cs;
+	CYBOZU_TEST_ASSERT(r1cs.load(r1csPath));
+	std::vector<Fr> z;
+	CYBOZU_TEST_ASSERT(groth16LoadWitness(z, wtnsPath));
+	const R1CSShape<Fr>& shape = r1cs.shape;
+	if (z.size() != shape.numCols()) {
+		CYBOZU_TEST_ASSERT(false);
+		return;
+	}
+	Groth16ProvingKey pk;
+	Groth16VerifyingKey vk;
+	cybozu::CpuClock clk;
+	clk.begin();
+	const bool b = groth16Setup(pk, vk, shape, reduceB);
+	clk.end();
+	CYBOZU_TEST_ASSERT(b);
+	if (!b) return;
+	printf("%s : numCons %u numVars %u numPublic %u domainSize %u reduceB %d, points of B %zu, setup %.1f msec, threads %zu\n", r1csPath, shape.numCons, pk.numVars, pk.numPublic, pk.domainSize, reduceB, pk.bIdx.size(), clk.getClock() / 1e6, getNumThreads());
+	if (outZkey) {
+		clk.clear();
+		clk.begin();
+		CYBOZU_TEST_ASSERT(groth16SaveZkey(outZkey, pk, vk));
+		clk.end();
+		printf("%s : save %.1f msec\n", outZkey, clk.getClock() / 1e6);
+	}
+	Groth16Proof proof;
+	CYBOZU_TEST_ASSERT(proof.prove(pk, z));
+	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);
+	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
+	const int C = pk.domainSize <= (1u << 18) ? 7 : 1;
+	CYBOZU_BENCH_C("prove", C, proof.prove, pk, z);
+	CYBOZU_BENCH_C("verify", 20, vk.verify, proof, X);
+}
+
 /*
 	the files made by snarkjs / rapidsnark :
 	MZKP_GROTH16_ZKEY=circuit.zkey MZKP_GROTH16_PROOF=proof.json MZKP_GROTH16_PUBLIC=public.json bin/groth16_test.exe

@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief Groth16 compatible with snarkjs / rapidsnark : the keys of a .zkey file, the prover and the verifier
+	@brief Groth16 compatible with snarkjs / rapidsnark: the keys of a .zkey file, the prover, the verifier and setup for tests
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -38,11 +38,21 @@
 	  std::vector<Fr> X;
 	  groth16SetPublicJson(X, str, strlen(str)); // public.json
 	  bool ok = vk.verify(proof, X);
+
+	usage (setup with a random trapdoor: for tests and benchmarks, see Groth16Toxic):
+	  CircomR1CS r1cs;
+	  r1cs.load("circuit.r1cs");
+	  Groth16ProvingKey pk;
+	  Groth16VerifyingKey vk;
+	  groth16Setup(pk, vk, r1cs.shape);
+	  groth16SaveZkey("circuit.zkey", pk, vk); // for snarkjs / rapidsnark
 */
 #include <mzkp/circom.hpp>
 #include <mzkp/pool.hpp>
 #include <mcl/ntt.hpp>
 #include <atomic>
+#include <functional>
+#include <stdio.h>
 #include <string>
 #include <vector>
 
@@ -119,16 +129,55 @@ inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char
 	an Fp of the files of snarkjs: Montgomery form (R = 2^(8 n8q)) little endian, x = v Rinv
 */
 struct MontConv {
-	mcl::Fp Rinv;
-	mcl::Fr frRinv2; // 1 / R^2 of Fr
+	mcl::Fp R, Rinv;
+	mcl::Fr frR2, frRinv2; // R^2 and 1 / R^2 of Fr
 	MontConv()
 	{
-		mcl::Fp R;
 		mcl::Fp::pow(R, mcl::Fp(2), 8 * 32);
 		mcl::Fp::inv(Rinv, R);
-		mcl::Fr t;
-		mcl::Fr::pow(t, mcl::Fr(2), 8 * 32 * 2);
-		mcl::Fr::inv(frRinv2, t);
+		mcl::Fr::pow(frR2, mcl::Fr(2), 8 * 32 * 2);
+		mcl::Fr::inv(frRinv2, frR2);
+	}
+	// p[32] = the little endian of x
+	template<class F>
+	static void writeLE(uint8_t *p, const F& x)
+	{
+		memset(p, 0, 32);
+		x.getLittleEndian(p, 32);
+	}
+	void writeFp(uint8_t *p, const mcl::Fp& x) const
+	{
+		writeLE(p, x * R);
+	}
+	void writeCoeff(uint8_t *p, const mcl::Fr& x) const
+	{
+		writeLE(p, x * frR2);
+	}
+	// p[64]
+	void writeG1(uint8_t *p, const mcl::G1& P) const
+	{
+		if (P.isZero()) {
+			memset(p, 0, 64);
+			return;
+		}
+		mcl::G1 Q = P;
+		Q.normalize();
+		writeFp(p, Q.x);
+		writeFp(p + 32, Q.y);
+	}
+	// p[128]
+	void writeG2(uint8_t *p, const mcl::G2& P) const
+	{
+		if (P.isZero()) {
+			memset(p, 0, 128);
+			return;
+		}
+		mcl::G2 Q = P;
+		Q.normalize();
+		writeFp(p, Q.x.a);
+		writeFp(p + 32, Q.x.b);
+		writeFp(p + 64, Q.y.a);
+		writeFp(p + 96, Q.y.b);
 	}
 	bool readFp(mcl::Fp& x, const uint8_t *p) const
 	{
@@ -245,6 +294,69 @@ private:
 	bool readG2(mcl::G2& P, const uint8_t *p) const
 	{
 		return mont.readG2(P, p) && !P.isZero() && P.isValidOrder();
+	}
+};
+
+/*
+	the multiplications of a fixed point P by many scalars (for setup)
+	tbl[i 2^w + d] = d 2^(w i) P (normalized), so y P is the sum of at most ceil(bitSize / w) points
+*/
+template<class G>
+struct FixedBaseTable {
+	size_t w;
+	size_t tblNum;
+	std::vector<G> tbl;
+	FixedBaseTable(): w(0), tblNum(0) {}
+	// n: the number of the scalars to multiply (it determines w <= maxW)
+	void init(const G& P, size_t n, size_t maxW = 16)
+	{
+		w = 2;
+		while (w < maxW && (size_t(1) << (w + 3)) < n) w++;
+		const size_t bitSize = mcl::Fr::getBitSize();
+		tblNum = (bitSize + w - 1) / w;
+		const size_t r = size_t(1) << w;
+		tbl.resize(tblNum * r);
+		std::vector<G> base(tblNum);
+		base[0] = P;
+		for (size_t i = 1; i < tblNum; i++) {
+			base[i] = base[i - 1];
+			for (size_t j = 0; j < w; j++) G::dbl(base[i], base[i]);
+		}
+		parallelFor(tblNum, 1, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				G *t = &tbl[i * r];
+				t[0].clear();
+				for (size_t d = 1; d < r; d++) G::add(t[d], t[d - 1], base[i]);
+				G::normalizeVec(t, t, r);
+			}
+		});
+	}
+	void mul(G& z, const mcl::Fr& y) const
+	{
+		uint8_t buf[40] = {};
+		y.getLittleEndian(buf, 32);
+		const size_t r = size_t(1) << w;
+		z.clear();
+		for (size_t i = 0; i < tblNum; i++) {
+			const size_t pos = i * w;
+			const uint8_t *p = buf + pos / 8;
+			const uint32_t v = p[0] | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16);
+			const size_t d = (v >> (pos % 8)) & (r - 1);
+			if (d) z += tbl[i * r + d];
+		}
+	}
+	// out[i] = y[i] P (normalized) for i < n
+	void mulVec(G *out, const mcl::Fr *y, size_t n) const
+	{
+		parallelFor(n, 16, [&](size_t begin, size_t end, size_t) {
+			// blocks of a moderate size: the points and the work area of normalizeVec stay in the cache
+			const size_t B = 1024;
+			for (size_t top = begin; top < end; top += B) {
+				const size_t m = (std::min)(B, end - top);
+				for (size_t i = 0; i < m; i++) mul(out[top + i], y[top + i]);
+				G::normalizeVec(out + top, out + top, m);
+			}
+		});
 	}
 };
 
@@ -803,5 +915,463 @@ struct Groth16VerifyingKey {
 		return verify(proof, X.data(), X.size());
 	}
 };
+
+/*
+	the trapdoor of setup. The one who knows it can make a proof of a false statement,
+	so groth16Setup is for tests and benchmarks (or a verifier who makes the keys for itself): there is no MPC ceremony.
+*/
+struct Groth16Toxic {
+	mcl::Fr tau, alpha, beta, gamma, delta;
+	bool setByCSPRNG()
+	{
+		mcl::Fr *v[] = { &tau, &alpha, &beta, &gamma, &delta };
+		for (size_t i = 0; i < 5; i++) {
+			bool b;
+			v[i]->setByCSPRNG(&b);
+			if (!b || v[i]->isZero()) return false;
+		}
+		return true;
+	}
+};
+
+namespace local {
+
+/*
+	a constraint (A z)(B z) = (C z) is the same if its A and B are exchanged, and the wires of B cost more (the MSMs of G1 and G2).
+	swp[j] = 1 if A and B of the constraint j are exchanged, so that the number of the wires of B is small:
+	each constraint takes the side with the fewer wires which the other constraints do not have in B (a few passes of a local search)
+	return the number of the wires of B (without the constant)
+*/
+inline size_t groth16ChooseB(std::vector<uint8_t>& swp, const R1CSShape<mcl::Fr>& shape)
+{
+	typedef SparseMatrix<mcl::Fr> Mat;
+	const uint32_t u = shape.uIdx();
+	const size_t numCons = shape.numCons;
+	std::vector<uint32_t> cnt(shape.numCols());
+	swp.assign(numCons, 0);
+	auto countNew = [&](const Mat& M, size_t j) {
+		size_t n = 0;
+		for (uint32_t k = M.rowPtr[j]; k < M.rowPtr[j + 1]; k++) {
+			const uint32_t c = M.colIdx[k];
+			if (c != u && cnt[c] == 0) n++;
+		}
+		return n;
+	};
+	auto add = [&](const Mat& M, size_t j, uint32_t d) {
+		for (uint32_t k = M.rowPtr[j]; k < M.rowPtr[j + 1]; k++) cnt[M.colIdx[k]] += d;
+	};
+	for (int pass = 0; pass < 4; pass++) {
+		size_t changed = 0;
+		for (size_t j = 0; j < numCons; j++) {
+			if (pass > 0) add(swp[j] ? shape.A : shape.B, j, uint32_t(-1));
+			const size_t nA = countNew(shape.A, j);
+			const size_t nB = countNew(shape.B, j);
+			uint8_t t = swp[j];
+			if (nA < nB) {
+				t = 1;
+			} else if (nB < nA) {
+				t = 0;
+			}
+			if (t != swp[j]) {
+				swp[j] = t;
+				changed++;
+			}
+			add(t ? shape.A : shape.B, j, 1);
+		}
+		if (changed == 0) break;
+	}
+	size_t n = 0;
+	for (size_t i = 0; i < cnt.size(); i++) {
+		if (i != u && cnt[i]) n++;
+	}
+	return n;
+}
+
+// out[map(col)] += sum_r M[r][col] L[r] for the rows of M (out[numWires])
+template<class Map>
+void groth16EvalCols(mcl::Fr *out, size_t numWires, const SparseMatrix<mcl::Fr>& M, const mcl::Fr *L, const Map& map)
+{
+	typedef mcl::Fr Fr;
+	const Fr minusOne = -1;
+	// each thread takes the wires of its range (no write to the same wire)
+	parallelFor(numWires, 256, [&](size_t begin, size_t end, size_t) {
+		const size_t len = end - begin;
+		const uint32_t *col = M.colIdx.data();
+		for (size_t r = 0; r < M.numRows; r++) {
+			for (uint32_t k = M.rowPtr[r]; k < M.rowPtr[r + 1]; k++) {
+				const size_t w = map(col[k]);
+				if (w - begin < len) addMulSmall(out[w], M.val[k], L[r], minusOne);
+			}
+		}
+	});
+}
+
+inline void clearVec(std::vector<mcl::Fr>& v, size_t n)
+{
+	v.resize(n);
+	mcl::Fr *p = v.data();
+	parallelFor(n, VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
+		for (size_t i = begin; i < end; i++) p[i].clear();
+	});
+}
+
+} // mzkp::local
+
+/*
+	the wires z = (1, X, W) of Groth16 for the witness W and the public values X of shape (z = (W, 1, X) of the R1CS)
+*/
+inline void groth16MakeWires(std::vector<mcl::Fr>& z, const R1CSShape<mcl::Fr>& shape, const mcl::Fr *W, const mcl::Fr *X)
+{
+	z.resize(shape.numCols());
+	z[0] = 1;
+	for (uint32_t i = 0; i < shape.numIO; i++) z[1 + i] = X[i];
+	for (uint32_t i = 0; i < shape.numVars; i++) z[1 + shape.numIO + i] = W[i];
+}
+
+/*
+	make the keys of shape with the trapdoor tx (see Groth16Toxic). The keys are the same form as those of a .zkey of snarkjs:
+	the wires are (1, X[numIO], W[numVars]) (the order of Circom: CircomR1CS::shape, or groth16MakeWires for the other shapes),
+	domainSize N = the power of two >= numCons + numIO + 1, the rows numCons + i of A are the wires i <= numIO,
+	  pA[i] = A_i(tau) G, pB1[i] = B_i(tau) G, pB2[i] = B_i(tau) H where M_i(x) = sum_j M[j][i] L_j(x) (L_j: the Lagrange basis of the domain),
+	  IC[i] = ((beta A_i + alpha B_i + C_i)(tau) / gamma) G for i <= numIO, pC[i] = (the same / delta) G for the other wires,
+	  pH[i] = (L'_i(tau) Z(tau) / (-2 delta)) G where L'_i is the Lagrange basis of the coset g w^i and Z(x) = x^N - 1 (Z = -2 on the coset)
+	reduceB: exchange A and B of the constraints to reduce the wires of B (the statement is the same. pk.A and pk.B are the exchanged ones)
+	return false if the shape is too large or a value of tx is not usable (zero, or tau is in the domain or the coset)
+*/
+inline bool groth16Setup(Groth16ProvingKey& pk, Groth16VerifyingKey& vk, const R1CSShape<mcl::Fr>& shape, const Groth16Toxic& tx, bool reduceB = true)
+{
+	typedef mcl::Fr Fr;
+	typedef mcl::G1 G1;
+	typedef mcl::G2 G2;
+	typedef SparseMatrix<Fr> Mat;
+	pk.clear();
+	const uint32_t numCons = shape.numCons;
+	const uint32_t numPublic = shape.numIO;
+	const uint32_t numPrv = shape.numVars;
+	const uint64_t numWires64 = uint64_t(numPrv) + numPublic + 1;
+	const uint64_t numRows = uint64_t(numCons) + numPublic + 1;
+	if (numCons == 0 || numRows > (uint64_t(1) << 31) || numWires64 > (uint64_t(1) << 31)) return false;
+	if (shape.A.numRows != numCons || shape.B.numRows != numCons || shape.C.numRows != numCons) return false;
+	if (tx.tau.isZero() || tx.alpha.isZero() || tx.beta.isZero() || tx.gamma.isZero() || tx.delta.isZero()) return false;
+	const size_t numWires = size_t(numWires64);
+	const size_t N = local::nextPow2(size_t(numRows));
+	if (!pk.initDomain(N)) return false;
+	auto wireOf = [=](uint32_t col) -> size_t { return col < numPrv ? size_t(col) + numPublic + 1 : col - numPrv; };
+	// A and B of the key
+	{
+		std::vector<uint8_t> swp;
+		if (reduceB) {
+			local::groth16ChooseB(swp, shape);
+		} else {
+			swp.assign(numCons, 0);
+		}
+		for (int m = 0; m < 2; m++) {
+			Mat& out = m == 0 ? pk.A : pk.B;
+			out.numRows = uint32_t(N);
+			out.numCols = uint32_t(numWires);
+			out.rowPtr.resize(N + 1);
+			uint64_t pos = 0;
+			for (size_t j = 0; j < N; j++) {
+				out.rowPtr[j] = uint32_t(pos);
+				if (j < numCons) {
+					const Mat& src = (swp[j] ^ m) ? shape.B : shape.A;
+					pos += src.rowPtr[j + 1] - src.rowPtr[j];
+				} else if (m == 0 && j - numCons <= numPublic) {
+					pos++;
+				}
+			}
+			if (pos > 0xffffffffu) {
+				pk.clear();
+				return false;
+			}
+			out.rowPtr[N] = uint32_t(pos);
+			out.colIdx.resize(size_t(pos));
+			out.val.resize(size_t(pos));
+			parallelFor(N, 1024, [&](size_t begin, size_t end, size_t) {
+				for (size_t j = begin; j < end; j++) {
+					uint32_t q = out.rowPtr[j];
+					if (j < numCons) {
+						const Mat& src = (swp[j] ^ m) ? shape.B : shape.A;
+						for (uint32_t k = src.rowPtr[j]; k < src.rowPtr[j + 1]; k++) {
+							out.colIdx[q] = uint32_t(wireOf(src.colIdx[k]));
+							out.val[q] = src.val[k];
+							q++;
+						}
+					} else if (m == 0 && j - numCons <= numPublic) {
+						out.colIdx[q] = uint32_t(j - numCons);
+						out.val[q] = 1;
+					}
+				}
+			});
+		}
+	}
+	Fr w; // the primitive N-th root of unity
+	Fr::sqr(w, pk.inc);
+	Fr tauN;
+	Fr::pow(tauN, tx.tau, N);
+	if (tauN.isOne() || tauN == Fr(-1)) {
+		pk.clear();
+		return false;
+	}
+	std::vector<Fr> At, Bt, Kt, Hs;
+	{
+		// L[j] = w^j (tau^N - 1) / (N (tau - w^j))
+		std::vector<Fr> L(N);
+		Fr k = tauN - 1;
+		k /= Fr(uint64_t(N));
+		parallelFor(N, 1024, [&](size_t begin, size_t end, size_t) {
+			Fr x;
+			Fr::pow(x, w, begin);
+			Fr t = x;
+			for (size_t i = begin; i < end; i++) {
+				L[i] = tx.tau - t;
+				t *= w;
+			}
+			mcl::invVec(&L[begin], &L[begin], end - begin);
+			x *= k;
+			for (size_t i = begin; i < end; i++) {
+				L[i] *= x;
+				x *= w;
+			}
+		});
+		local::clearVec(At, numWires);
+		local::clearVec(Bt, numWires);
+		local::clearVec(Kt, numWires);
+		auto id = [](uint32_t col) -> size_t { return col; };
+		local::groth16EvalCols(At.data(), numWires, pk.A, L.data(), id);
+		local::groth16EvalCols(Bt.data(), numWires, pk.B, L.data(), id);
+		local::groth16EvalCols(Kt.data(), numWires, shape.C, L.data(), wireOf);
+	}
+	{
+		// Kt[i] = (beta A_i + alpha B_i + C_i)(tau) / (gamma or delta)
+		Fr invGamma, invDelta;
+		Fr::inv(invGamma, tx.gamma);
+		Fr::inv(invDelta, tx.delta);
+		parallelFor(numWires, 1024, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				Kt[i] += tx.beta * At[i] + tx.alpha * Bt[i];
+				Kt[i] *= i <= numPublic ? invGamma : invDelta;
+			}
+		});
+		// Hs[i] = c_i (tau^(2N) - 1) / (2 N delta (tau - c_i)) for c_i = g w^i
+		Hs.resize(N);
+		Fr k = (tauN * tauN - 1) * invDelta;
+		k /= Fr(uint64_t(N) * 2);
+		parallelFor(N, 1024, [&](size_t begin, size_t end, size_t) {
+			Fr x;
+			Fr::pow(x, w, begin);
+			x *= pk.inc;
+			Fr t = x;
+			for (size_t i = begin; i < end; i++) {
+				Hs[i] = tx.tau - t;
+				t *= w;
+			}
+			mcl::invVec(&Hs[begin], &Hs[begin], end - begin);
+			x *= k;
+			for (size_t i = begin; i < end; i++) {
+				Hs[i] *= x;
+				x *= w;
+			}
+		});
+	}
+	// the wires of B
+	for (size_t i = 0; i < numWires; i++) {
+		if (!Bt[i].isZero()) pk.bIdx.push_back(uint32_t(i));
+	}
+	const size_t nb = pk.bIdx.size();
+	std::vector<Fr> bs(nb);
+	for (size_t k = 0; k < nb; k++) bs[k] = Bt[pk.bIdx[k]];
+	// the points
+	G1 P = mcl::getG1basePoint();
+	if (P.isZero()) mcl::hashAndMapToG1(P, "mzkp-groth16", 12);
+	G2 Q;
+	mcl::hashAndMapToG2(Q, "mzkp-groth16", 12);
+	{
+		local::FixedBaseTable<G1> tbl;
+		tbl.init(P, numWires * 2 + nb + N);
+		pk.pA.resize(numWires);
+		tbl.mulVec(pk.pA.data(), At.data(), numWires);
+		pk.pB1.resize(nb);
+		tbl.mulVec(pk.pB1.data(), bs.data(), nb);
+		vk.IC.resize(size_t(numPublic) + 1);
+		tbl.mulVec(vk.IC.data(), Kt.data(), size_t(numPublic) + 1);
+		pk.pC.resize(numPrv);
+		tbl.mulVec(pk.pC.data(), Kt.data() + numPublic + 1, numPrv);
+		pk.pH.resize(N);
+		tbl.mulVec(pk.pH.data(), Hs.data(), N);
+		const Fr s[3] = { tx.alpha, tx.beta, tx.delta };
+		G1 R[3];
+		tbl.mulVec(R, s, 3);
+		pk.alpha1 = R[0];
+		pk.beta1 = R[1];
+		pk.delta1 = R[2];
+	}
+	{
+		local::FixedBaseTable<G2> tbl;
+		tbl.init(Q, nb + 3, 14);
+		pk.pB2.resize(nb);
+		tbl.mulVec(pk.pB2.data(), bs.data(), nb);
+		const Fr s[3] = { tx.beta, tx.gamma, tx.delta };
+		G2 R[3];
+		tbl.mulVec(R, s, 3);
+		pk.beta2 = R[0];
+		vk.gamma2 = R[1];
+		pk.delta2 = R[2];
+	}
+	pk.numVars = uint32_t(numWires);
+	pk.numPublic = numPublic;
+	pk.domainSize = uint32_t(N);
+	vk.alpha1 = pk.alpha1;
+	vk.beta2 = pk.beta2;
+	vk.delta2 = pk.delta2;
+	vk.update();
+	return true;
+}
+
+// setup with a random trapdoor, which is thrown away
+inline bool groth16Setup(Groth16ProvingKey& pk, Groth16VerifyingKey& vk, const R1CSShape<mcl::Fr>& shape, bool reduceB = true)
+{
+	Groth16Toxic tx;
+	if (!tx.setByCSPRNG()) return false;
+	return groth16Setup(pk, vk, shape, tx, reduceB);
+}
+
+/*
+	write the keys as a .zkey file of snarkjs (version 1, groth16, no contribution), which snarkjs and rapidsnark can read
+	vk must be the verifying key of pk
+*/
+inline bool groth16SaveZkey(const char *path, const Groth16ProvingKey& pk, const Groth16VerifyingKey& vk)
+{
+	typedef mcl::Fr Fr;
+	const size_t n = pk.numVars;
+	const size_t N = pk.domainSize;
+	const size_t numPrv = pk.pC.size();
+	const size_t nb = pk.bIdx.size();
+	if (n == 0 || pk.pA.size() != n || pk.pH.size() != N || numPrv + pk.numPublic + 1 != n) return false;
+	if (vk.IC.size() != size_t(pk.numPublic) + 1 || pk.pB1.size() != nb || pk.pB2.size() != nb) return false;
+	const uint64_t nCoefs = uint64_t(pk.A.nnz()) + pk.B.nnz();
+	if (nCoefs > 0xffffffffu) return false;
+	FILE *fp = fopen(path, "wb");
+	if (fp == 0) return false;
+	const local::MontConv mont;
+	bool ok = true;
+	auto put = [&](const void *p, size_t size) {
+		if (ok && size > 0 && fwrite(p, 1, size, fp) != size) ok = false;
+	};
+	auto putU32 = [&](uint32_t v) {
+		uint8_t t[4];
+		for (size_t i = 0; i < 4; i++) t[i] = uint8_t(v >> (8 * i));
+		put(t, 4);
+	};
+	auto putSec = [&](uint32_t id, uint64_t size) {
+		putU32(id);
+		uint8_t t[8];
+		for (size_t i = 0; i < 8; i++) t[i] = uint8_t(size >> (8 * i));
+		put(t, 8);
+	};
+	// num items of unit bytes: f(dst, i) writes the i-th one
+	std::vector<uint8_t> buf;
+	auto putItems = [&](size_t num, size_t unit, const std::function<void(uint8_t*, size_t)>& f) {
+		const size_t B = size_t(1) << 16;
+		buf.resize((std::min)(B, num) * unit);
+		for (size_t top = 0; top < num && ok; top += B) {
+			const size_t m = (std::min)(B, num - top);
+			parallelFor(m, 256, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = begin; i < end; i++) f(buf.data() + i * unit, top + i);
+			});
+			put(buf.data(), m * unit);
+		}
+	};
+	put("zkey", 4);
+	putU32(1);
+	putU32(10);
+	putSec(1, 4);
+	putU32(1); // groth16
+	{
+		uint8_t h[4 + 32 + 4 + 32 + 12 + 64 * 3 + 128 * 3];
+		local::Writer w(h, sizeof(h));
+		uint8_t prime[32];
+		// p = (p - 1) + 1
+		local::MontConv::writeLE(prime, mcl::Fp(-1));
+		prime[0]++;
+		w.writeU32(32);
+		w.write(prime, 32);
+		local::MontConv::writeLE(prime, Fr(-1));
+		prime[0]++;
+		w.writeU32(32);
+		w.write(prime, 32);
+		w.writeU32(pk.numVars);
+		w.writeU32(pk.numPublic);
+		w.writeU32(pk.domainSize);
+		uint8_t *p = h + w.pos;
+		mont.writeG1(p, pk.alpha1);
+		mont.writeG1(p + 64, pk.beta1);
+		mont.writeG2(p + 128, pk.beta2);
+		mont.writeG2(p + 256, vk.gamma2);
+		mont.writeG1(p + 384, pk.delta1);
+		mont.writeG2(p + 448, pk.delta2);
+		putSec(2, sizeof(h));
+		put(h, sizeof(h));
+	}
+	putSec(3, uint64_t(vk.IC.size()) * 64);
+	putItems(vk.IC.size(), 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, vk.IC[i]); });
+	{
+		// the coefficients: matrix, row, wire, value
+		const size_t unit = 12 + 32;
+		putSec(4, 4 + nCoefs * unit);
+		putU32(uint32_t(nCoefs));
+		for (uint32_t m = 0; m < 2; m++) {
+			const SparseMatrix<Fr>& M = m == 0 ? pk.A : pk.B;
+			std::vector<uint32_t> rowOf(M.nnz());
+			parallelFor(M.numRows, 1024, [&](size_t begin, size_t end, size_t) {
+				for (size_t r = begin; r < end; r++) {
+					for (uint32_t k = M.rowPtr[r]; k < M.rowPtr[r + 1]; k++) rowOf[k] = uint32_t(r);
+				}
+			});
+			putItems(M.nnz(), unit, [&](uint8_t *dst, size_t k) {
+				local::Writer w(dst, 12);
+				w.writeU32(m);
+				w.writeU32(rowOf[k]);
+				w.writeU32(M.colIdx[k]);
+				mont.writeCoeff(dst + 12, M.val[k]);
+			});
+		}
+	}
+	putSec(5, uint64_t(n) * 64);
+	putItems(n, 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pA[i]); });
+	{
+		// B1 and B2 of all the wires
+		std::vector<uint32_t> posOf(n, 0xffffffffu);
+		for (size_t k = 0; k < nb; k++) posOf[pk.bIdx[k]] = uint32_t(k);
+		putSec(6, uint64_t(n) * 64);
+		putItems(n, 64, [&](uint8_t *dst, size_t i) {
+			if (posOf[i] == 0xffffffffu) {
+				memset(dst, 0, 64);
+			} else {
+				mont.writeG1(dst, pk.pB1[posOf[i]]);
+			}
+		});
+		putSec(7, uint64_t(n) * 128);
+		putItems(n, 128, [&](uint8_t *dst, size_t i) {
+			if (posOf[i] == 0xffffffffu) {
+				memset(dst, 0, 128);
+			} else {
+				mont.writeG2(dst, pk.pB2[posOf[i]]);
+			}
+		});
+	}
+	putSec(8, uint64_t(numPrv) * 64);
+	putItems(numPrv, 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pC[i]); });
+	putSec(9, uint64_t(N) * 64);
+	putItems(N, 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pH[i]); });
+	{
+		// the hash of the circuit (not computed) and no contribution
+		const uint8_t z[64 + 4] = {};
+		putSec(10, sizeof(z));
+		put(z, sizeof(z));
+	}
+	if (fclose(fp) != 0) ok = false;
+	return ok;
+}
 
 } // mzkp
