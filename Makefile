@@ -33,9 +33,13 @@ MZKP_OBJ=$(OBJ_DIR)/mzkp.o
 
 TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mzkp_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp zksnark_test.cpp groth16_test.cpp
 SAMPLE_SRC=hashchain.cpp sha256.cpp pbkdf2.cpp gen_ptau.cpp
-# circom.hpp and the zkey of groth16.hpp support only BN254
+# the data of circom_test.cpp are those of BN254
 ifeq ($(MCL_FP_BIT),384)
-  TEST_SRC:=$(filter-out circom_test.cpp groth16_test.cpp,$(TEST_SRC))
+  TEST_SRC:=$(filter-out circom_test.cpp,$(TEST_SRC))
+endif
+# groth16.hpp supports BN254 and BLS12-381 (not BN382)
+ifeq ($(MCL_FR_BIT),384)
+  TEST_SRC:=$(filter-out groth16_test.cpp,$(TEST_SRC))
 endif
 # the IVC (nova.hpp, compressed.hpp, pbkdf2.hpp, the gadgets of the partner curve) and the C API need the 2-cycle
 ifeq ($(MCL_USE_GRUMPKIN),0)

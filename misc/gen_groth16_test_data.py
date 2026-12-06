@@ -2,7 +2,8 @@
 """
 generate test/groth16_test_data.hpp : the files of circom / snarkjs of a small circuit for test/groth16_test.cpp
 
-usage: python3 misc/gen_groth16_test_data.py dir > test/groth16_test_data.hpp
+usage: python3 misc/gen_groth16_test_data.py dir > test/groth16_test_data.hpp (BN254)
+       python3 misc/gen_groth16_test_data.py dir > test/groth16_test_data_bls.hpp (BLS12-381)
 dir has cubic.r1cs, w.wtns, cubic.zkey, proof.json and public.json made as follows (circom 2.2.3, snarkjs 0.7.6):
 
 cubic.circom:
@@ -27,6 +28,11 @@ snarkjs wtns calculate cubic_js/cubic.wasm input.json w.wtns
 snarkjs groth16 setup cubic.r1cs pot.ptau cubic_0.zkey  (pot.ptau: any Powers of Tau of bn128; a test one is not secure)
 snarkjs zkey contribute cubic_0.zkey cubic.zkey --name=test -e=mzkp-test
 snarkjs groth16 prove cubic.zkey w.wtns proof.json public.json
+
+BLS12-381: circom ... --prime bls12381, and pot.ptau is made by
+snarkjs powersoftau new bls12-381 4 pot0.ptau
+snarkjs powersoftau contribute pot0.ptau pot1.ptau --name=test -e=mzkp-test
+snarkjs powersoftau prepare phase2 pot1.ptau pot.ptau
 """
 import sys, os
 

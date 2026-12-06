@@ -7,7 +7,8 @@
 	http://opensource.org/licenses/BSD-3-Clause
 
 	Groth16 [Groth, EUROCRYPT 2016] for the R1CS of Circom. Only the pairing curve is used (no partner curve), so MCL_USE_GRUMPKIN=0 is enough.
-	The .zkey file (version 1, protocol 1 = groth16) of snarkjs is supported for BN254 (bn128 of Circom) only.
+	The .zkey file (version 1, protocol 1 = groth16) of snarkjs is supported for BN254 (bn128 of Circom) and BLS12-381 (bls12381),
+	the curve of the build (MZKP_CURVE). The files of the other curve are rejected.
 
 	The proof is (A, C in G1, B in G2) and the verifier checks
 	  e(A, B) = e(alpha1, beta2) e(L, gamma2) e(C, delta2), L = IC[0] + sum_{i < numPublic} X[i] IC[i + 1]
@@ -55,6 +56,13 @@
 #include <stdio.h>
 #include <string>
 #include <vector>
+
+// the name of the curve of snarkjs
+#if MZKP_CURVE == 3
+	#define MZKP_GROTH16_CURVE_NAME "bls12381"
+#else
+	#define MZKP_GROTH16_CURVE_NAME "bn128"
+#endif
 
 namespace mzkp {
 
@@ -125,6 +133,12 @@ inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char
 	return true;
 }
 
+// the byte sizes of the files of snarkjs: Fr (n8r), Fp (n8q), a point of G1 and G2
+static const size_t ZK_FR_BYTE = FIELD_BYTE;
+static const size_t ZK_FP_BYTE = BASE_BYTE;
+static const size_t ZK_G1_BYTE = ZK_FP_BYTE * 2;
+static const size_t ZK_G2_BYTE = ZK_FP_BYTE * 4;
+
 /*
 	an Fp of the files of snarkjs: Montgomery form (R = 2^(8 n8q)) little endian, x = v Rinv
 */
@@ -133,56 +147,56 @@ struct MontConv {
 	mcl::Fr frR2, frRinv2; // R^2 and 1 / R^2 of Fr
 	MontConv()
 	{
-		mcl::Fp::pow(R, mcl::Fp(2), 8 * 32);
+		mcl::Fp::pow(R, mcl::Fp(2), 8 * ZK_FP_BYTE);
 		mcl::Fp::inv(Rinv, R);
-		mcl::Fr::pow(frR2, mcl::Fr(2), 8 * 32 * 2);
+		mcl::Fr::pow(frR2, mcl::Fr(2), 8 * ZK_FR_BYTE * 2);
 		mcl::Fr::inv(frRinv2, frR2);
 	}
-	// p[32] = the little endian of x
+	// p[n] = the little endian of x
 	template<class F>
-	static void writeLE(uint8_t *p, const F& x)
+	static void writeLE(uint8_t *p, const F& x, size_t n)
 	{
-		memset(p, 0, 32);
-		x.getLittleEndian(p, 32);
+		memset(p, 0, n);
+		x.getLittleEndian(p, n);
 	}
 	void writeFp(uint8_t *p, const mcl::Fp& x) const
 	{
-		writeLE(p, x * R);
+		writeLE(p, x * R, ZK_FP_BYTE);
 	}
 	void writeCoeff(uint8_t *p, const mcl::Fr& x) const
 	{
-		writeLE(p, x * frR2);
+		writeLE(p, x * frR2, ZK_FR_BYTE);
 	}
-	// p[64]
+	// p[ZK_G1_BYTE]
 	void writeG1(uint8_t *p, const mcl::G1& P) const
 	{
 		if (P.isZero()) {
-			memset(p, 0, 64);
+			memset(p, 0, ZK_G1_BYTE);
 			return;
 		}
 		mcl::G1 Q = P;
 		Q.normalize();
 		writeFp(p, Q.x);
-		writeFp(p + 32, Q.y);
+		writeFp(p + ZK_FP_BYTE, Q.y);
 	}
-	// p[128]
+	// p[ZK_G2_BYTE]
 	void writeG2(uint8_t *p, const mcl::G2& P) const
 	{
 		if (P.isZero()) {
-			memset(p, 0, 128);
+			memset(p, 0, ZK_G2_BYTE);
 			return;
 		}
 		mcl::G2 Q = P;
 		Q.normalize();
 		writeFp(p, Q.x.a);
-		writeFp(p + 32, Q.x.b);
-		writeFp(p + 64, Q.y.a);
-		writeFp(p + 96, Q.y.b);
+		writeFp(p + ZK_FP_BYTE, Q.x.b);
+		writeFp(p + ZK_FP_BYTE * 2, Q.y.a);
+		writeFp(p + ZK_FP_BYTE * 3, Q.y.b);
 	}
 	bool readFp(mcl::Fp& x, const uint8_t *p) const
 	{
 		bool b;
-		x.setArray(&b, p, 32);
+		x.setArray(&b, p, ZK_FP_BYTE);
 		if (!b) return false;
 		x *= Rinv;
 		return true;
@@ -191,16 +205,16 @@ struct MontConv {
 	bool readCoeff(mcl::Fr& x, const uint8_t *p) const
 	{
 		bool b;
-		x.setArray(&b, p, 32);
+		x.setArray(&b, p, ZK_FR_BYTE);
 		if (!b) return false;
 		x *= frRinv2;
 		return true;
 	}
-	// x || y (64 bytes). (0, 0) is the point at infinity
+	// x || y (ZK_G1_BYTE bytes). (0, 0) is the point at infinity
 	bool readG1(mcl::G1& P, const uint8_t *p) const
 	{
 		mcl::Fp x, y;
-		if (!readFp(x, p) || !readFp(y, p + 32)) return false;
+		if (!readFp(x, p) || !readFp(y, p + ZK_FP_BYTE)) return false;
 		if (x.isZero() && y.isZero()) {
 			P.clear();
 			return true;
@@ -210,13 +224,13 @@ struct MontConv {
 		return b;
 	}
 	/*
-		x.a || x.b || y.a || y.b (128 bytes)
+		x.a || x.b || y.a || y.b (ZK_G2_BYTE bytes)
 		verifyOrder: false = only the equation of the curve is checked (for the points of the proving key: the check of the order is slow)
 	*/
 	bool readG2(mcl::G2& P, const uint8_t *p, bool verifyOrder = true) const
 	{
 		mcl::Fp2 x, y;
-		if (!readFp(x.a, p) || !readFp(x.b, p + 32) || !readFp(y.a, p + 64) || !readFp(y.b, p + 96)) return false;
+		if (!readFp(x.a, p) || !readFp(x.b, p + ZK_FP_BYTE) || !readFp(y.a, p + ZK_FP_BYTE * 2) || !readFp(y.b, p + ZK_FP_BYTE * 3)) return false;
 		if (x.isZero() && y.isZero()) {
 			P.clear();
 			return true;
@@ -265,28 +279,28 @@ struct ZkeyHeader {
 			if (r.readU32() != 1 || !r.ok) return false;
 		}
 		Reader r(buf + sec[2].pos, sec[2].size);
-		uint8_t prime[32];
-		if (r.readU32() != 32 || !r.read(prime, 32) || !isModulusOf<mcl::Fp>(prime)) return false;
-		if (r.readU32() != 32 || !r.read(prime, 32) || !isModulusOf<mcl::Fr>(prime)) return false;
+		uint8_t prime[MAX_FIELD_BYTE];
+		if (r.readU32() != ZK_FP_BYTE || !r.read(prime, ZK_FP_BYTE) || !isModulusOf<mcl::Fp>(prime, ZK_FP_BYTE)) return false;
+		if (r.readU32() != ZK_FR_BYTE || !r.read(prime, ZK_FR_BYTE) || !isModulusOf<mcl::Fr>(prime, ZK_FR_BYTE)) return false;
 		numVars = r.readU32();
 		numPublic = r.readU32();
 		domainSize = r.readU32();
-		uint8_t pts[64 * 3 + 128 * 3];
+		uint8_t pts[ZK_G1_BYTE * 3 + ZK_G2_BYTE * 3];
 		if (!r.read(pts, sizeof(pts))) return false;
 		if (numVars == 0 || numPublic >= numVars) return false;
 		if (domainSize == 0 || (domainSize & (domainSize - 1)) != 0) return false;
-		if (sec[3].size / 64 != size_t(numPublic) + 1) return false;
+		if (sec[3].size / ZK_G1_BYTE != size_t(numPublic) + 1) return false;
 		const uint8_t *p = pts;
 		if (!mont.readG1(alpha1, p) || alpha1.isZero()) return false;
-		p += 64;
+		p += ZK_G1_BYTE;
 		if (!mont.readG1(beta1, p) || beta1.isZero()) return false;
-		p += 64;
+		p += ZK_G1_BYTE;
 		if (!readG2(beta2, p)) return false;
-		p += 128;
+		p += ZK_G2_BYTE;
 		if (!readG2(gamma2, p)) return false;
-		p += 128;
+		p += ZK_G2_BYTE;
 		if (!mont.readG1(delta1, p) || delta1.isZero()) return false;
-		p += 64;
+		p += ZK_G1_BYTE;
 		if (!readG2(delta2, p)) return false;
 		return true;
 	}
@@ -333,8 +347,8 @@ struct FixedBaseTable {
 	}
 	void mul(G& z, const mcl::Fr& y) const
 	{
-		uint8_t buf[40] = {};
-		y.getLittleEndian(buf, 32);
+		uint8_t buf[FIELD_BYTE + 8] = {};
+		y.getLittleEndian(buf, FIELD_BYTE);
 		const size_t r = size_t(1) << w;
 		z.clear();
 		for (size_t i = 0; i < tblNum; i++) {
@@ -401,17 +415,17 @@ inline bool groth16LoadWitness(std::vector<mcl::Fr>& z, const void *data, size_t
 	if (!local::readBinSections(sec, 3, buf, size, "wtns", 2)) return false;
 	if (sec[1].empty() || sec[2].empty()) return false;
 	local::Reader r(buf + sec[1].pos, sec[1].size);
-	uint8_t prime[32];
-	if (r.readU32() != 32 || !r.read(prime, 32) || !local::isModulusOf<mcl::Fr>(prime)) return false;
+	uint8_t prime[FIELD_BYTE];
+	if (r.readU32() != FIELD_BYTE || !r.read(prime, FIELD_BYTE) || !local::isModulusOf<mcl::Fr>(prime)) return false;
 	const uint32_t n = r.readU32();
-	if (!r.ok || n == 0 || sec[2].size / 32 != n) return false;
+	if (!r.ok || n == 0 || sec[2].size / FIELD_BYTE != n) return false;
 	z.resize(n);
 	const uint8_t *p = buf + sec[2].pos;
 	std::atomic<int> failed(0);
 	parallelFor(n, 4096, [&](size_t begin, size_t end, size_t) {
 		for (size_t i = begin; i < end; i++) {
 			bool b;
-			z[i].setArray(&b, p + i * 32, 32);
+			z[i].setArray(&b, p + i * FIELD_BYTE, FIELD_BYTE);
 			if (!b) failed.store(1, std::memory_order_relaxed);
 		}
 	});
@@ -507,7 +521,7 @@ private:
 		std::atomic<int> failed(0);
 		parallelFor(n, 1024, [&](size_t begin, size_t end, size_t) {
 			for (size_t i = begin; i < end; i++) {
-				if (!mont.readG1(v[i], p + i * 64)) failed.store(1, std::memory_order_relaxed);
+				if (!mont.readG1(v[i], p + i * local::ZK_G1_BYTE)) failed.store(1, std::memory_order_relaxed);
 			}
 		});
 		return failed.load() == 0;
@@ -520,12 +534,12 @@ private:
 		const local::MontConv& mont = h.mont;
 		const size_t n = h.numVars;
 		const size_t numPrv = n - h.numPublic - 1;
-		if (h.sec[5].size / 64 != n || h.sec[6].size / 64 != n || h.sec[7].size / 128 != n) return false;
-		if (h.sec[8].size / 64 != numPrv || h.sec[9].size / 64 != h.domainSize) return false;
+		if (h.sec[5].size / local::ZK_G1_BYTE != n || h.sec[6].size / local::ZK_G1_BYTE != n || h.sec[7].size / local::ZK_G2_BYTE != n) return false;
+		if (h.sec[8].size / local::ZK_G1_BYTE != numPrv || h.sec[9].size / local::ZK_G1_BYTE != h.domainSize) return false;
 		if (!initDomain(h.domainSize)) return false;
 		// the coefficients: nCoefs, { matrix (0 = A, 1 = B), row, wire, value }
 		{
-			const size_t unit = 12 + 32;
+			const size_t unit = 12 + local::ZK_FR_BYTE;
 			local::Reader r(buf + h.sec[4].pos, h.sec[4].size);
 			const size_t nCoefs = r.readU32();
 			if (!r.ok || r.remain() / unit != nCoefs) return false;
@@ -576,9 +590,9 @@ private:
 			// B1 and B2: keep the wires whose point is not zero
 			const uint8_t *p1 = buf + h.sec[6].pos;
 			const uint8_t *p2 = buf + h.sec[7].pos;
-			static const uint8_t zero[128] = {};
+			static const uint8_t zero[local::ZK_G2_BYTE] = {};
 			for (size_t i = 0; i < n; i++) {
-				if (memcmp(p1 + i * 64, zero, 64) != 0 || memcmp(p2 + i * 128, zero, 128) != 0) bIdx.push_back(uint32_t(i));
+				if (memcmp(p1 + i * local::ZK_G1_BYTE, zero, local::ZK_G1_BYTE) != 0 || memcmp(p2 + i * local::ZK_G2_BYTE, zero, local::ZK_G2_BYTE) != 0) bIdx.push_back(uint32_t(i));
 			}
 			const size_t nb = bIdx.size();
 			pB1.resize(nb);
@@ -587,7 +601,7 @@ private:
 			parallelFor(nb, 256, [&](size_t begin, size_t end, size_t) {
 				for (size_t k = begin; k < end; k++) {
 					const size_t i = bIdx[k];
-					if (!mont.readG1(pB1[k], p1 + i * 64) || !mont.readG2(pB2[k], p2 + i * 128, false)) failed.store(1, std::memory_order_relaxed);
+					if (!mont.readG1(pB1[k], p1 + i * local::ZK_G1_BYTE) || !mont.readG2(pB2[k], p2 + i * local::ZK_G2_BYTE, false)) failed.store(1, std::memory_order_relaxed);
 				}
 			});
 			if (failed.load()) return false;
@@ -622,7 +636,7 @@ struct Groth16Proof {
 		if (A.isZero() || B.isZero() || C.isZero()) return false;
 		return A.isValid() && C.isValid() && B.isValid() && B.isValidOrder();
 	}
-	// A, B, C by the serialization of mcl (32 + 64 + 32 bytes for BN254)
+	// A, B, C by the serialization of mcl (32 + 64 + 32 bytes for BN254, 48 + 96 + 48 bytes for BLS12-381)
 	static size_t getSerializedSize()
 	{
 		return local::elemSize(static_cast<const G1*>(0)) * 2 + local::elemSize(static_cast<const G2*>(0));
@@ -757,7 +771,7 @@ struct Groth16Proof {
 	}
 	/*
 		proof.json of snarkjs / rapidsnark:
-		{ "pi_a": [x, y, "1"], "pi_b": [[x.a, x.b], [y.a, y.b], ["1", "0"]], "pi_c": [x, y, "1"], "protocol": "groth16", "curve": "bn128" }
+		{ "pi_a": [x, y, "1"], "pi_b": [[x.a, x.b], [y.a, y.b], ["1", "0"]], "pi_c": [x, y, "1"], "protocol": "groth16", "curve": "bn128" } ("bls12381" for BLS12-381)
 		where the values are decimal strings
 		return false if the text is not this form or the points are not valid
 	*/
@@ -790,7 +804,7 @@ struct Groth16Proof {
 		s += a.x.getStr(10) + "\",\n  \"" + a.y.getStr(10) + "\",\n  \"1\"\n ],\n \"pi_b\": [\n  [\n   \"";
 		s += b.x.a.getStr(10) + "\",\n   \"" + b.x.b.getStr(10) + "\"\n  ],\n  [\n   \"";
 		s += b.y.a.getStr(10) + "\",\n   \"" + b.y.b.getStr(10) + "\"\n  ],\n  [\n   \"1\",\n   \"0\"\n  ]\n ],\n \"pi_c\": [\n  \"";
-		s += c.x.getStr(10) + "\",\n  \"" + c.y.getStr(10) + "\",\n  \"1\"\n ],\n \"protocol\": \"groth16\",\n \"curve\": \"bn128\"\n}";
+		s += c.x.getStr(10) + "\",\n  \"" + c.y.getStr(10) + "\",\n  \"1\"\n ],\n \"protocol\": \"groth16\",\n \"curve\": \"" MZKP_GROTH16_CURVE_NAME "\"\n}";
 		return s;
 	}
 };
@@ -835,7 +849,7 @@ struct Groth16VerifyingKey {
 		std::vector<G1> ic(n);
 		const uint8_t *p = buf + h.sec[3].pos;
 		for (size_t i = 0; i < n; i++) {
-			if (!h.mont.readG1(ic[i], p + i * 64)) return false;
+			if (!h.mont.readG1(ic[i], p + i * local::ZK_G1_BYTE)) return false;
 		}
 		alpha1 = h.alpha1;
 		beta2 = h.beta2;
@@ -1288,36 +1302,41 @@ inline bool groth16SaveZkey(const char *path, const Groth16ProvingKey& pk, const
 	putSec(1, 4);
 	putU32(1); // groth16
 	{
-		uint8_t h[4 + 32 + 4 + 32 + 12 + 64 * 3 + 128 * 3];
+		uint8_t h[4 + local::ZK_FP_BYTE + 4 + local::ZK_FR_BYTE + 12 + local::ZK_G1_BYTE * 3 + local::ZK_G2_BYTE * 3];
 		local::Writer w(h, sizeof(h));
-		uint8_t prime[32];
+		uint8_t prime[MAX_FIELD_BYTE];
 		// p = (p - 1) + 1
-		local::MontConv::writeLE(prime, mcl::Fp(-1));
+		local::MontConv::writeLE(prime, mcl::Fp(-1), local::ZK_FP_BYTE);
 		prime[0]++;
-		w.writeU32(32);
-		w.write(prime, 32);
-		local::MontConv::writeLE(prime, Fr(-1));
+		w.writeU32(uint32_t(local::ZK_FP_BYTE));
+		w.write(prime, local::ZK_FP_BYTE);
+		local::MontConv::writeLE(prime, Fr(-1), local::ZK_FR_BYTE);
 		prime[0]++;
-		w.writeU32(32);
-		w.write(prime, 32);
+		w.writeU32(uint32_t(local::ZK_FR_BYTE));
+		w.write(prime, local::ZK_FR_BYTE);
 		w.writeU32(pk.numVars);
 		w.writeU32(pk.numPublic);
 		w.writeU32(pk.domainSize);
 		uint8_t *p = h + w.pos;
 		mont.writeG1(p, pk.alpha1);
-		mont.writeG1(p + 64, pk.beta1);
-		mont.writeG2(p + 128, pk.beta2);
-		mont.writeG2(p + 256, vk.gamma2);
-		mont.writeG1(p + 384, pk.delta1);
-		mont.writeG2(p + 448, pk.delta2);
+		p += local::ZK_G1_BYTE;
+		mont.writeG1(p, pk.beta1);
+		p += local::ZK_G1_BYTE;
+		mont.writeG2(p, pk.beta2);
+		p += local::ZK_G2_BYTE;
+		mont.writeG2(p, vk.gamma2);
+		p += local::ZK_G2_BYTE;
+		mont.writeG1(p, pk.delta1);
+		p += local::ZK_G1_BYTE;
+		mont.writeG2(p, pk.delta2);
 		putSec(2, sizeof(h));
 		put(h, sizeof(h));
 	}
-	putSec(3, uint64_t(vk.IC.size()) * 64);
-	putItems(vk.IC.size(), 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, vk.IC[i]); });
+	putSec(3, uint64_t(vk.IC.size()) * local::ZK_G1_BYTE);
+	putItems(vk.IC.size(), local::ZK_G1_BYTE, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, vk.IC[i]); });
 	{
 		// the coefficients: matrix, row, wire, value
-		const size_t unit = 12 + 32;
+		const size_t unit = 12 + local::ZK_FR_BYTE;
 		putSec(4, 4 + nCoefs * unit);
 		putU32(uint32_t(nCoefs));
 		for (uint32_t m = 0; m < 2; m++) {
@@ -1337,33 +1356,33 @@ inline bool groth16SaveZkey(const char *path, const Groth16ProvingKey& pk, const
 			});
 		}
 	}
-	putSec(5, uint64_t(n) * 64);
-	putItems(n, 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pA[i]); });
+	putSec(5, uint64_t(n) * local::ZK_G1_BYTE);
+	putItems(n, local::ZK_G1_BYTE, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pA[i]); });
 	{
 		// B1 and B2 of all the wires
 		std::vector<uint32_t> posOf(n, 0xffffffffu);
 		for (size_t k = 0; k < nb; k++) posOf[pk.bIdx[k]] = uint32_t(k);
-		putSec(6, uint64_t(n) * 64);
-		putItems(n, 64, [&](uint8_t *dst, size_t i) {
+		putSec(6, uint64_t(n) * local::ZK_G1_BYTE);
+		putItems(n, local::ZK_G1_BYTE, [&](uint8_t *dst, size_t i) {
 			if (posOf[i] == 0xffffffffu) {
-				memset(dst, 0, 64);
+				memset(dst, 0, local::ZK_G1_BYTE);
 			} else {
 				mont.writeG1(dst, pk.pB1[posOf[i]]);
 			}
 		});
-		putSec(7, uint64_t(n) * 128);
-		putItems(n, 128, [&](uint8_t *dst, size_t i) {
+		putSec(7, uint64_t(n) * local::ZK_G2_BYTE);
+		putItems(n, local::ZK_G2_BYTE, [&](uint8_t *dst, size_t i) {
 			if (posOf[i] == 0xffffffffu) {
-				memset(dst, 0, 128);
+				memset(dst, 0, local::ZK_G2_BYTE);
 			} else {
 				mont.writeG2(dst, pk.pB2[posOf[i]]);
 			}
 		});
 	}
-	putSec(8, uint64_t(numPrv) * 64);
-	putItems(numPrv, 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pC[i]); });
-	putSec(9, uint64_t(N) * 64);
-	putItems(N, 64, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pH[i]); });
+	putSec(8, uint64_t(numPrv) * local::ZK_G1_BYTE);
+	putItems(numPrv, local::ZK_G1_BYTE, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pC[i]); });
+	putSec(9, uint64_t(N) * local::ZK_G1_BYTE);
+	putItems(N, local::ZK_G1_BYTE, [&](uint8_t *dst, size_t i) { mont.writeG1(dst, pk.pH[i]); });
 	{
 		// the hash of the circuit (not computed) and no contribution
 		const uint8_t z[64 + 4] = {};

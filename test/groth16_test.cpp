@@ -6,7 +6,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if MZKP_CURVE == 3
+#include "groth16_test_data_bls.hpp"
+// r of BLS12-381
+#define R_STR "52435875175126190479447740508185965837690552500527637822603658699938581184513"
+#define R_MINUS1_STR "52435875175126190479447740508185965837690552500527637822603658699938581184512"
+#else
 #include "groth16_test_data.hpp"
+// r of BN254
+#define R_STR "21888242871839275222246405745257275088548364400416034343698204186575808495617"
+#define R_MINUS1_STR "21888242871839275222246405745257275088548364400416034343698204186575808495616"
+#endif
+static const size_t G1_BYTE = mzkp::BASE_BYTE * 2; // a point of G1 of .zkey
+static const size_t G2_BYTE = mzkp::BASE_BYTE * 4;
 
 using namespace mzkp;
 typedef mcl::Fr Fr;
@@ -219,13 +231,13 @@ CYBOZU_TEST_AUTO(serialize)
 		const char *ng[] = {
 			"", "\"1\"", "[\"1\"", "[\"1", "[\"abc\"]", "[\"1a\"]", "[\"\"]", "[\"-1\"]", "[\"0x10\"]",
 			// r
-			"[\"21888242871839275222246405745257275088548364400416034343698204186575808495617\"]",
+			"[\"" R_STR "\"]",
 		};
 		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(ng); i++) {
 			CYBOZU_TEST_ASSERT(!groth16SetPublicJson(X, ng[i], strlen(ng[i])));
 		}
 		// r - 1
-		const char *max = "[\"21888242871839275222246405745257275088548364400416034343698204186575808495616\"]";
+		const char *max = "[\"" R_MINUS1_STR "\"]";
 		CYBOZU_TEST_ASSERT(groth16SetPublicJson(X, max, strlen(max)));
 		CYBOZU_TEST_EQUAL(X[0], -1);
 	}
@@ -260,11 +272,11 @@ CYBOZU_TEST_AUTO(zkey)
 		CYBOZU_TEST_EQUAL(h.numVars, 6u);
 		CYBOZU_TEST_EQUAL(h.numPublic, 2u);
 		CYBOZU_TEST_EQUAL(h.domainSize, 8u); // 2 constraints + (numPublic + 1) rows
-		CYBOZU_TEST_EQUAL(h.sec[5].size, 6u * 64);
-		CYBOZU_TEST_EQUAL(h.sec[6].size, 6u * 64);
-		CYBOZU_TEST_EQUAL(h.sec[7].size, 6u * 128);
-		CYBOZU_TEST_EQUAL(h.sec[8].size, 3u * 64);
-		CYBOZU_TEST_EQUAL(h.sec[9].size, 8u * 64);
+		CYBOZU_TEST_EQUAL(h.sec[5].size, 6u * G1_BYTE);
+		CYBOZU_TEST_EQUAL(h.sec[6].size, 6u * G1_BYTE);
+		CYBOZU_TEST_EQUAL(h.sec[7].size, 6u * G2_BYTE);
+		CYBOZU_TEST_EQUAL(h.sec[8].size, 3u * G1_BYTE);
+		CYBOZU_TEST_EQUAL(h.sec[9].size, 8u * G1_BYTE);
 		// beta1 = beta G, beta2 = beta H, delta1 = delta G, delta2 = delta H
 		mcl::GT e1, e2;
 		mcl::pairing(e1, h.beta1, h.delta2);
@@ -307,9 +319,11 @@ CYBOZU_TEST_AUTO(zkey)
 				if (inHeader2) {
 					// nVars, domainSize, beta1 and delta1 are not used by the verifier
 					const size_t off = i - h.sec[2].pos;
-					const size_t top = 4 + 32 + 4 + 32;
+					const size_t top = 4 + BASE_BYTE + 4 + FIELD_BYTE;
+					const size_t pts = top + 12; // alpha1, beta1, beta2, gamma2, delta1, delta2
+					const size_t delta1 = pts + G1_BYTE * 2 + G2_BYTE * 2;
 					const bool unused = (top <= off && off < top + 4) || (top + 8 <= off && off < top + 12)
-						|| (top + 12 + 64 <= off && off < top + 12 + 128) || (top + 12 + 128 + 256 <= off && off < top + 12 + 128 + 256 + 64);
+						|| (pts + G1_BYTE <= off && off < pts + G1_BYTE * 2) || (delta1 <= off && off < delta1 + G1_BYTE);
 					CYBOZU_TEST_ASSERT(unused);
 				}
 				accepted++;
