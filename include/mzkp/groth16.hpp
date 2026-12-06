@@ -1,0 +1,783 @@
+#pragma once
+/**
+	@file
+	@brief Groth16 compatible with snarkjs / rapidsnark : the keys of a .zkey file, the prover and the verifier
+	@author MITSUNARI Shigeo(@herumi)
+	@license modified new BSD license
+	http://opensource.org/licenses/BSD-3-Clause
+
+	Groth16 [Groth, EUROCRYPT 2016] for the R1CS of Circom. Only the pairing curve is used (no partner curve), so MCL_USE_GRUMPKIN=0 is enough.
+	The .zkey file (version 1, protocol 1 = groth16) of snarkjs is supported for BN254 (bn128 of Circom) only.
+
+	The proof is (A, C in G1, B in G2) and the verifier checks
+	  e(A, B) = e(alpha1, beta2) e(L, gamma2) e(C, delta2), L = IC[0] + sum_{i < numPublic} X[i] IC[i + 1]
+	where X is the public signals (the public outputs and then the public inputs of Circom: public.json of snarkjs).
+
+	The prover follows snarkjs (groth16 prove): for the wires z (z[0] = 1, the .wtns file) and the domain H = { w^i } of domainSize N,
+	  a[i] = (A z)[i], b[i] = (B z)[i], c[i] = a[i] b[i] (the values on H of the polynomials a, b, c of degree < N),
+	  h[i] = a(g w^i) b(g w^i) - c(g w^i) for g = the primitive 2N-th root of unity (three inverse NTTs and three NTTs),
+	  A = alpha1 + sum z[i] pA[i] + r delta1, B = beta2 + sum z[i] pB2[i] + s delta2 (B1: the same in G1),
+	  C = sum_{i > numPublic} z[i] pC[i] + sum h[i] pH[i] + s A + r B1 - r s delta1
+	where r and s are random (five MSMs). The matrices A, B and the points are those of the .zkey file.
+	C z is not used: the proof is not valid if z does not satisfy the R1CS (prove does not check it).
+
+	usage (the prover):
+	  Groth16ProvingKey pk;
+	  pk.loadZkey("circuit.zkey");
+	  std::vector<Fr> z;
+	  groth16LoadWitness(z, "witness.wtns");
+	  Groth16Proof proof;
+	  proof.prove(pk, z);
+	  std::string proofJson = proof.getJson(), publicJson = groth16GetPublicJson(z.data() + 1, pk.numPublic);
+
+	usage (the verifier):
+	  Groth16VerifyingKey vk;
+	  vk.loadZkey("circuit.zkey");
+	  Groth16Proof proof;
+	  proof.setJson(str, strlen(str)); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
+	  std::vector<Fr> X;
+	  groth16SetPublicJson(X, str, strlen(str)); // public.json
+	  bool ok = vk.verify(proof, X);
+*/
+#include <mzkp/circom.hpp>
+#include <mcl/ntt.hpp>
+#include <atomic>
+#include <string>
+#include <vector>
+
+namespace mzkp {
+
+namespace local {
+
+/*
+	the next "decimal digits" (a JSON string of a non-negative integer) of s[pos, n)
+	pos is moved to the next of the closing quote
+	return false if there is no such string before the end or a character of term (if term is not null)
+*/
+inline bool nextJsonDec(std::string& out, const char *s, size_t n, size_t& pos, const char *term = 0)
+{
+	while (pos < n) {
+		const char c = s[pos];
+		if (term && strchr(term, c) != 0) return false;
+		if (c == '"') {
+			size_t q = pos + 1;
+			while (q < n && '0' <= s[q] && s[q] <= '9') q++;
+			if (q == n) return false;
+			if (s[q] == '"' && q > pos + 1) {
+				out.assign(s + pos + 1, q - pos - 1);
+				pos = q + 1;
+				return true;
+			}
+			// another string: skip it
+			while (q < n && s[q] != '"') {
+				if (s[q] == '\\') q++;
+				q++;
+			}
+			if (q >= n) return false;
+			pos = q + 1;
+			continue;
+		}
+		pos++;
+	}
+	return false;
+}
+
+// the position after "key": of s[0, n)
+inline bool findJsonKey(size_t& pos, const char *s, size_t n, const char *key)
+{
+	const size_t keyLen = strlen(key);
+	for (size_t i = 0; i + keyLen + 2 <= n; i++) {
+		if (s[i] != '"' || memcmp(s + i + 1, key, keyLen) != 0 || s[i + 1 + keyLen] != '"') continue;
+		size_t q = i + keyLen + 2;
+		while (q < n && (s[q] == ' ' || s[q] == '\t' || s[q] == '\r' || s[q] == '\n')) q++;
+		if (q < n && s[q] == ':') {
+			pos = q + 1;
+			return true;
+		}
+	}
+	return false;
+}
+
+// num decimal strings of the value of key
+template<class F>
+inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char *key)
+{
+	size_t pos;
+	if (!findJsonKey(pos, s, n, key)) return false;
+	std::string str;
+	for (size_t i = 0; i < num; i++) {
+		if (!nextJsonDec(str, s, n, pos, "}")) return false;
+		bool b;
+		out[i].setStr(&b, str.c_str(), 10);
+		if (!b) return false;
+	}
+	return true;
+}
+
+/*
+	an Fp of the files of snarkjs: Montgomery form (R = 2^(8 n8q)) little endian, x = v Rinv
+*/
+struct MontReader {
+	mcl::Fp Rinv;
+	mcl::Fr frRinv2; // 1 / R^2 of Fr
+	MontReader()
+	{
+		mcl::Fp R;
+		mcl::Fp::pow(R, mcl::Fp(2), 8 * 32);
+		mcl::Fp::inv(Rinv, R);
+		mcl::Fr t;
+		mcl::Fr::pow(t, mcl::Fr(2), 8 * 32 * 2);
+		mcl::Fr::inv(frRinv2, t);
+	}
+	bool readFp(mcl::Fp& x, const uint8_t *p) const
+	{
+		bool b;
+		x.setArray(&b, p, 32);
+		if (!b) return false;
+		x *= Rinv;
+		return true;
+	}
+	// a coefficient of the section 4 of .zkey: v = x R^2
+	bool readCoeff(mcl::Fr& x, const uint8_t *p) const
+	{
+		bool b;
+		x.setArray(&b, p, 32);
+		if (!b) return false;
+		x *= frRinv2;
+		return true;
+	}
+	// x || y (64 bytes). (0, 0) is the point at infinity
+	bool readG1(mcl::G1& P, const uint8_t *p) const
+	{
+		mcl::Fp x, y;
+		if (!readFp(x, p) || !readFp(y, p + 32)) return false;
+		if (x.isZero() && y.isZero()) {
+			P.clear();
+			return true;
+		}
+		bool b;
+		P.set(&b, x, y);
+		return b;
+	}
+	/*
+		x.a || x.b || y.a || y.b (128 bytes)
+		verifyOrder: false = only the equation of the curve is checked (for the points of the proving key: the check of the order is slow)
+	*/
+	bool readG2(mcl::G2& P, const uint8_t *p, bool verifyOrder = true) const
+	{
+		mcl::Fp2 x, y;
+		if (!readFp(x.a, p) || !readFp(x.b, p + 32) || !readFp(y.a, p + 64) || !readFp(y.b, p + 96)) return false;
+		if (x.isZero() && y.isZero()) {
+			P.clear();
+			return true;
+		}
+		bool b;
+		P.set(&b, x, y, false);
+		if (!mcl::ec::isValidAffine(P) || (verifyOrder && !P.isValidOrder())) {
+			P.clear();
+			return false;
+		}
+		return true;
+	}
+};
+
+/*
+	the sections of a .zkey file of Groth16 (snarkjs, version 1)
+	1: the protocol (1 = groth16)
+	2: n8q, q, n8r, r, nVars, nPublic, domainSize, alpha1, beta1, beta2, gamma2, delta1, delta2
+	3: IC (nPublic + 1 points of G1)
+	4: the coefficients of A and B
+	5: the points of A (nVars G1), 6: B1 (nVars G1), 7: B2 (nVars G2), 8: C (nVars - nPublic - 1 G1), 9: H (domainSize G1)
+	10: the contributions
+*/
+struct ZkeyHeader {
+	static const uint32_t maxSec = 11;
+	BinSection sec[maxSec];
+	MontReader mont;
+	uint32_t numVars; // the number of the wires (including the wire 0)
+	uint32_t numPublic;
+	uint32_t domainSize;
+	mcl::G1 alpha1, beta1, delta1;
+	mcl::G2 beta2, gamma2, delta2;
+	ZkeyHeader(): numVars(0), numPublic(0), domainSize(0) {}
+	/*
+		return false if the data is not a .zkey of Groth16 of BN254, or the header is broken
+		alpha1, beta1, delta1, beta2, gamma2, delta2 are valid points which are not zero (the orders of the points of G2 are verified)
+	*/
+	bool parse(const uint8_t *buf, size_t size)
+	{
+		if (!readBinSections(sec, maxSec, buf, size, "zkey", 1)) return false;
+		for (uint32_t i = 1; i <= 9; i++) {
+			if (sec[i].empty()) return false;
+		}
+		{
+			Reader r(buf + sec[1].pos, sec[1].size);
+			if (r.readU32() != 1 || !r.ok) return false;
+		}
+		Reader r(buf + sec[2].pos, sec[2].size);
+		uint8_t prime[32];
+		if (r.readU32() != 32 || !r.read(prime, 32) || !isModulusOf<mcl::Fp>(prime)) return false;
+		if (r.readU32() != 32 || !r.read(prime, 32) || !isModulusOf<mcl::Fr>(prime)) return false;
+		numVars = r.readU32();
+		numPublic = r.readU32();
+		domainSize = r.readU32();
+		uint8_t pts[64 * 3 + 128 * 3];
+		if (!r.read(pts, sizeof(pts))) return false;
+		if (numVars == 0 || numPublic >= numVars) return false;
+		if (domainSize == 0 || (domainSize & (domainSize - 1)) != 0) return false;
+		if (sec[3].size / 64 != size_t(numPublic) + 1) return false;
+		const uint8_t *p = pts;
+		if (!mont.readG1(alpha1, p) || alpha1.isZero()) return false;
+		p += 64;
+		if (!mont.readG1(beta1, p) || beta1.isZero()) return false;
+		p += 64;
+		if (!readG2(beta2, p)) return false;
+		p += 128;
+		if (!readG2(gamma2, p)) return false;
+		p += 128;
+		if (!mont.readG1(delta1, p) || delta1.isZero()) return false;
+		p += 64;
+		if (!readG2(delta2, p)) return false;
+		return true;
+	}
+private:
+	bool readG2(mcl::G2& P, const uint8_t *p) const
+	{
+		return mont.readG2(P, p) && !P.isZero() && P.isValidOrder();
+	}
+};
+
+} // mzkp::local
+
+/*
+	the public signals of snarkjs (public.json): an array of the decimal strings such as ["35", "5"]
+	return false if a value is not less than r or the text is not such an array
+*/
+inline bool groth16SetPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
+{
+	X.clear();
+	size_t pos = 0;
+	while (pos < size && str[pos] != '[') pos++;
+	if (pos == size) return false;
+	pos++;
+	std::string s;
+	for (;;) {
+		// the next string or the end of the array
+		while (pos < size && str[pos] != '"' && str[pos] != ']') pos++;
+		if (pos == size) return false;
+		if (str[pos] == ']') return true;
+		const size_t top = pos;
+		// the string at top must be the decimal one (nextJsonDec skips the other strings)
+		if (!local::nextJsonDec(s, str, size, pos) || pos - top != s.size() + 2) return false;
+		mcl::Fr x;
+		bool b;
+		x.setStr(&b, s.c_str(), 10);
+		if (!b) return false;
+		X.push_back(x);
+	}
+}
+
+/*
+	the wires z of a .wtns file of snarkjs (version 2): z[0] = 1, z[1 .. numPublic] are the public signals
+	return false if the file is not a .wtns of the scalar field of BN254
+*/
+inline bool groth16LoadWitness(std::vector<mcl::Fr>& z, const void *data, size_t size)
+{
+	const uint8_t *buf = static_cast<const uint8_t*>(data);
+	local::BinSection sec[3];
+	if (!local::readBinSections(sec, 3, buf, size, "wtns", 2)) return false;
+	if (sec[1].empty() || sec[2].empty()) return false;
+	local::Reader r(buf + sec[1].pos, sec[1].size);
+	uint8_t prime[32];
+	if (r.readU32() != 32 || !r.read(prime, 32) || !local::isModulusOf<mcl::Fr>(prime)) return false;
+	const uint32_t n = r.readU32();
+	if (!r.ok || n == 0 || sec[2].size / 32 != n) return false;
+	z.resize(n);
+	const uint8_t *p = buf + sec[2].pos;
+	std::atomic<int> failed(0);
+	parallelFor(n, 4096, [&](size_t begin, size_t end, size_t) {
+		for (size_t i = begin; i < end; i++) {
+			bool b;
+			z[i].setArray(&b, p + i * 32, 32);
+			if (!b) failed.store(1, std::memory_order_relaxed);
+		}
+	});
+	return failed.load() == 0 && z[0].isOne();
+}
+inline bool groth16LoadWitness(std::vector<mcl::Fr>& z, const char *path)
+{
+	return local::withMappedFile(path, [&](const void *buf, size_t size) { return groth16LoadWitness(z, buf, size); });
+}
+
+// public.json of snarkjs for the public signals X[n]
+inline std::string groth16GetPublicJson(const mcl::Fr *X, size_t n)
+{
+	std::string s = "[";
+	for (size_t i = 0; i < n; i++) {
+		s += i == 0 ? "\n \"": ",\n \"";
+		s += X[i].getStr(10) + "\"";
+	}
+	s += n == 0 ? "]": "\n]";
+	return s;
+}
+
+/*
+	the proving key of a .zkey file of snarkjs
+*/
+struct Groth16ProvingKey {
+	typedef mcl::Fr Fr;
+	typedef mcl::G1 G1;
+	typedef mcl::G2 G2;
+	uint32_t numVars; // the number of the wires (including the wire 0 = 1)
+	uint32_t numPublic;
+	uint32_t domainSize; // a power of two >= the number of the constraints + numPublic + 1
+	G1 alpha1, beta1, delta1;
+	G2 beta2, delta2;
+	// domainSize x numVars. the rows after the constraints are the wires 0 .. numPublic (A only)
+	SparseMatrix<Fr> A, B;
+	std::vector<G1> pA; // numVars
+	// the points of B which are not zero: pB1[k] and pB2[k] are those of the wire bIdx[k]
+	std::vector<uint32_t> bIdx;
+	std::vector<G1> pB1;
+	std::vector<G2> pB2;
+	std::vector<G1> pC; // numVars - numPublic - 1 (the wires after the public ones)
+	std::vector<G1> pH; // domainSize
+	mcl::Ntt<Fr> ntt; // of domainSize
+	Fr inc; // the primitive (2 domainSize)-th root of unity
+
+	Groth16ProvingKey(): numVars(0), numPublic(0), domainSize(0) {}
+	void clear()
+	{
+		numVars = numPublic = domainSize = 0;
+		A.clear();
+		B.clear();
+		pA.clear();
+		bIdx.clear();
+		pB1.clear();
+		pB2.clear();
+		pC.clear();
+		pH.clear();
+		ntt.clear();
+	}
+	bool loadZkey(const char *path)
+	{
+		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadZkey(buf, size); });
+	}
+	/*
+		return false if the data is not a .zkey of Groth16 of BN254 or it is broken (then the key is cleared)
+		the points of the header are verified. the other points are checked to be on the curves (the orders of the points of G2 are not verified)
+	*/
+	bool loadZkey(const void *data, size_t size)
+	{
+		const bool b = loadZkeyInternal(static_cast<const uint8_t*>(data), size);
+		if (!b) clear();
+		return b;
+	}
+private:
+	Groth16ProvingKey(const Groth16ProvingKey&);
+	void operator=(const Groth16ProvingKey&);
+	static bool loadG1Vec(std::vector<G1>& v, size_t n, const uint8_t *p, const local::MontReader& mont)
+	{
+		v.resize(n);
+		std::atomic<int> failed(0);
+		parallelFor(n, 1024, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				if (!mont.readG1(v[i], p + i * 64)) failed.store(1, std::memory_order_relaxed);
+			}
+		});
+		return failed.load() == 0;
+	}
+	bool loadZkeyInternal(const uint8_t *buf, size_t size)
+	{
+		clear();
+		local::ZkeyHeader h;
+		if (!h.parse(buf, size)) return false;
+		const local::MontReader& mont = h.mont;
+		const size_t n = h.numVars;
+		const size_t numPrv = n - h.numPublic - 1;
+		if (h.sec[5].size / 64 != n || h.sec[6].size / 64 != n || h.sec[7].size / 128 != n) return false;
+		if (h.sec[8].size / 64 != numPrv || h.sec[9].size / 64 != h.domainSize) return false;
+		// the domain and the coset
+		size_t bitN = 0;
+		while ((size_t(1) << bitN) < h.domainSize) bitN++;
+		{
+			Fr root;
+			const size_t s = mcl::Ntt<Fr>::getRoot(root);
+			if (bitN >= s) return false; // snarkjs uses another coset if bitN = s: not supported
+			inc = root;
+			for (size_t i = bitN + 1; i < s; i++) Fr::sqr(inc, inc);
+		}
+		if (!ntt.init(h.domainSize, 0)) return false;
+		// the coefficients: nCoefs, { matrix (0 = A, 1 = B), row, wire, value }
+		{
+			const size_t unit = 12 + 32;
+			local::Reader r(buf + h.sec[4].pos, h.sec[4].size);
+			const size_t nCoefs = r.readU32();
+			if (!r.ok || r.remain() / unit != nCoefs) return false;
+			const uint8_t *p = buf + h.sec[4].pos + 4;
+			std::vector<uint32_t> row[2], col[2];
+			std::vector<Fr> val[2];
+			size_t num[2] = { 0, 0 };
+			for (size_t i = 0; i < nCoefs; i++) {
+				local::Reader e(p + i * unit, 12);
+				const uint32_t m = e.readU32();
+				if (m >= 2) return false;
+				num[m]++;
+			}
+			// pos[i]: the position of the i-th coefficient in its matrix
+			std::vector<uint32_t> pos(nCoefs);
+			{
+				size_t cnt[2] = { 0, 0 };
+				for (size_t i = 0; i < nCoefs; i++) {
+					local::Reader e(p + i * unit, 12);
+					pos[i] = uint32_t(cnt[e.readU32()]++);
+				}
+			}
+			for (int m = 0; m < 2; m++) {
+				row[m].resize(num[m]);
+				col[m].resize(num[m]);
+				val[m].resize(num[m]);
+			}
+			std::atomic<int> failed(0);
+			parallelFor(nCoefs, 4096, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = begin; i < end; i++) {
+					local::Reader e(p + i * unit, 12);
+					const uint32_t m = e.readU32();
+					const uint32_t k = pos[i];
+					row[m][k] = e.readU32();
+					col[m][k] = e.readU32();
+					if (!mont.readCoeff(val[m][k], p + i * unit + 12)) failed.store(1, std::memory_order_relaxed);
+				}
+			});
+			if (failed.load()) return false;
+			if (!A.setCOO(h.domainSize, h.numVars, row[0].data(), col[0].data(), val[0].data(), num[0])) return false;
+			if (!B.setCOO(h.domainSize, h.numVars, row[1].data(), col[1].data(), val[1].data(), num[1])) return false;
+		}
+		// the points
+		if (!loadG1Vec(pA, n, buf + h.sec[5].pos, mont)) return false;
+		if (!loadG1Vec(pC, numPrv, buf + h.sec[8].pos, mont)) return false;
+		if (!loadG1Vec(pH, h.domainSize, buf + h.sec[9].pos, mont)) return false;
+		{
+			// B1 and B2: keep the wires whose point is not zero
+			const uint8_t *p1 = buf + h.sec[6].pos;
+			const uint8_t *p2 = buf + h.sec[7].pos;
+			static const uint8_t zero[128] = {};
+			for (size_t i = 0; i < n; i++) {
+				if (memcmp(p1 + i * 64, zero, 64) != 0 || memcmp(p2 + i * 128, zero, 128) != 0) bIdx.push_back(uint32_t(i));
+			}
+			const size_t nb = bIdx.size();
+			pB1.resize(nb);
+			pB2.resize(nb);
+			std::atomic<int> failed(0);
+			parallelFor(nb, 256, [&](size_t begin, size_t end, size_t) {
+				for (size_t k = begin; k < end; k++) {
+					const size_t i = bIdx[k];
+					if (!mont.readG1(pB1[k], p1 + i * 64) || !mont.readG2(pB2[k], p2 + i * 128, false)) failed.store(1, std::memory_order_relaxed);
+				}
+			});
+			if (failed.load()) return false;
+		}
+		numVars = h.numVars;
+		numPublic = h.numPublic;
+		domainSize = h.domainSize;
+		alpha1 = h.alpha1;
+		beta1 = h.beta1;
+		delta1 = h.delta1;
+		beta2 = h.beta2;
+		delta2 = h.delta2;
+		return true;
+	}
+};
+
+struct Groth16Proof {
+	typedef mcl::G1 G1;
+	typedef mcl::G2 G2;
+	G1 A;
+	G2 B;
+	G1 C;
+	Groth16Proof()
+	{
+		A.clear();
+		B.clear();
+		C.clear();
+	}
+	// the points are on the curves, B is in G2 (the subgroup of order r) and they are not zero
+	bool isValid() const
+	{
+		if (A.isZero() || B.isZero() || C.isZero()) return false;
+		return A.isValid() && C.isValid() && B.isValid() && B.isValidOrder();
+	}
+	// A, B, C by the serialization of mcl (32 + 64 + 32 bytes for BN254)
+	static size_t getSerializedSize()
+	{
+		return local::elemSize(static_cast<const G1*>(0)) * 2 + local::elemSize(static_cast<const G2*>(0));
+	}
+	// return the written size, 0 if error
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeElem(A);
+		w.writeElem(B);
+		w.writeElem(C);
+		return w.ok ? w.pos: 0;
+	}
+	// return the read size, 0 if error (the points are valid if it succeeds)
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		local::Reader r(buf, bufSize);
+		r.readElem(A);
+		r.readElem(B);
+		r.readElem(C);
+		if (!r.ok || !isValid()) return 0;
+		return r.pos;
+	}
+	/*
+		make the proof of the wires z[n] (n = pk.numVars, z[0] = 1, the order of the .wtns file) with random r and s
+		return false if n or z[0] is wrong, or the random source of the OS fails
+		the R1CS is not checked: the proof is not valid if z does not satisfy it
+	*/
+	bool prove(const Groth16ProvingKey& pk, const mcl::Fr *z, size_t n)
+	{
+		mcl::Fr rs[2];
+		for (int i = 0; i < 2; i++) {
+			bool b;
+			rs[i].setByCSPRNG(&b);
+			if (!b) return false;
+		}
+		return proveWithRandom(pk, z, n, rs[0], rs[1]);
+	}
+	bool prove(const Groth16ProvingKey& pk, const std::vector<mcl::Fr>& z)
+	{
+		return prove(pk, z.data(), z.size());
+	}
+	// prove with the given r and s (r = s = 0: not zero knowledge, for tests)
+	bool proveWithRandom(const Groth16ProvingKey& pk, const mcl::Fr *z, size_t n, const mcl::Fr& r, const mcl::Fr& s)
+	{
+		typedef mcl::Fr Fr;
+		if (pk.numVars == 0 || n != pk.numVars || !z[0].isOne()) return false;
+		const size_t N = pk.domainSize;
+		// h[i] = a(g w^i) b(g w^i) - c(g w^i)
+		std::vector<Fr> va(N), vb(N), vc(N);
+		Fr *a = va.data();
+		Fr *b = vb.data();
+		Fr *c = vc.data();
+		pk.A.mulVec(a, z);
+		pk.B.mulVec(b, z);
+		parallelFor(N, 4096, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) Fr::mul(c[i], a[i], b[i]);
+		});
+		pk.ntt.evalOnCoset(a, pk.inc);
+		pk.ntt.evalOnCoset(b, pk.inc);
+		pk.ntt.evalOnCoset(c, pk.inc);
+		parallelFor(N, 4096, [&](size_t begin, size_t end, size_t) {
+			for (size_t i = begin; i < end; i++) {
+				a[i] *= b[i];
+				a[i] -= c[i];
+			}
+		});
+		G1 H;
+		G1::mulVecConstRef(H, pk.pH.data(), a, N);
+		// the MSMs of the wires
+		G1 B1;
+		G1::mulVecConstRef(A, pk.pA.data(), z, n);
+		{
+			const size_t nb = pk.bIdx.size();
+			Fr *zb = b; // nb <= numVars, but numVars may be larger than N
+			std::vector<Fr> vzb;
+			if (nb > N) {
+				vzb.resize(nb);
+				zb = vzb.data();
+			}
+			for (size_t k = 0; k < nb; k++) zb[k] = z[pk.bIdx[k]];
+			G1::mulVecConstRef(B1, pk.pB1.data(), zb, nb);
+			G2::mulVecConstRef(B, pk.pB2.data(), zb, nb);
+		}
+		G1::mulVecConstRef(C, pk.pC.data(), z + pk.numPublic + 1, pk.pC.size());
+		// A = alpha1 + sum z[i] pA[i] + r delta1
+		G1 T;
+		A += pk.alpha1;
+		G1::mul(T, pk.delta1, r);
+		A += T;
+		// B = beta2 + sum z[i] pB2[i] + s delta2, B1 = the same in G1
+		G2 T2;
+		B += pk.beta2;
+		G2::mul(T2, pk.delta2, s);
+		B += T2;
+		B1 += pk.beta1;
+		G1::mul(T, pk.delta1, s);
+		B1 += T;
+		// C = sum z[i] pC[i] + sum h[i] pH[i] + s A + r B1 - r s delta1
+		C += H;
+		G1::mul(T, A, s);
+		C += T;
+		G1::mul(T, B1, r);
+		C += T;
+		G1::mul(T, pk.delta1, r * s);
+		C -= T;
+		A.normalize();
+		B.normalize();
+		C.normalize();
+		return true;
+	}
+	/*
+		proof.json of snarkjs / rapidsnark:
+		{ "pi_a": [x, y, "1"], "pi_b": [[x.a, x.b], [y.a, y.b], ["1", "0"]], "pi_c": [x, y, "1"], "protocol": "groth16", "curve": "bn128" }
+		where the values are decimal strings
+		return false if the text is not this form or the points are not valid
+	*/
+	bool setJson(const char *str, size_t size)
+	{
+		mcl::Fp a[3], b[6], c[3];
+		if (!local::readJsonDecs(a, 3, str, size, "pi_a")) return false;
+		if (!local::readJsonDecs(b, 6, str, size, "pi_b")) return false;
+		if (!local::readJsonDecs(c, 3, str, size, "pi_c")) return false;
+		if (!a[2].isOne() || !b[4].isOne() || !b[5].isZero() || !c[2].isOne()) return false;
+		bool ok;
+		A.set(&ok, a[0], a[1]);
+		if (!ok) return false;
+		B.set(&ok, mcl::Fp2(b[0], b[1]), mcl::Fp2(b[2], b[3]));
+		if (!ok) return false;
+		C.set(&ok, c[0], c[1]);
+		if (!ok) return false;
+		return isValid();
+	}
+	bool setJson(const std::string& str) { return setJson(str.c_str(), str.size()); }
+	// proof.json of snarkjs (the proof must be valid)
+	std::string getJson() const
+	{
+		G1 a = A, c = C;
+		G2 b = B;
+		a.normalize();
+		b.normalize();
+		c.normalize();
+		std::string s = "{\n \"pi_a\": [\n  \"";
+		s += a.x.getStr(10) + "\",\n  \"" + a.y.getStr(10) + "\",\n  \"1\"\n ],\n \"pi_b\": [\n  [\n   \"";
+		s += b.x.a.getStr(10) + "\",\n   \"" + b.x.b.getStr(10) + "\"\n  ],\n  [\n   \"";
+		s += b.y.a.getStr(10) + "\",\n   \"" + b.y.b.getStr(10) + "\"\n  ],\n  [\n   \"1\",\n   \"0\"\n  ]\n ],\n \"pi_c\": [\n  \"";
+		s += c.x.getStr(10) + "\",\n  \"" + c.y.getStr(10) + "\",\n  \"1\"\n ],\n \"protocol\": \"groth16\",\n \"curve\": \"bn128\"\n}";
+		return s;
+	}
+};
+
+struct Groth16VerifyingKey {
+	typedef mcl::Fr Fr;
+	typedef mcl::G1 G1;
+	typedef mcl::G2 G2;
+	typedef mcl::GT GT;
+	G1 alpha1;
+	G2 beta2;
+	G2 gamma2;
+	G2 delta2;
+	std::vector<G1> IC; // numPublic + 1 points
+	// computed by update()
+	GT alphaBeta; // e(alpha1, beta2)
+	std::vector<mcl::Fp6> gammaCoeff;
+	std::vector<mcl::Fp6> deltaCoeff;
+
+	size_t numPublic() const { return IC.empty() ? 0: IC.size() - 1; }
+	// call this after alpha1, beta2, gamma2, delta2 are changed (the load functions call it)
+	void update()
+	{
+		mcl::pairing(alphaBeta, alpha1, beta2);
+		mcl::precomputeG2(gammaCoeff, gamma2);
+		mcl::precomputeG2(deltaCoeff, delta2);
+	}
+	/*
+		load the verifying key of a .zkey file of snarkjs (the sections 1, 2 and 3: the other sections are not read)
+		return false if the file is not a .zkey of Groth16 of BN254 or a point is not valid
+	*/
+	bool loadZkey(const char *path)
+	{
+		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadZkey(buf, size); });
+	}
+	bool loadZkey(const void *data, size_t size)
+	{
+		const uint8_t *buf = static_cast<const uint8_t*>(data);
+		local::ZkeyHeader h;
+		if (!h.parse(buf, size)) return false;
+		const size_t n = size_t(h.numPublic) + 1;
+		std::vector<G1> ic(n);
+		const uint8_t *p = buf + h.sec[3].pos;
+		for (size_t i = 0; i < n; i++) {
+			if (!h.mont.readG1(ic[i], p + i * 64)) return false;
+		}
+		alpha1 = h.alpha1;
+		beta2 = h.beta2;
+		gamma2 = h.gamma2;
+		delta2 = h.delta2;
+		IC.swap(ic);
+		update();
+		return true;
+	}
+	// alpha1, beta2, gamma2, delta2 and IC by the serialization of mcl
+	size_t serialize(void *buf, size_t maxBufSize) const
+	{
+		local::Writer w(buf, maxBufSize);
+		w.writeElem(alpha1);
+		w.writeElem(beta2);
+		w.writeElem(gamma2);
+		w.writeElem(delta2);
+		w.writeVec(IC);
+		return w.ok ? w.pos: 0;
+	}
+	size_t getSerializedSize() const { return serialize(0, 0); }
+	// return the read size, 0 if error
+	size_t deserialize(const void *buf, size_t bufSize)
+	{
+		local::Reader r(buf, bufSize);
+		G1 a;
+		G2 b, g, d;
+		std::vector<G1> ic;
+		r.readElem(a);
+		r.readElem(b);
+		r.readElem(g);
+		r.readElem(d);
+		r.readVec(ic);
+		if (!r.ok || ic.empty()) return 0;
+		if (a.isZero() || b.isZero() || g.isZero() || d.isZero()) return 0;
+		if (!a.isValid() || !b.isValid() || !g.isValid() || !d.isValid()) return 0;
+		if (!b.isValidOrder() || !g.isValidOrder() || !d.isValidOrder()) return 0;
+		for (size_t i = 0; i < ic.size(); i++) {
+			if (!ic[i].isValid()) return 0;
+		}
+		alpha1 = a;
+		beta2 = b;
+		gamma2 = g;
+		delta2 = d;
+		IC.swap(ic);
+		update();
+		return r.pos;
+	}
+	/*
+		X[n]: the public signals (n = numPublic())
+		return true if the proof is valid for X
+	*/
+	bool verify(const Groth16Proof& proof, const Fr *X, size_t n) const
+	{
+		if (IC.empty() || n != IC.size() - 1) return false;
+		if (!proof.isValid()) return false;
+		// e(A, B) e(-L, gamma2) e(-C, delta2) = e(alpha1, beta2)
+		G1 L;
+		if (n > 0) {
+			G1::mulVecConstRef(L, IC.data() + 1, X, n);
+			L += IC[0];
+		} else {
+			L = IC[0];
+		}
+		G1 negL, negC;
+		G1::neg(negL, L);
+		G1::neg(negC, proof.C);
+		GT f1, f2;
+		mcl::millerLoop(f1, proof.A, proof.B);
+		mcl::precomputedMillerLoop2(f2, negL, gammaCoeff.data(), negC, deltaCoeff.data());
+		f1 *= f2;
+		mcl::finalExp(f1, f1);
+		return f1 == alphaBeta;
+	}
+	bool verify(const Groth16Proof& proof, const std::vector<Fr>& X) const
+	{
+		return verify(proof, X.data(), X.size());
+	}
+};
+
+} // mzkp
