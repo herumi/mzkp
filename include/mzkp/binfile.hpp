@@ -23,9 +23,17 @@ namespace local {
 template<class Func>
 inline bool withMappedFile(const char *path, const Func& f)
 {
-	cybozu::Mmap m(path);
-	if (!m.isValid()) return false;
-	return f(static_cast<const void*>(m.get()), size_t(m.size()));
+#ifndef CYBOZU_DONT_USE_EXCEPTION
+	try {
+#endif
+		cybozu::Mmap m(path);
+		if (!m.isValid()) return false;
+		return f(static_cast<const void*>(m.get()), size_t(m.size()));
+#ifndef CYBOZU_DONT_USE_EXCEPTION
+	} catch (cybozu::Exception&) {
+		return false;
+	}
+#endif
 }
 
 // a section of the binary file format of iden3 (magic, version, nSections, { id (u32), size (u64), data })
