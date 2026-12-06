@@ -12,7 +12,6 @@
 	  the wire 0 -> u, the wire i (1 <= i <= numPublic) -> X[i - 1], the wire i (i > numPublic) -> W[i - numPublic - 1],
 	so numIO = numPublic and numVars = nWires - 1 - numPublic.
 	The scalar field of the files must be Fr of the build: BN254 (bn128 of Circom) or BLS12-381 (--prime bls12381).
-	The files are mapped by cybozu::Mmap (cybozu/mmap.hpp, which includes <windows.h> on Windows), so this header is not included by mzkp.hpp.
 
 	usage:
 	  CircomR1CS r1cs;
@@ -23,80 +22,10 @@
 	  r1cs.loadWitness(W, X, "witness.wtns");
 	  ds.prove(pp, pk, W, X);
 */
-#include <mzkp/r1cs.hpp>
-#include <cybozu/mmap.hpp>
+#include <mzkp/binfile.hpp>
 #include <string>
 
 namespace mzkp {
-
-namespace local {
-
-/*
-	call f(buf, size) with the read-only mapping of the file
-	return false if the file can not be opened (cybozu::Mmap throws cybozu::Exception unless CYBOZU_DONT_USE_EXCEPTION is defined)
-*/
-template<class Func>
-inline bool withMappedFile(const char *path, const Func& f)
-{
-#ifndef CYBOZU_DONT_USE_EXCEPTION
-	try {
-#endif
-		const std::string name(path);
-		cybozu::Mmap m(name);
-		if (!m.isValid()) return false;
-		return f(static_cast<const void*>(m.get()), size_t(m.size()));
-#ifndef CYBOZU_DONT_USE_EXCEPTION
-	} catch (cybozu::Exception&) {
-		return false;
-	}
-#endif
-}
-
-// a section of the binary file format of iden3 (magic, version, nSections, { id (u32), size (u64), data })
-struct BinSection {
-	size_t pos;
-	size_t size;
-	BinSection() : pos(0), size(0) {}
-	bool empty() const { return pos == 0; }
-};
-
-// find the sections of id < maxId (the first one if duplicated)
-inline bool readBinSections(BinSection *sec, uint32_t maxId, const uint8_t *buf, size_t size, const char *magic, uint32_t version)
-{
-	Reader r(buf, size);
-	uint8_t m[4];
-	if (!r.read(m, 4) || memcmp(m, magic, 4) != 0) return false;
-	if (r.readU32() != version) return false;
-	const uint32_t n = r.readU32();
-	for (uint32_t i = 0; i < n; i++) {
-		const uint32_t id = r.readU32();
-		const uint64_t len = r.readU64();
-		if (!r.ok || len > r.remain()) return false;
-		if (id < maxId && sec[id].empty()) {
-			sec[id].pos = r.pos;
-			sec[id].size = size_t(len);
-		}
-		r.pos += size_t(len);
-	}
-	return r.ok;
-}
-
-// true if p[n] (little endian) is the characteristic of F (n <= MAX_FIELD_BYTE)
-template<class F>
-inline bool isModulusOf(const uint8_t *p, size_t n = FIELD_BYTE)
-{
-	// p - 1 = -1 in F (p is odd)
-	if ((p[0] & 1) == 0 || n > MAX_FIELD_BYTE) return false;
-	uint8_t t[MAX_FIELD_BYTE];
-	memcpy(t, p, n);
-	t[0]--;
-	F x;
-	bool b;
-	x.setArray(&b, t, n);
-	return b && x == F(-1);
-}
-
-} // mzkp::local
 
 /*
 	the R1CS of Circom (.r1cs, version 1)

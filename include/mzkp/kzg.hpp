@@ -6,7 +6,7 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 */
-#include <mzkp/r1cs.hpp>
+#include <mzkp/binfile.hpp>
 #include <stdio.h>
 #include <string>
 
@@ -106,73 +106,43 @@ struct KZGSRS {
 	*/
 	bool loadPtau(const char *path, size_t n)
 	{
-		FILE *fp = fopen(path, "rb");
-		if (fp == 0) return false;
-		bool b = loadPtau(fp, n);
-		fclose(fp);
-		return b;
+		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadPtau(buf, size, n); });
 	}
-	bool loadPtau(FILE *fp, size_t n)
+	// the same for the data of a .ptau file. The points of G1 are read in parallel
+	bool loadPtau(const void *data, size_t size, size_t n)
 	{
-		uint8_t magic[4];
-		if (fread(magic, 1, 4, fp) != 4 || memcmp(magic, "ptau", 4) != 0) return false;
-		uint32_t version, nSections;
-		if (!readU32(version, fp) || !readU32(nSections, fp)) return false;
-		if (version != 1) return false;
-		// the sections : id (u32), size (i64), data
-		long posHeader = -1, posG1 = -1, posG2 = -1;
-		uint64_t sizeHeader = 0;
-		for (uint32_t s = 0; s < nSections; s++) {
-			uint32_t id;
-			uint64_t size;
-			if (!readU32(id, fp) || !readU64(size, fp)) return false;
-			long pos = ftell(fp);
-			if (pos < 0) return false;
-			if (id == 1) { posHeader = pos; sizeHeader = size; }
-			if (id == 2) posG1 = pos;
-			if (id == 3) posG2 = pos;
-			if (size > uint64_t(0x7fffffffffffffffULL)) return false;
-			if (fseek(fp, long(size), SEEK_CUR) != 0) return false;
-		}
-		if (posHeader < 0 || posG1 < 0 || posG2 < 0) return false;
-		// header : n8, modulus, power
-		if (fseek(fp, posHeader, SEEK_SET) != 0) return false;
-		uint32_t n8, power;
-		if (!readU32(n8, fp) || n8 != BASE_BYTE) return false;
-		uint8_t mod[BASE_BYTE];
-		if (fread(mod, 1, BASE_BYTE, fp) != BASE_BYTE) return false;
+		const uint8_t *buf = static_cast<const uint8_t*>(data);
+		// 1: header, 2: tau^i G, 3: tau^i H
+		local::BinSection sec[4];
+		if (!local::readBinSections(sec, 4, buf, size, "ptau", 1)) return false;
+		if (sec[1].empty() || sec[2].empty() || sec[3].empty()) return false;
 		{
-			uint8_t pbuf[BASE_BYTE];
-			const mcl::Vint& p = mcl::Fp::getOp().mp;
-			if (!mcl::fp::convertArrayAsLE(pbuf, BASE_BYTE, p.getUnit(), p.getUnitSize()) || memcmp(mod, pbuf, BASE_BYTE) != 0) return false; // not the curve of mzkp
+			// n8, modulus, power
+			local::Reader r(buf + sec[1].pos, sec[1].size);
+			uint8_t mod[BASE_BYTE];
+			if (r.readU32() != BASE_BYTE || !r.read(mod, BASE_BYTE) || !local::isModulusOf<mcl::Fp>(mod, BASE_BYTE)) return false; // not the curve of mzkp
+			const uint32_t power = r.readU32();
+			if (!r.ok || power < 2 || power >= 32 || n > ((size_t(1) << (power + 1)) - 1)) return false;
 		}
-		if (!readU32(power, fp)) return false;
-		(void)sizeHeader;
-		if (power < 2 || power >= 32 || n > ((size_t(1) << (power + 1)) - 1)) return false;
-		// Montgomery R = 2^(8 BASE_BYTE) mod p
-		mcl::Fp R = 1;
-		for (size_t i = 0; i < BASE_BYTE * 8; i++) R += R;
-		mcl::Fp Rinv;
-		mcl::Fp::inv(Rinv, R);
-		// G1
-		if (fseek(fp, posG1, SEEK_SET) != 0) return false;
+		if (n > sec[2].size / local::ZK_G1_BYTE || G2_NUM > sec[3].size / local::ZK_G2_BYTE) return false;
+		const local::MontConv mont;
+		// G1 (the point at infinity is not valid)
 		tauG1.resize(n);
-		for (size_t i = 0; i < n; i++) {
-			mcl::Fp x, y;
-			if (!readFp(x, fp, Rinv) || !readFp(y, fp, Rinv)) return false;
-			bool ok;
-			tauG1[i].set(&ok, x, y, true);
-			if (!ok) return false;
+		{
+			const uint8_t *p = buf + sec[2].pos;
+			mcl::G1 *out = tauG1.data();
+			std::atomic<int> failed(0);
+			parallelFor(n, 1024, [&](size_t begin, size_t end, size_t) {
+				for (size_t i = begin; i < end; i++) {
+					if (!mont.readG1(out[i], p + i * local::ZK_G1_BYTE) || out[i].isZero()) failed.store(1, std::memory_order_relaxed);
+				}
+			});
+			if (failed.load()) return false;
 		}
-		// G2 : tau^k H
-		if (fseek(fp, posG2, SEEK_SET) != 0) return false;
+		// G2: tau^k H
 		mcl::G2 *Qs[G2_NUM] = { &g2, &tauG2, &tau2G2, &tau3G2 };
 		for (size_t k = 0; k < G2_NUM; k++) {
-			mcl::Fp2 x, y;
-			if (!readFp(x.a, fp, Rinv) || !readFp(x.b, fp, Rinv) || !readFp(y.a, fp, Rinv) || !readFp(y.b, fp, Rinv)) return false;
-			bool ok;
-			Qs[k]->set(&ok, x, y, true);
-			if (!ok || !Qs[k]->isValidOrder()) return false;
+			if (!mont.readG2(*Qs[k], buf + sec[3].pos + k * local::ZK_G2_BYTE) || Qs[k]->isZero()) return false;
 		}
 		return isValid();
 	}
@@ -193,8 +163,7 @@ struct KZGSRS {
 		if (tauG1.size() < 2 || power < 2 || power >= 32) return false;
 		const size_t nG1 = (size_t(1) << (power + 1)) - 1;
 		const size_t nG2 = size_t(1) << power;
-		mcl::Fp R = 1;
-		for (size_t i = 0; i < BASE_BYTE * 8; i++) R += R;
+		const local::MontConv mont;
 		if (fwrite("ptau", 1, 4, fp) != 4) return false;
 		writeU32(1, fp);
 		writeU32(3, fp); // 3 sections
@@ -203,27 +172,39 @@ struct KZGSRS {
 		writeU64(4 + BASE_BYTE + 4 + 4, fp);
 		writeU32(uint32_t(BASE_BYTE), fp);
 		{
+			// p = (p - 1) + 1
 			uint8_t pbuf[BASE_BYTE];
-			const mcl::Vint& p = mcl::Fp::getOp().mp;
-			if (!mcl::fp::convertArrayAsLE(pbuf, BASE_BYTE, p.getUnit(), p.getUnitSize()) || fwrite(pbuf, 1, BASE_BYTE, fp) != BASE_BYTE) return false;
+			local::MontConv::writeLE(pbuf, mcl::Fp(-1), BASE_BYTE);
+			pbuf[0]++;
+			if (fwrite(pbuf, 1, BASE_BYTE, fp) != BASE_BYTE) return false;
 		}
 		writeU32(power, fp);
 		writeU32(power, fp); // ceremony power
 		// section 2 : tauG1
 		writeU32(2, fp);
-		writeU64(uint64_t(nG1) * (2 * BASE_BYTE), fp);
-		for (size_t i = 0; i < nG1; i++) {
-			mcl::G1 P = tauG1[std::min(i, tauG1.size() - 1)];
-			P.normalize();
-			if (!writeFp(P.x, fp, R) || !writeFp(P.y, fp, R)) return false;
+		writeU64(uint64_t(nG1) * local::ZK_G1_BYTE, fp);
+		{
+			const size_t B = size_t(1) << 14;
+			std::vector<uint8_t> buf((std::min)(B, nG1) * local::ZK_G1_BYTE);
+			const size_t last = tauG1.size() - 1;
+			for (size_t top = 0; top < nG1; top += B) {
+				const size_t m = (std::min)(B, nG1 - top);
+				parallelFor(m, 256, [&](size_t begin, size_t end, size_t) {
+					for (size_t i = begin; i < end; i++) {
+						mont.writeG1(buf.data() + i * local::ZK_G1_BYTE, tauG1[(std::min)(top + i, last)]);
+					}
+				});
+				if (fwrite(buf.data(), 1, m * local::ZK_G1_BYTE, fp) != m * local::ZK_G1_BYTE) return false;
+			}
 		}
 		// section 3 : tauG2 (H, tau H, tau^2 H, tau^3 H, then repeated)
 		writeU32(3, fp);
-		writeU64(uint64_t(nG2) * (4 * BASE_BYTE), fp);
+		writeU64(uint64_t(nG2) * local::ZK_G2_BYTE, fp);
+		uint8_t q[G2_NUM][local::ZK_G2_BYTE];
+		const mcl::G2 *Qs[G2_NUM] = { &g2, &tauG2, &tau2G2, &tau3G2 };
+		for (size_t k = 0; k < G2_NUM; k++) mont.writeG2(q[k], *Qs[k]);
 		for (size_t i = 0; i < nG2; i++) {
-			mcl::G2 Q = i == 0 ? g2 : i == 1 ? tauG2 : i == 2 ? tau2G2 : tau3G2;
-			Q.normalize();
-			if (!writeFp(Q.x.a, fp, R) || !writeFp(Q.x.b, fp, R) || !writeFp(Q.y.a, fp, R) || !writeFp(Q.y.b, fp, R)) return false;
+			if (fwrite(q[i < G2_NUM ? i : G2_NUM - 1], 1, local::ZK_G2_BYTE, fp) != local::ZK_G2_BYTE) return false;
 		}
 		return true;
 	}
@@ -239,43 +220,6 @@ private:
 		uint8_t t[8];
 		for (int i = 0; i < 8; i++) t[i] = uint8_t(v >> (8 * i));
 		fwrite(t, 1, 8, fp);
-	}
-	// Montgomery form little endian : v = x R
-	static bool writeFp(const mcl::Fp& x, FILE *fp, const mcl::Fp& R)
-	{
-		mcl::Fp v;
-		mcl::Fp::mul(v, x, R);
-		uint8_t t[BASE_BYTE];
-		memset(t, 0, BASE_BYTE);
-		v.getLittleEndian(t, BASE_BYTE);
-		return fwrite(t, 1, BASE_BYTE, fp) == BASE_BYTE;
-	}
-	static bool readU32(uint32_t& v, FILE *fp)
-	{
-		uint8_t t[4];
-		if (fread(t, 1, 4, fp) != 4) return false;
-		v = 0;
-		for (int i = 0; i < 4; i++) v |= uint32_t(t[i]) << (8 * i);
-		return true;
-	}
-	static bool readU64(uint64_t& v, FILE *fp)
-	{
-		uint8_t t[8];
-		if (fread(t, 1, 8, fp) != 8) return false;
-		v = 0;
-		for (int i = 0; i < 8; i++) v |= uint64_t(t[i]) << (8 * i);
-		return true;
-	}
-	// a Montgomery form little endian Fp : x = v Rinv
-	static bool readFp(mcl::Fp& x, FILE *fp, const mcl::Fp& Rinv)
-	{
-		uint8_t t[BASE_BYTE];
-		if (fread(t, 1, BASE_BYTE, fp) != BASE_BYTE) return false;
-		bool b;
-		x.setArray(&b, t, BASE_BYTE);
-		if (!b) return false;
-		x *= Rinv;
-		return true;
 	}
 };
 

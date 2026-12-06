@@ -140,6 +140,25 @@ CYBOZU_TEST_AUTO(ptauRoundTrip)
 	remove("/tmp/mzkp_test_pot1.ptau");
 	// too many points requested
 	CYBOZU_TEST_ASSERT(!srs2.loadPtau(path, 1 << (power + 1)));
+	CYBOZU_TEST_ASSERT(!srs2.loadPtau("no-such-file.ptau", 1 << power));
+	// the data of the file, and the truncated ones
+	{
+		std::vector<uint8_t> buf;
+		FILE *fp = fopen(path, "rb");
+		CYBOZU_TEST_ASSERT(fp != 0);
+		int c;
+		while ((c = fgetc(fp)) != EOF) buf.push_back(uint8_t(c));
+		fclose(fp);
+		KZGSRS srs3;
+		CYBOZU_TEST_ASSERT(srs3.loadPtau(buf.data(), buf.size(), 1 << power));
+		CYBOZU_TEST_ASSERT(srs3.tauG1 == srs2.tauG1 && srs3.tau3G2 == srs2.tau3G2);
+		for (size_t i = 0; i < buf.size(); i++) {
+			CYBOZU_TEST_ASSERT(!srs3.loadPtau(buf.data(), i, 1 << power));
+		}
+		// another curve : the modulus is changed
+		buf[4 + 4 + 4 + 12 + 4 + 1] ^= 1;
+		CYBOZU_TEST_ASSERT(!srs3.loadPtau(buf.data(), buf.size(), 1 << power));
+	}
 	// a broken file : flip a byte of a point
 	{
 		FILE *fp = fopen(path, "r+b");
