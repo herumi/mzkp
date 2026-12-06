@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	A word is 32 bits (little endian). A bit is an allocated variable, a constant or a linear combination of them.
 	- the rotations and the shifts are free,
 	- xor : 1 constraint, Ch : 1 constraint per bit, Maj : 2 constraints per bit,

@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	An integer is limbs of w bits (little endian) : x = sum_i x_i 2^(w i). Each limb is one variable (or a constant).
 	"a b = q m + r" (assertMulMod) is shown as follows (q is the witness of the prover) :
 	1. c(X) = a(X) b(X) and d(X) = q(X) m(X) as polynomials of the limbs.

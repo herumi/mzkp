@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	The public inputs of the circuit are X = (X_pub, X_hid) where X_hid is the last k elements.
 	The verifier gets X_pub and commX = Com_hk(X_hid ; rX) = sum_j X_hid[j] hk.gen[j] + rX hk.h for a key hk of k generators,
 	which is independent of the commitment key of the SNARK (e.g. the generators of BBS).

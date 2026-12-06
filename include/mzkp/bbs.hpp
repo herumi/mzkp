@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	This is a prototype. It is not the ciphersuite of draft-irtf-cfrg-bbs-signatures (BLS12-381) and is not compatible with mcl/bbs.hpp.
 	The security of BN254 is about 100 bits.
 

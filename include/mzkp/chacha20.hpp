@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	The state is 16 words (32 bits) :
 	  constants (4 words) | key (8 words) | counter (1 word) | nonce (3 words)
 	and the key stream of one block (64 bytes) is (the state after 20 rounds) + (the initial state).

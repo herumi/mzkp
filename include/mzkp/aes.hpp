@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	A byte is 8 bits (little endian), which are the coefficients of an element of GF(2^8) = GF(2)[t] / m(t), m(t) = t^8 + t^4 + t^3 + t + 1.
 	The bits are those of Sha256Gadget (an allocated variable, a constant or a linear combination).
 

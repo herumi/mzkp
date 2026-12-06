@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	PBKDF2 (RFC 8018) with HMAC-SHA256, one block of the derived key (32 bytes) :
 	  U_1 = HMAC(P, S || INT(i)), U_j = HMAC(P, U_{j-1}), DK = U_1 xor ... xor U_c
 	The key P of HMAC is fixed, so the states of SHA-256 after the blocks (P xor ipad) and (P xor opad) are computed once :

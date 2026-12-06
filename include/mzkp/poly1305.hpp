@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	The key is (r, s) of 16 bytes each (little endian integers), where some bits of r are cleared (the clamp).
 	  h = 0, h = (h + (the block of at most 16 bytes with one more byte 1)) r mod p for each block, p = 2^130 - 5
 	  tag = (h + s) mod 2^128

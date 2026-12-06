@@ -6,8 +6,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	For a key (32 bytes), a nonce (12 bytes), a plaintext and an additional data (aad) :
 	- the key of Poly1305 is the first 32 bytes of the ChaCha20 block of the counter 0,
 	- the ciphertext is the plaintext xor the key stream of ChaCha20 from the counter 1,

@@ -7,8 +7,6 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This header is not included by mzkp.hpp.
-
 	The certificate is X.509 signed by RSA-2048 / SHA-256 (PKCS #1 v1.5).
 	The four basic attributes (name, address, the date of birth, gender) are otherName of subjectAltName :
 	  [0] { OID 1.2.392.200149.8.5.5.k, [0] { UTF8String value } }  (k = 1, 5, 4, 3)
