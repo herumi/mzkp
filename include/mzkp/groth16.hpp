@@ -118,10 +118,10 @@ inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char
 /*
 	an Fp of the files of snarkjs: Montgomery form (R = 2^(8 n8q)) little endian, x = v Rinv
 */
-struct MontReader {
+struct MontConv {
 	mcl::Fp Rinv;
 	mcl::Fr frRinv2; // 1 / R^2 of Fr
-	MontReader()
+	MontConv()
 	{
 		mcl::Fp R;
 		mcl::Fp::pow(R, mcl::Fp(2), 8 * 32);
@@ -194,7 +194,7 @@ struct MontReader {
 struct ZkeyHeader {
 	static const uint32_t maxSec = 11;
 	BinSection sec[maxSec];
-	MontReader mont;
+	MontConv mont;
 	uint32_t numVars; // the number of the wires (including the wire 0)
 	uint32_t numPublic;
 	uint32_t domainSize;
@@ -374,10 +374,22 @@ struct Groth16ProvingKey {
 		if (!b) clear();
 		return b;
 	}
+	// set ntt and inc for the domain of size N (a power of two). domainSize is not changed
+	bool initDomain(size_t N)
+	{
+		size_t bitN = 0;
+		while ((size_t(1) << bitN) < N) bitN++;
+		Fr root;
+		const size_t s = mcl::Ntt<Fr>::getRoot(root);
+		if (bitN >= s) return false; // snarkjs uses another coset if bitN = s: not supported
+		inc = root;
+		for (size_t i = bitN + 1; i < s; i++) Fr::sqr(inc, inc);
+		return ntt.init(N, 0);
+	}
 private:
 	Groth16ProvingKey(const Groth16ProvingKey&);
 	void operator=(const Groth16ProvingKey&);
-	static bool loadG1Vec(std::vector<G1>& v, size_t n, const uint8_t *p, const local::MontReader& mont)
+	static bool loadG1Vec(std::vector<G1>& v, size_t n, const uint8_t *p, const local::MontConv& mont)
 	{
 		v.resize(n);
 		std::atomic<int> failed(0);
@@ -393,22 +405,12 @@ private:
 		clear();
 		local::ZkeyHeader h;
 		if (!h.parse(buf, size)) return false;
-		const local::MontReader& mont = h.mont;
+		const local::MontConv& mont = h.mont;
 		const size_t n = h.numVars;
 		const size_t numPrv = n - h.numPublic - 1;
 		if (h.sec[5].size / 64 != n || h.sec[6].size / 64 != n || h.sec[7].size / 128 != n) return false;
 		if (h.sec[8].size / 64 != numPrv || h.sec[9].size / 64 != h.domainSize) return false;
-		// the domain and the coset
-		size_t bitN = 0;
-		while ((size_t(1) << bitN) < h.domainSize) bitN++;
-		{
-			Fr root;
-			const size_t s = mcl::Ntt<Fr>::getRoot(root);
-			if (bitN >= s) return false; // snarkjs uses another coset if bitN = s: not supported
-			inc = root;
-			for (size_t i = bitN + 1; i < s; i++) Fr::sqr(inc, inc);
-		}
-		if (!ntt.init(h.domainSize, 0)) return false;
+		if (!initDomain(h.domainSize)) return false;
 		// the coefficients: nCoefs, { matrix (0 = A, 1 = B), row, wire, value }
 		{
 			const size_t unit = 12 + 32;
