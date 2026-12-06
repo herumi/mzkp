@@ -153,9 +153,9 @@ std::vector<int64_t> refEval(const CNNModel<F>& model, const CNNWeights& weights
 					int64_t z = 0;
 					if (L.type == CNNLayer::Pool) {
 						z = x[(o * in.h + 2 * v) * in.w + 2 * u];
-						z = std::max(z, x[(o * in.h + 2 * v) * in.w + 2 * u + 1]);
-						z = std::max(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u]);
-						z = std::max(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u + 1]);
+						z = (std::max)(z, x[(o * in.h + 2 * v) * in.w + 2 * u + 1]);
+						z = (std::max)(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u]);
+						z = (std::max)(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u + 1]);
 					} else {
 						z = weights.bias[l][o];
 						if (L.type == CNNLayer::Dense) {
@@ -316,7 +316,7 @@ void testZK(const char *name, const CommitmentKey<G>& ck, const TensorShape& in,
 		bad.snark.blindW += 1;
 		CYBOZU_TEST_ASSERT(!ZA::verify(bad, vk, ck, model, pm.comm, input, output));
 		// each commitment of a message
-		const size_t step = std::max<size_t>(1, proof.segs.size() / 40);
+		const size_t step = (std::max<size_t>)(1, proof.segs.size() / 40);
 		for (size_t i = 0; i < proof.segs.size(); i += (i < 8 ? 1 : step)) {
 			bad = proof;
 			bad.segs[i] += ck.h;
@@ -359,7 +359,7 @@ void testZK(const char *name, const CommitmentKey<G>& ck, const TensorShape& in,
 		bad = proof;
 		bad.skel.push_back(0);
 		CYBOZU_TEST_ASSERT(!ZA::verify(bad, vk, ck, model, pm.comm, input, output));
-		for (size_t i = 0; i < proof.skel.size(); i += std::max<size_t>(1, proof.skel.size() / 50)) {
+		for (size_t i = 0; i < proof.skel.size(); i += (std::max<size_t>)(1, proof.skel.size() / 50)) {
 			bad = proof;
 			bad.skel[i] ^= 1;
 			CYBOZU_TEST_ASSERT(!ZA::verify(bad, vk, ck, model, pm.comm, input, output));

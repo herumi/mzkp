@@ -448,7 +448,7 @@ private:
 		}
 		if (shape1.numIO != NUM_IO || shape2.numIO != Circuit2::NUM_IO) return false;
 		// the sizes are powers of two for the padded shapes of the compressed SNARK
-		const size_t n1 = preprocessing ? primaryKeySizeForPreprocessing() : local::nextPow2(std::max(shape1.numVars, shape1.numCons));
+		const size_t n1 = preprocessing ? primaryKeySizeForPreprocessing() : local::nextPow2((std::max)(shape1.numVars, shape1.numCons));
 		if (srs) {
 			std::vector<uint8_t> g2;
 			srs->getG2Bytes(g2);
@@ -456,7 +456,7 @@ private:
 		} else {
 			if (!ck1.setup("mzkp.ck1", n1)) return false;
 		}
-		if (!ck2.setup("mzkp.ck2", local::nextPow2(std::max(shape2.numVars, shape2.numCons)))) return false;
+		if (!ck2.setup("mzkp.ck2", local::nextPow2((std::max)(shape2.numVars, shape2.numCons)))) return false;
 		computeDigest();
 		return true;
 	}
@@ -527,7 +527,7 @@ public:
 		r.read(d, 32);
 		if (!r.ok) return 0;
 		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != Circuit2::NUM_IO) return 0;
-		if (t.ck1.size() < local::nextPow2(std::max(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2(std::max(t.shape2.numVars, t.shape2.numCons))) return 0;
+		if (t.ck1.size() < local::nextPow2((std::max)(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2((std::max)(t.shape2.numVars, t.shape2.numCons))) return 0;
 		t.arity = size_t(a);
 		t.computeDigest();
 		if (memcmp(d, t.digest, 32) != 0) return 0;

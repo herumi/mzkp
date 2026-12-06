@@ -201,9 +201,9 @@ std::vector<int64_t> refEval(const CNNModel<F>& model, const CNNWeights& weights
 					int64_t z = 0;
 					if (L.type == CNNLayer::Pool) {
 						z = x[(o * in.h + 2 * v) * in.w + 2 * u];
-						z = std::max(z, x[(o * in.h + 2 * v) * in.w + 2 * u + 1]);
-						z = std::max(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u]);
-						z = std::max(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u + 1]);
+						z = (std::max)(z, x[(o * in.h + 2 * v) * in.w + 2 * u + 1]);
+						z = (std::max)(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u]);
+						z = (std::max)(z, x[(o * in.h + 2 * v + 1) * in.w + 2 * u + 1]);
 					} else {
 						z = weights.bias[l][o];
 						if (L.type == CNNLayer::Dense) {

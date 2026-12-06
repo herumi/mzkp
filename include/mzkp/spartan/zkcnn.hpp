@@ -88,7 +88,7 @@ struct ZKCNNArgumentT {
 		FixedBase() : n(0) {}
 		void init(const CommitmentKey<G>& ck)
 		{
-			n = std::min<size_t>(NumBase, ck.size());
+			n = (std::min<size_t>)(NumBase, ck.size());
 			const size_t bitSize = F::getBitSize();
 			parallelFor(n + 1, 1, [&](size_t begin, size_t end, size_t) {
 				for (size_t i = begin; i < end; i++) {
@@ -206,9 +206,9 @@ struct ZKCNNArgumentT {
 	*/
 	static size_t maxSkelSize(const Model& model)
 	{
-		size_t n = std::max(model.keySize(), model.layLook.size());
-		n = std::max(n, model.input.paddedSize());
-		if (!model.table.empty()) n = std::max(n, model.table[0].size());
+		size_t n = (std::max)(model.keySize(), model.layLook.size());
+		n = (std::max)(n, model.input.paddedSize());
+		if (!model.table.empty()) n = (std::max)(n, model.table[0].size());
 		const size_t v = log2ceil(n) + 2;
 		return 32 * v * v + model.layers.size() * (32 * v + 256) + 1024;
 	}
@@ -402,7 +402,7 @@ private:
 	static size_t maxLen(const SymCtx<F>& ctx)
 	{
 		size_t n = 0;
-		for (size_t i = 0; i < ctx.segSize.size(); i++) n = std::max(n, ctx.segSize[i]);
+		for (size_t i = 0; i < ctx.segSize.size(); i++) n = (std::max)(n, ctx.segSize[i]);
 		return n;
 	}
 	// the parameters of DirectSNARK for the R1CS of ctx (the first generators and h of ck)
@@ -643,7 +643,7 @@ public:
 			const Vec X;
 			if (!proof.snark.verify(dvk, pp, X)) return false;
 		}
-		if (R.rho.size() != std::max(model.layWit.numVars, model.layModel.numVars)) return false;
+		if (R.rho.size() != (std::max)(model.layWit.numVars, model.layModel.numVars)) return false;
 		G C;
 		maskedCommitment(C, proof, commModel, R.g, R.c, ck.h);
 		return EE::verify(vk, ck, T, C, R.rho, proof.evalStar, proof.ee);

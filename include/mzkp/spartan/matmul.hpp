@@ -129,7 +129,7 @@ struct DenseMatrix {
 		for (size_t j = cols; j < out.size(); j++) po[j].clear();
 		const F *pe = e.data();
 		const F *pv = v.data();
-		parallelFor(cols, std::max<size_t>(1, local::SC_MIN_CHUNK / rows), [&](size_t begin, size_t end, size_t) {
+		parallelFor(cols, (std::max<size_t>)(1, local::SC_MIN_CHUNK / rows), [&](size_t begin, size_t end, size_t) {
 			F t;
 			for (size_t j = begin; j < end; j++) po[j].clear();
 			for (size_t i = 0; i < rows; i++) {
@@ -153,7 +153,7 @@ struct DenseMatrix {
 		for (size_t i = rows; i < out.size(); i++) po[i].clear();
 		const F *pe = e.data();
 		const F *pv = v.data();
-		parallelFor(rows, std::max<size_t>(1, local::SC_MIN_CHUNK / cols), [&](size_t begin, size_t end, size_t) {
+		parallelFor(rows, (std::max<size_t>)(1, local::SC_MIN_CHUNK / cols), [&](size_t begin, size_t end, size_t) {
 			F t, s;
 			for (size_t i = begin; i < end; i++) {
 				const F *p = pv + i * cols;
@@ -321,7 +321,7 @@ public:
 		if (!A.isValid() || !B.isValid() || !C.isValid()) return false;
 		if (A.cols != B.rows || C.rows != A.rows || C.cols != B.cols) return false;
 		if (!isValidSize(A.rows, A.cols, B.cols)) return false;
-		const size_t maxVars = std::max(std::max(A.numVars(), B.numVars()), C.numVars());
+		const size_t maxVars = (std::max)((std::max)(A.numVars(), B.numVars()), C.numVars());
 		if (maxVars >= 64 || ck.size() < (size_t(1) << maxVars)) return false;
 		Transcript<F> T("MatMulArgument");
 		std::vector<F> ri, rj, rk;

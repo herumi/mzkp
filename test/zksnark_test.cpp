@@ -303,7 +303,7 @@ CYBOZU_TEST_AUTO(commitRows)
 		CYBOZU_TEST_ASSERT(S::commitRows(rows, ck, W, n, rowBits, blind));
 		CYBOZU_TEST_EQUAL(rows.size(), R);
 		for (size_t i = 0; i < R; i++) {
-			const size_t len = std::min(C, n - i * C);
+			const size_t len = (std::min)(C, n - i * C);
 			G P, t;
 			P.clear();
 			for (size_t j = 0; j < len; j++) {

@@ -48,7 +48,7 @@ struct PackedLayout {
 			offset[idx[i]] = pos;
 			pos += size_t(1) << k;
 		}
-		numVars = std::max<size_t>(1, log2ceil(pos));
+		numVars = (std::max<size_t>)(1, log2ceil(pos));
 		return true;
 	}
 	size_t size() const { return size_t(1) << numVars; }
@@ -232,7 +232,7 @@ private:
 		n = 0;
 		for (size_t i = 0; i < lay.size(); i++) {
 			if (!isValidClaims(*lay[i], claims[i])) return false;
-			n = std::max(n, lay[i]->numVars);
+			n = (std::max)(n, lay[i]->numVars);
 		}
 		return true;
 	}

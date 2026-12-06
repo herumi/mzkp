@@ -164,7 +164,7 @@ void testPackedMulti(size_t numPoly)
 	for (size_t i = 0; i < numPoly; i++) {
 		for (size_t j = 0; j < 4; j++) lay[i].add(varsTbl[i][j]);
 		CYBOZU_TEST_ASSERT(lay[i].finalize());
-		n = std::max(n, lay[i].numVars);
+		n = (std::max)(n, lay[i].numVars);
 		poly[i].resize(lay[i].size());
 		for (size_t j = 0; j < poly[i].size(); j++) setRand(poly[i][j]);
 		for (size_t j = 0; j < 4; j++) {

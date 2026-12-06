@@ -300,7 +300,7 @@ mzkpPublicParams *mzkpPublicParamsDeserialize(const void *buf, mclSize bufSize)
 		return 0;
 	}
 	// a KZG key with sparkSize generators is a preprocessing one
-	const bool preprocessing = p->pp.isKZG() && p->pp.ck1.size() >= p->pp.primaryKeySizeForPreprocessing() && p->pp.ck1.size() > mzkp::local::nextPow2(std::max(p->pp.shape1.numVars, p->pp.shape1.numCons));
+	const bool preprocessing = p->pp.isKZG() && p->pp.ck1.size() >= p->pp.primaryKeySizeForPreprocessing() && p->pp.ck1.size() > mzkp::local::nextPow2((std::max)(p->pp.shape1.numVars, p->pp.shape1.numCons));
 	if (!p->setupKeys(preprocessing)) {
 		delete p;
 		return 0;

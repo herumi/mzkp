@@ -263,7 +263,7 @@ void testForgeEmptyRound()
 	const size_t nx = log2ceil(S.numCons);
 	const size_t nvLog = log2ceil(S.numVars);
 	const size_t ny = nvLog + 1;
-	const size_t n = std::max(nvLog, nx);
+	const size_t n = (std::max)(nvLog, nx);
 	typename SN::Proof& pr = ds.snark;
 	Transcript<F> T("RelaxedR1CSSNARK");
 	T.absorb("vk", vk.vk.digest);

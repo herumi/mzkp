@@ -119,7 +119,7 @@ struct SumcheckProof {
 	bool verifyBatch(F& e, std::vector<F>& r, const std::vector<F>& claims, const std::vector<size_t>& numRounds_, const std::vector<F>& coeffs, size_t degreeBound, Transcript<F>& T) const
 	{
 		size_t n = 0;
-		for (size_t i = 0; i < numRounds_.size(); i++) n = std::max(n, numRounds_[i]);
+		for (size_t i = 0; i < numRounds_.size(); i++) n = (std::max)(n, numRounds_[i]);
 		F claim;
 		claim.clear();
 		for (size_t i = 0; i < claims.size(); i++) {
@@ -508,7 +508,7 @@ public:
 		for (size_t i = 0; i < m; i++) {
 			nv[i] = A[i].numVars();
 			if (A[i].size() != (size_t(1) << nv[i]) || B[i].size() != A[i].size()) return false;
-			n = std::max(n, nv[i]);
+			n = (std::max)(n, nv[i]);
 		}
 		polys.clear();
 		F cur;
@@ -699,7 +699,7 @@ public:
 		for (size_t i = 0; i < m; i++) {
 			nv[i] = P[i].numVars();
 			if (points[i].size() != nv[i] || P[i].size() != (size_t(1) << nv[i])) return false;
-			n = std::max(n, nv[i]);
+			n = (std::max)(n, nv[i]);
 			EqPoly<F>::evals(Eq[i].Z, points[i]);
 		}
 		polys.clear();

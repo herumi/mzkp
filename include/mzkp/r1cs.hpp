@@ -810,7 +810,7 @@ struct R1CSShape {
 		C.mulVec(Cz.data(), z.data());
 	}
 	// numCons of the padded shape (getPadded)
-	size_t paddedNumCons() const { return local::nextPow2(std::max<size_t>(local::nextPow2(numVars), numCons)); }
+	size_t paddedNumCons() const { return local::nextPow2((std::max<size_t>)(local::nextPow2(numVars), numCons)); }
 	// Az, Bz, Cz of z = (W, u, X) : the capacity is that of the padded shape, so the SNARK extends them without a reallocation
 	void mulVec(R1CSProducts<F>& out, const F *W, const F& u, const F *X) const
 	{
@@ -853,7 +853,7 @@ struct R1CSShape {
 	void getPadded(R1CSShape& out) const
 	{
 		const uint32_t numVarsP = uint32_t(local::nextPow2(numVars));
-		const uint32_t numConsP = uint32_t(local::nextPow2(std::max<size_t>(numVarsP, numCons)));
+		const uint32_t numConsP = uint32_t(local::nextPow2((std::max<size_t>)(numVarsP, numCons)));
 		out.numCons = numConsP;
 		out.numVars = numVarsP;
 		out.numIO = numIO;
@@ -870,7 +870,7 @@ struct R1CSShape {
 	// the size N of the preprocessing (Spark) representation : pow2(max(nnz, 2 numVars, numCons))
 	size_t sparkSize() const
 	{
-		return local::nextPow2(std::max<size_t>(nnz(), std::max<size_t>(2 * size_t(numVars), numCons)));
+		return local::nextPow2((std::max<size_t>)(nnz(), (std::max<size_t>)(2 * size_t(numVars), numCons)));
 	}
 	// the COO entries (row, col, val) of M in the row order
 	static void getCOO(std::vector<uint32_t>& row, std::vector<uint32_t>& col, std::vector<F>& val, const SparseMatrix<F>& M)

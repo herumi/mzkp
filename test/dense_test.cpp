@@ -39,8 +39,8 @@ void makeInput(std::vector<int64_t>& W, std::vector<int64_t>& bias, std::vector<
 	const uint32_t total = L.shift + L.bits;
 	const uint32_t lg = uint32_t(log2ceil(L.numIn));
 	const uint32_t budget = total > lg + 1 ? total - lg - 1 : 0; // wb + xb
-	const uint32_t wb = std::min<uint32_t>(12, budget / 2);
-	const uint32_t xb = std::min<uint32_t>(12, budget - wb);
+	const uint32_t wb = (std::min<uint32_t>)(12, budget / 2);
+	const uint32_t xb = (std::min<uint32_t>)(12, budget - wb);
 	W.resize(L.numOut * L.numIn);
 	bias.resize(L.numOut);
 	x.resize(L.numIn);
@@ -260,7 +260,7 @@ void testArgument(const char *name, const CommitmentKey<G>& ck, size_t numOut, s
 		const int64_t q0 = w.outInt[0] > 0 ? w.outInt[0] : 0;
 		const int64_t q1 = q0 + 1 < half ? q0 + 1 : q0 - 1;
 		w2.q[0] = F(q1);
-		w2.out[0] = F(relu ? std::max<int64_t>(q1, 0) : q1);
+		w2.out[0] = F(relu ? (std::max<int64_t>)(q1, 0) : q1);
 		G c2;
 		CYBOZU_TEST_ASSERT(DA::commit(c2, ck, w2.out));
 		Proof p2;

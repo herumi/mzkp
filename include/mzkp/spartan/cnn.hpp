@@ -196,7 +196,7 @@ private:
 		L.shift = shift;
 		L.relu = relu;
 		for (uint32_t rem = shift; rem > 0;) {
-			const uint32_t w = std::min(rem, bits);
+			const uint32_t w = (std::min)(rem, bits);
 			L.limbBits.push_back(w);
 			rem -= w;
 		}
@@ -292,7 +292,7 @@ public:
 			const int64_t q = int64_t(h) - half;
 			table[0][h].clear();
 			table[1][h] = F(q);
-			table[2][h] = F(std::max<int64_t>(q, 0));
+			table[2][h] = F((std::max<int64_t>)(q, 0));
 			table[0][N + h] = F(int64_t(TagRange));
 			table[1][N + h] = F(int64_t(h));
 			table[2][N + h].clear();
@@ -312,7 +312,7 @@ public:
 	size_t numIn() const { return input.size(); }
 	size_t numOut() const { return layers.back().out.size(); }
 	// the size of the commitment key
-	size_t keySize() const { return std::max(layModel.size(), layWit.size()); }
+	size_t keySize() const { return (std::max)(layModel.size(), layWit.size()); }
 };
 
 /*
@@ -761,7 +761,7 @@ private:
 		if (L.type == CNNLayer::Pool) {
 			for (size_t i = 0; i < N; i++) {
 				int64_t m = x[L.poolIndex(i, 0)];
-				for (int k = 1; k < 4; k++) m = std::max(m, x[L.poolIndex(i, k)]);
+				for (int k = 1; k < 4; k++) m = (std::max)(m, x[L.poolIndex(i, k)]);
 				r.out[i] = m;
 			}
 			return true;
@@ -777,7 +777,7 @@ private:
 				return;
 			}
 			r.q[idx] = qi;
-			r.out[idx] = L.relu ? std::max<int64_t>(qi, 0) : qi;
+			r.out[idx] = L.relu ? (std::max<int64_t>)(qi, 0) : qi;
 			uint64_t rem = uint64_t(z - qi * (int64_t(1) << L.shift));
 			for (size_t k = 0; k < r.lo.size(); k++) {
 				r.lo[k][idx] = int64_t(rem & ((uint64_t(1) << L.limbBits[k]) - 1));
@@ -788,7 +788,7 @@ private:
 			IntVec flat;
 			L.in.toFlat(flat, x);
 			const size_t numIn = flat.size();
-			parallelFor(L.out.c, std::max<size_t>(1, local::SC_MIN_CHUNK / numIn), [&](size_t begin, size_t end, size_t) {
+			parallelFor(L.out.c, (std::max<size_t>)(1, local::SC_MIN_CHUNK / numIn), [&](size_t begin, size_t end, size_t) {
 				for (size_t i = begin; i < end; i++) {
 					const int64_t *w = &W[i * numIn];
 					int64_t z = bias[i];
