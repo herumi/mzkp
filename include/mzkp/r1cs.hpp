@@ -22,14 +22,14 @@ namespace mzkp {
 
 /*
 	An engine is the triple (Scalar, Base, Point) of a curve.
-	Scalar : the field of the circuit (the scalar field of Point)
-	Base : the field of the coordinates of Point
+	Scalar: the field of the circuit (the scalar field of Point)
+	Base: the field of the coordinates of Point
 	The two engines of a cycle satisfy E1::Scalar == E2::Base and E1::Base == E2::Scalar.
 	GrumpkinEngine is defined only if MCL_USE_GRUMPKIN != 0 (see config.hpp).
 */
 /*
 	the constants of the GLV endomorphism phi(x, y) = (beta x, y) = [lambda] (x, y) of G1 (misc/gen_glv.py)
-	beta, lambda : primitive cube roots of unity of Fp, Fr. Those of GG are the same values with the fields swapped.
+	beta, lambda: primitive cube roots of unity of Fp, Fr. Those of GG are the same values with the fields swapped.
 */
 #if MZKP_CURVE == 1
 #define MZKP_GLV_LAMBDA "0x30644e72e131a029048b6e193fd84104cc37a73fec2bc5e9b8ca0b2d36636f23"
@@ -45,14 +45,14 @@ namespace mzkp {
 #define MZKP_GLV_BETA "0x240026400f3d82b2e42de12568011ee04c3386bf3a000006000330006c6000000000000cc0036300000000000000000b"
 #endif
 
-// the BN side of the cycle : BN254 (BN_SNARK1) or BN382
-// MCL_USE_GRUMPKIN=0 : the only engine. The curve is BN254, BN382 or BLS12-381 (MZKP_CURVE ; the name is kept for BLS12-381)
+// the BN side of the cycle: BN254 (BN_SNARK1) or BN382
+// MCL_USE_GRUMPKIN=0: the only engine. The curve is BN254, BN382 or BLS12-381 (MZKP_CURVE ; the name is kept for BLS12-381)
 struct BnEngine {
 	typedef mcl::Fr Scalar;
 	typedef mcl::Fp Base;
 	typedef mcl::G1 Point;
 	typedef mcl::G2 G2; // the pairing partner (for KZG)
-	// the generator : (1, 2) of BN254, (-1, 1) of BN382 or the standard generator of BLS12-381
+	// the generator: (1, 2) of BN254, (-1, 1) of BN382 or the standard generator of BLS12-381
 #if MCL_USE_GRUMPKIN != 0
 	static const Point& getBasePoint() { return mcl::getG1basePoint(); }
 #else
@@ -84,7 +84,7 @@ struct BnEngine {
 };
 
 #if MCL_USE_GRUMPKIN != 0
-// the Grumpkin side of the cycle : Grumpkin or Grumpkin382
+// the Grumpkin side of the cycle: Grumpkin or Grumpkin382
 struct GrumpkinEngine {
 	typedef mcl::Fp Scalar;
 	typedef mcl::Fr Base;
@@ -116,7 +116,7 @@ inline bool checkGLV()
 
 /*
 	initialize the cycle fixed by MCL_USE_GRUMPKIN (Fp, Fr, G1, G2, GT of the BN curve and GG), and register the parallel-for of mzkp to the MSM of mcl
-	MCL_USE_GRUMPKIN=0 : initialize only the pairing curve (MZKP_CURVE)
+	MCL_USE_GRUMPKIN=0: initialize only the pairing curve (MZKP_CURVE)
 */
 inline void init(bool *pb)
 {
@@ -168,9 +168,9 @@ template<int tag, size_t bit>
 inline bool isFieldElem(const mcl::FpT<tag, bit>*) { return true; }
 
 /*
-	serializer : little endian integers, mcl serialization of the elements, uint64 length + elements for a vector
+	serializer: little endian integers, mcl serialization of the elements, uint64 length + elements for a vector
 	buf = 0 only counts the size.
-	skeleton = true : a field element is written as a placeholder of one zero byte (the sizes of a proof without its values, spartan/sym.hpp)
+	skeleton = true: a field element is written as a placeholder of one zero byte (the sizes of a proof without its values, spartan/sym.hpp)
 */
 struct Writer {
 	uint8_t *buf;
@@ -323,7 +323,7 @@ inline size_t nextPow2(size_t n)
 }
 
 /*
-	out = sum_{i<n} pts[i] sc[i] : the MSM of mcl, which runs its windows and point chunks on the pool (registerMclParallelFor)
+	out = sum_{i<n} pts[i] sc[i]: the MSM of mcl, which runs its windows and point chunks on the pool (registerMclParallelFor)
 */
 template<class G, class F>
 inline void msm(G& out, const G *pts, const F *sc, size_t n)
@@ -349,7 +349,7 @@ namespace local {
 
 /*
 	acc += v x, without the multiplication if v = 1 or -1 (minusOne = -1)
-	About half of the nonzeros of the R1CS matrices of the bit-oriented circuits are 1 or -1 (SHA-256 : 49.6 %, all of C).
+	About half of the nonzeros of the R1CS matrices of the bit-oriented circuits are 1 or -1 (SHA-256: 49.6 %, all of C).
 	The values are compared by the representation, which is unique (mcl keeps the reduced Montgomery form).
 */
 template<class F>
@@ -453,7 +453,7 @@ struct SparseMatrix {
 		return true;
 	}
 	/*
-		the padded matrix : newRows rows, newCols columns, the columns >= colShiftFrom are shifted by colShift
+		the padded matrix: newRows rows, newCols columns, the columns >= colShiftFrom are shifted by colShift
 		(used by R1CSShape::pad to move u and X after the padded W)
 	*/
 	void getPadded(SparseMatrix& out, uint32_t newRows, uint32_t newCols, uint32_t colShiftFrom, uint32_t colShift) const
@@ -493,7 +493,7 @@ struct SparseMatrix {
 	Pedersen vector commitment on the group G
 	commit(v, r) = sum_{i<n} v[i] gen[i] + r h
 	The generators are derived from a label by hash-to-x and try-and-increment (the cofactor of G1 of the BN curves and of Grumpkin is 1).
-	BLS12-381 : by hash_to_curve of RFC 9380 (the cofactor of G1 is not 1).
+	BLS12-381: by hash_to_curve of RFC 9380 (the cofactor of G1 is not 1).
 */
 template<class G>
 struct CommitmentKey {
@@ -502,7 +502,7 @@ struct CommitmentKey {
 	std::vector<G> gen;
 	G h;
 	/*
-		KZG : gen[i] = tau^i G and kzgG2 = H || tau H || tau^2 H || tau^3 H (serialized G2 points, see KZGSRS::getG2Bytes). empty for a plain Pedersen key.
+		KZG: gen[i] = tau^i G and kzgG2 = H || tau H || tau^2 H || tau^3 H (serialized G2 points, see KZGSRS::getG2Bytes). empty for a plain Pedersen key.
 		The Pedersen commitment with these generators is the KZG commitment of the polynomial whose coefficients are the vector.
 	*/
 	std::vector<uint8_t> kzgG2;
@@ -524,7 +524,7 @@ struct CommitmentKey {
 			for (size_t i = begin; i < end; i++) {
 				if (!derive(p[i], label, i)) ok = false;
 			}
-			// affine generators : hashAndMapToG1 of BLS12-381 returns z != 1 and then mulVec of mcl normalizes a copy of them at every call
+			// affine generators: hashAndMapToG1 of BLS12-381 returns z != 1 and then mulVec of mcl normalizes a copy of them at every call
 			G::normalizeVec(p + begin, p + begin, end - begin);
 		});
 		if (!ok || !derive(h, label, n)) {
@@ -535,7 +535,7 @@ struct CommitmentKey {
 		return true;
 	}
 	/*
-		KZG key from the powers of tau : the first n points of tauG1 and h derived from the label (h is not in the SRS)
+		KZG key from the powers of tau: the first n points of tauG1 and h derived from the label (h is not in the SRS)
 		return false if the SRS is too short, or (leaving the key empty) if derive fails for h
 	*/
 	bool setupFromSRS(const std::vector<G>& tauG1, const std::vector<uint8_t>& g2Bytes, size_t n, const char *label)
@@ -624,7 +624,7 @@ struct CommitmentKey {
 	}
 	/*
 		the number of trials of derive for one generator
-		A trial fails with probability about 1/2 (negligible for BLS12-381), so the limit is reached with probability about 2^-256 :
+		A trial fails with probability about 1/2 (negligible for BLS12-381), so the limit is reached with probability about 2^-256:
 		it does not change the generators, it only makes derive halt for every label.
 	*/
 	static const uint32_t DERIVE_MAX_TRY = 256;
@@ -632,7 +632,7 @@ struct CommitmentKey {
 		P = the point whose x is the first valid value of H(label || "mzkp.ck" || i || ctr) for ctr = 0, 1, ..., maxTry - 1
 		return false (P is zero) if no trial gives a valid point
 		y is the even one of the two square roots
-		BLS12-381 : P = hash_to_curve(label || i (8 bytes, little endian) || ctr (4 bytes, little endian)) of the suite BLS12381G1_XMD:SHA-256_SSWU_RO_
+		BLS12-381: P = hash_to_curve(label || i (8 bytes, little endian) || ctr (4 bytes, little endian)) of the suite BLS12381G1_XMD:SHA-256_SSWU_RO_
 		with the DST "MZKP-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_" (ctr is 0 unless P is zero).
 		A point on the curve is not in the subgroup of the order r in general, so try-and-increment without clearing the cofactor can not be used.
 	*/
@@ -683,7 +683,7 @@ private:
 
 /*
 	Az, Bz, Cz of z = (W, u, X) (the length is numCons of the shape)
-	The prover passes them from one step to the next to avoid recomputing them (they are linear in z) :
+	The prover passes them from one step to the next to avoid recomputing them (they are linear in z):
 	a function which takes a pointer to R1CSProducts computes them into it if it is empty and uses them otherwise.
 */
 template<class F>
@@ -757,9 +757,9 @@ struct R1CSProducts {
 };
 
 /*
-	R1CS shape : the matrices A, B, C
+	R1CS shape: the matrices A, B, C
 	z = (W[numVars], u, X[numIO]) and the constraint is (A z) o (B z) = u (C z) + E
-	the column index : [0, numVars) = W, numVars = u (1 for a strict instance), (numVars, numVars + numIO] = X
+	the column index: [0, numVars) = W, numVars = u (1 for a strict instance), (numVars, numVars + numIO] = X
 */
 template<class F>
 struct R1CSShape {
@@ -811,7 +811,7 @@ struct R1CSShape {
 	}
 	// numCons of the padded shape (getPadded)
 	size_t paddedNumCons() const { return local::nextPow2((std::max<size_t>)(local::nextPow2(numVars), numCons)); }
-	// Az, Bz, Cz of z = (W, u, X) : the capacity is that of the padded shape, so the SNARK extends them without a reallocation
+	// Az, Bz, Cz of z = (W, u, X): the capacity is that of the padded shape, so the SNARK extends them without a reallocation
 	void mulVec(R1CSProducts<F>& out, const F *W, const F& u, const F *X) const
 	{
 		std::vector<F> z;
@@ -847,7 +847,7 @@ struct R1CSShape {
 		return true;
 	}
 	/*
-		the padded shape for Spartan : numVars and numCons are powers of two (numCons >= numVars as in microsoft/Nova)
+		the padded shape for Spartan: numVars and numCons are powers of two (numCons >= numVars as in microsoft/Nova)
 		The columns of u and X are moved after the padded W, so a witness padded by zeros satisfies the padded shape with the same u, X and commitments.
 	*/
 	void getPadded(R1CSShape& out) const
@@ -867,7 +867,7 @@ struct R1CSShape {
 		return local::nextPow2(numVars) == numVars && local::nextPow2(numCons) == numCons && numCons >= numVars;
 	}
 	size_t nnz() const { return A.nnz() + B.nnz() + C.nnz(); }
-	// the size N of the preprocessing (Spark) representation : pow2(max(nnz, 2 numVars, numCons))
+	// the size N of the preprocessing (Spark) representation: pow2(max(nnz, 2 numVars, numCons))
 	size_t sparkSize() const
 	{
 		return local::nextPow2((std::max<size_t>)(nnz(), (std::max<size_t>)(2 * size_t(numVars), numCons)));
@@ -886,7 +886,7 @@ struct R1CSShape {
 			}
 		}
 	}
-	// digest of the shape : H(numCons, numVars, numIO, A, B, C) truncated to HASH_BIT bits
+	// digest of the shape: H(numCons, numVars, numIO, A, B, C) truncated to HASH_BIT bits
 	void update(cybozu::Sha256& h) const
 	{
 		h.update(&numCons, sizeof(numCons));
@@ -935,7 +935,7 @@ struct R1CSShape {
 };
 
 /*
-	strict instance : u = 1, E = 0
+	strict instance: u = 1, E = 0
 */
 template<class E>
 struct R1CSInstance {
@@ -1025,7 +1025,7 @@ struct RelaxedR1CSInstance {
 	G commE;
 	std::vector<F> X;
 	F u;
-	// the trivially satisfiable instance : commW = commE = 0, X = 0, u = 0
+	// the trivially satisfiable instance: commW = commE = 0, X = 0, u = 0
 	void setDefault(size_t numIO)
 	{
 		commW.clear();
@@ -1085,7 +1085,7 @@ struct RelaxedR1CSInstance {
 			X[i] += s;
 		}
 	}
-	// remove the blinding factors : commW -= rW h, commE -= rE h
+	// remove the blinding factors: commW -= rW h, commE -= rE h
 	void derandomize(const G& h, const F& rW, const F& rE)
 	{
 		G t;
@@ -1326,7 +1326,7 @@ struct R1CS {
 		cross term of (U1, w1) (relaxed) and (U2, w2) (strict, u2 = 1)
 		T = A z1 o B z2 + A z2 o B z1 - u1 C z2 - C z1
 		commT = Com(T, rT)
-		abc1, abc2 (optional) : Az, Bz, Cz of the pairs (see commitTrelaxed)
+		abc1, abc2 (optional): Az, Bz, Cz of the pairs (see commitTrelaxed)
 	*/
 	static bool commitT(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
@@ -1337,15 +1337,15 @@ struct R1CS {
 		return commitTgeneric(T, commT, S, ck, w1.W.data(), U1.u, U1.X.data(), w2.W.data(), one, U2.X.data(), rT, abc1, abc2);
 	}
 	/*
-		a uniformly random satisfying relaxed pair : Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
+		a uniformly random satisfying relaxed pair: Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
 		abc (optional) receives AZ, BZ, CZ
-		zeroX : X = 0 instead of random (W and u are still random ; see DirectSNARK)
-		numRandomX : the last numRandomX elements of X are random even if zeroX (see HiddenInputSNARK)
+		zeroX: X = 0 instead of random (W and u are still random ; see DirectSNARK)
+		numRandomX: the last numRandomX elements of X are random even if zeroX (see HiddenInputSNARK)
 	*/
 	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0, bool zeroX = false, size_t numRandomX = 0)
 	{
 		local::poolTake(w.W, S.numVars);
-		// the size of the circuit : one seed of the OS expanded by AES-CTR (mzkp/random.hpp)
+		// the size of the circuit: one seed of the OS expanded by AES-CTR (mzkp/random.hpp)
 		if (!local::fillRandom(w.W.data(), w.W.size())) return false;
 		U.u.setByCSPRNG();
 		U.X.resize(S.numIO);
@@ -1382,7 +1382,7 @@ struct R1CS {
 	}
 	/*
 		cross term of two relaxed pairs
-		abc1, abc2 (optional) : Az, Bz, Cz of the pairs ; used if they are set (the caller guarantees that they are those of the pairs), computed into them if they are empty
+		abc1, abc2 (optional): Az, Bz, Cz of the pairs ; used if they are set (the caller guarantees that they are those of the pairs), computed into them if they are empty
 	*/
 	static bool commitTrelaxed(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
