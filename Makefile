@@ -2,7 +2,7 @@ MCL_DIR?=./src/mcl
 include $(MCL_DIR)/common.mk
 
 # the cycle of the curves : 1 = BN254 and Grumpkin, 2 = BN382 and Grumpkin382 (see include/mzkp/config.hpp)
-# 0 = no cycle (only one pairing curve : BN254, BN382 if MCL_FP_BIT=384, BLS12-381 if MCL_FP_BIT=384 MCL_FR_BIT=256). The IVC and the C API are not built.
+# 0 = no cycle (only one pairing curve : BN254, BN382 if MCL_FP_BIT=384, BLS12-381 if MCL_FP_BIT=384 MCL_FR_BIT=256). The IVC and its C API (mzkp.h) are not built. The C API of Groth16 (groth16.h) is built except for BN382.
 # (to switch it, run make clean mcl_clean first or give another LIB_DIR / OBJ_DIR / EXE_DIR and MCL_LIB)
 MCL_USE_GRUMPKIN?=1
 ifeq ($(MCL_USE_GRUMPKIN),2)
@@ -28,10 +28,17 @@ CFLAGS+=-I ./include -I $(MCL_DIR)/include
 CFLAGS+=$(CFLAGS_OPT_USER)
 LDFLAGS+=-lpthread
 
+# libmzkp.a is the C API: mzkp.h (the IVC, needs the 2-cycle) and groth16.h (Groth16, BN254 and BLS12-381)
 MZKP_LIB=$(LIB_DIR)/libmzkp.a
-MZKP_OBJ=$(OBJ_DIR)/mzkp.o
+MZKP_OBJ=
+ifneq ($(MCL_USE_GRUMPKIN),0)
+  MZKP_OBJ+=$(OBJ_DIR)/mzkp.o
+endif
+ifneq ($(MCL_FR_BIT),384)
+  MZKP_OBJ+=$(OBJ_DIR)/mzkp_groth16.o
+endif
 
-TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mzkp_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp zksnark_test.cpp groth16_test.cpp
+TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mzkp_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp zksnark_test.cpp groth16_test.cpp groth16_c_test.cpp
 SAMPLE_SRC=hashchain.cpp sha256.cpp pbkdf2.cpp gen_ptau.cpp
 # the data of circom_test.cpp are those of BN254
 ifeq ($(MCL_FP_BIT),384)
@@ -39,7 +46,7 @@ ifeq ($(MCL_FP_BIT),384)
 endif
 # groth16.hpp supports BN254 and BLS12-381 (not BN382)
 ifeq ($(MCL_FR_BIT),384)
-  TEST_SRC:=$(filter-out groth16_test.cpp,$(TEST_SRC))
+  TEST_SRC:=$(filter-out groth16_test.cpp groth16_c_test.cpp,$(TEST_SRC))
 endif
 # the IVC (nova.hpp, compressed.hpp, pbkdf2.hpp, the gadgets of the partner curve) and the C API need the 2-cycle
 ifeq ($(MCL_USE_GRUMPKIN),0)
@@ -49,9 +56,9 @@ endif
 TEST_EXE=$(addprefix $(EXE_DIR)/,$(TEST_SRC:.cpp=.exe))
 SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 
-ifeq ($(MCL_USE_GRUMPKIN),0)
+ifeq ($(MZKP_OBJ),)
 all:
-	@echo "MCL_USE_GRUMPKIN=0 : header only (lib/libmzkp.a, the C API of the IVC, needs the 2-cycle)"
+	@echo "MCL_USE_GRUMPKIN=0 with BN382: header only (no C API)"
 else
 all: $(MZKP_LIB)
 endif
@@ -80,6 +87,10 @@ $(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIB)
 	$(CXX) $< -o $@ $(MCL_LIB) $(LDFLAGS)
 
 $(EXE_DIR)/mzkp_c_test.exe: $(OBJ_DIR)/mzkp_c_test.o $(MZKP_LIB) $(MCL_LIB)
+	@$(MKDIR) $(EXE_DIR)
+	$(CXX) $< -o $@ $(MZKP_LIB) $(MCL_LIB) $(LDFLAGS)
+
+$(EXE_DIR)/groth16_c_test.exe: $(OBJ_DIR)/groth16_c_test.o $(MZKP_LIB) $(MCL_LIB)
 	@$(MKDIR) $(EXE_DIR)
 	$(CXX) $< -o $@ $(MZKP_LIB) $(MCL_LIB) $(LDFLAGS)
 

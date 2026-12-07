@@ -6,6 +6,7 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 - [IVC](#ivc)
 - [Compressed SNARK](#compressed-snark)
 - [DirectSNARK](#directsnark)
+- [Groth16](#groth16)
 - [Gadgets](#gadgets)
 - [Multithreading](#multithreading)
 - [C API](#c-api)
@@ -56,7 +57,7 @@ make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384
 make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 ```
 
-- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API (`lib/libmzkp.a`) are not available. `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
+- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API of the IVC (`mzkp/mzkp.h`) are not available. `lib/libmzkp.a` has only the C API of [Groth16](#groth16-c-api) (nothing for BN382). `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
 - `MZKP_CURVE` (1: BN254, 2: BN382, 3: BLS12-381) of `include/mzkp/config.hpp` tells the curve.
 - The proofs of `DirectSNARK` are compatible with those of the cycle of the same BN curve (the generator, the commitment keys and the transcripts are the same).
 
@@ -68,7 +69,7 @@ make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 - The generators of the commitment keys are derived by hash_to_curve of RFC 9380 (`BLS12381G1_XMD:SHA-256_SSWU_RO_`) because the cofactor of G1 is not 1. mcl checks the order of the points of G1 and G2 when they are deserialized.
 - `ROScalar` (the random oracle which absorbs the coordinates of a point in the scalar field, for the IVC) is not available.
 - `bbs.hpp` is still the prototype of mzkp. It is not the ciphersuite of the IETF drafts (the generators, the domain and the map from the messages to the scalars are different).
-- circom (`mzkp/circom.hpp`) is not supported. `bin/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
+- `bin/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
 
 ## IVC
 
@@ -132,7 +133,7 @@ See [readme.md](readme.md#directsnark) for an example.
 
 A circuit made outside is given as an R1CS shape and a witness: `pp.setup(shape)` / `pp.setupKZG(shape, srs)` and `ds.prove(pp, pk, W, X)` (it returns false if `(W, X)` does not satisfy the shape).
 
-`mzkp/circom.hpp` (not included by `mzkp.hpp`) loads the files of Circom / snarkjs (BN254 only, mapped by `cybozu/mmap.hpp`).
+`mzkp/circom.hpp` (not included by `mzkp.hpp`) loads the files of Circom / snarkjs (BN254, or BLS12-381 of `circom --prime bls12381`; the field of the files must be `Fr` of the build).
 
 ```cpp
 CircomR1CS r1cs;
@@ -159,6 +160,71 @@ It removes about 22% of the proving time of the HyperKZG version. A pair is used
 ### Serialization
 
 `DirectPublicParams` and the proof have `serialize` / `deserialize`. The proof is Com(W), the random instance, the cross term, two blinding factors and the Spartan proof (about 5 KB for a 6k constraint circuit).
+
+## Groth16
+
+`mzkp/groth16.hpp` (not included by `mzkp.hpp`) is Groth16 [Groth, EUROCRYPT 2016] for the R1CS of Circom, compatible with snarkjs / rapidsnark: the keys of a `.zkey` file, the prover, the verifier and a setup for tests. See [C API](#groth16-c-api) for `mzkp/groth16.h`.
+
+- Only the pairing curve is used (no partner curve), so `MCL_USE_GRUMPKIN=0` is enough.
+- The `.zkey` file (version 1, protocol 1 = groth16) of snarkjs is supported for BN254 (bn128 of Circom) and BLS12-381 (bls12381), the curve of the build (`MZKP_CURVE`). The files of the other curve are rejected. BN382 is not supported.
+
+The prover:
+
+```cpp
+Groth16ProvingKey pk;
+pk.loadZkey("circuit.zkey");
+std::vector<Fr> z;
+groth16LoadWitness(z, "witness.wtns");
+Groth16Proof proof;
+proof.prove(pk, z);
+std::string proofJson = proof.getJson(), publicJson = groth16GetPublicJson(z.data() + 1, pk.numPublic);
+```
+
+The verifier:
+
+```cpp
+Groth16VerifyingKey vk;
+vk.loadZkey("circuit.zkey");
+Groth16Proof proof;
+proof.setJson(str, strlen(str)); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
+std::vector<Fr> X;
+groth16SetPublicJson(X, str, strlen(str)); // public.json
+bool ok = vk.verify(proof, X);
+```
+
+The setup with a random trapdoor (for tests and benchmarks, see `Groth16Toxic`: there is no MPC ceremony):
+
+```cpp
+CircomR1CS r1cs;
+r1cs.load("circuit.r1cs");
+Groth16ProvingKey pk;
+Groth16VerifyingKey vk;
+groth16Setup(pk, vk, r1cs.shape);
+groth16SaveZkey("circuit.zkey", pk, vk); // for snarkjs / rapidsnark
+```
+
+### The proof and the verifier
+
+The proof is (A, C in G1, B in G2) and the verifier checks
+
+```
+e(A, B) = e(alpha1, beta2) e(L, gamma2) e(C, delta2), L = IC[0] + sum_{i < numPublic} X[i] IC[i + 1]
+```
+
+where X is the public signals (the public outputs and then the public inputs of Circom: public.json of snarkjs).
+
+### The prover
+
+The prover follows snarkjs (groth16 prove): for the wires z (z[0] = 1, the `.wtns` file) and the domain H = { w^i } of domainSize N,
+
+```
+a[i] = (A z)[i], b[i] = (B z)[i], c[i] = a[i] b[i] (the values on H of the polynomials a, b, c of degree < N),
+h[i] = a(g w^i) b(g w^i) - c(g w^i) for g = the primitive 2N-th root of unity (three inverse NTTs and three NTTs),
+A = alpha1 + sum z[i] pA[i] + r delta1, B = beta2 + sum z[i] pB2[i] + s delta2 (B1: the same in G1),
+C = sum_{i > numPublic} z[i] pC[i] + sum h[i] pH[i] + s A + r B1 - r s delta1
+```
+
+where r and s are random (five MSMs). The matrices A, B and the points are those of the `.zkey` file. C z is not used: the proof is not valid if z does not satisfy the R1CS (`prove` does not check it).
 
 ## Gadgets
 
@@ -230,6 +296,37 @@ The synthesis of the circuits at prove time computes only the values (the linear
 - `mzkpPublicParamsCreateKZG(circuit, ptauFile)`: HyperKZG public parameters (`ptauFile = NULL` gives an insecure test SRS)
 - `mzkpPublicParamsCreateKZGEx(circuit, ptauFile, preprocessing)`: the preprocessing SNARK
 - `mzkpPublicParamsSetKZGOpening(pp, 2)`: the KZG parameters use HyperKZGc1 by default, and this switches them to HyperKZGc2 (both the prover and the verifier)
+
+### Groth16 (C API)
+
+`include/mzkp/groth16.h` (`lib/libmzkp.a`) is the C API of Groth16 of `mzkp/groth16.hpp`: the prover and the verifier for the files of snarkjs / rapidsnark. See `test/groth16_c_test.cpp`.
+
+- The curve is fixed at the build: BN254 (bn128 of Circom) or BLS12-381 (`MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`). BN382 is not supported.
+- The header does not depend on `mzkp/mzkp.h`, which needs the 2-cycle. In the build of the cycle of BN254, `mzkpGroth16Init` calls `mzkpInit`, so both APIs can be used.
+- The functions do not throw an exception: an error (including a failure of the memory allocation) is reported by the return value.
+
+```c
+mzkpGroth16Init(MCLBN_COMPILED_TIME_VAR);
+// prover
+mzkpGroth16ProvingKey *pk = mzkpGroth16ProvingKeyLoadZkey("circuit.zkey");
+mclSize n = mzkpGroth16ProvingKeyGetNumWires(pk);
+mclBnFr *z = malloc(sizeof(mclBnFr) * n);
+mzkpGroth16LoadWtns(z, n, "witness.wtns");
+mzkpGroth16Proof proof;
+mzkpGroth16Prove(&proof, pk, z, n);
+// verifier: the public signals are z[1 .. numPublic]
+mzkpGroth16VerifyingKey *vk = mzkpGroth16VerifyingKeyLoadZkey("circuit.zkey");
+int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16VerifyingKeyGetNumPublic(vk));
+```
+
+- `mzkpGroth16Init`
+- `mzkpGroth16ProvingKey{LoadZkey,LoadZkeyBuf,Destroy,GetNumWires,GetNumPublic,GetDomainSize}`
+- `mzkpGroth16VerifyingKey{LoadZkey,LoadZkeyBuf,Destroy,GetNumPublic,GetSerializedByteSize,Serialize,Deserialize}`: the serialization is that of mcl, not a format of snarkjs
+- `mzkpGroth16LoadWtns`, `mzkpGroth16LoadWtnsBuf`: the wires of a `.wtns` file
+- `mzkpGroth16Prove`, `mzkpGroth16Verify`
+- `mzkpGroth16Proof{GetSerializedByteSize,Serialize,Deserialize}`: 128 bytes for BN254, 192 bytes for BLS12-381
+- `mzkpGroth16Proof{GetJson,SetJson}`: proof.json of snarkjs
+- `mzkpGroth16GetPublicJson`, `mzkpGroth16SetPublicJson`: public.json of snarkjs
 
 ## Samples
 

@@ -6,47 +6,7 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	Groth16 [Groth, EUROCRYPT 2016] for the R1CS of Circom. Only the pairing curve is used (no partner curve), so MCL_USE_GRUMPKIN=0 is enough.
-	The .zkey file (version 1, protocol 1 = groth16) of snarkjs is supported for BN254 (bn128 of Circom) and BLS12-381 (bls12381),
-	the curve of the build (MZKP_CURVE). The files of the other curve are rejected.
-
-	The proof is (A, C in G1, B in G2) and the verifier checks
-	  e(A, B) = e(alpha1, beta2) e(L, gamma2) e(C, delta2), L = IC[0] + sum_{i < numPublic} X[i] IC[i + 1]
-	where X is the public signals (the public outputs and then the public inputs of Circom: public.json of snarkjs).
-
-	The prover follows snarkjs (groth16 prove): for the wires z (z[0] = 1, the .wtns file) and the domain H = { w^i } of domainSize N,
-	  a[i] = (A z)[i], b[i] = (B z)[i], c[i] = a[i] b[i] (the values on H of the polynomials a, b, c of degree < N),
-	  h[i] = a(g w^i) b(g w^i) - c(g w^i) for g = the primitive 2N-th root of unity (three inverse NTTs and three NTTs),
-	  A = alpha1 + sum z[i] pA[i] + r delta1, B = beta2 + sum z[i] pB2[i] + s delta2 (B1: the same in G1),
-	  C = sum_{i > numPublic} z[i] pC[i] + sum h[i] pH[i] + s A + r B1 - r s delta1
-	where r and s are random (five MSMs). The matrices A, B and the points are those of the .zkey file.
-	C z is not used: the proof is not valid if z does not satisfy the R1CS (prove does not check it).
-
-	usage (the prover):
-	  Groth16ProvingKey pk;
-	  pk.loadZkey("circuit.zkey");
-	  std::vector<Fr> z;
-	  groth16LoadWitness(z, "witness.wtns");
-	  Groth16Proof proof;
-	  proof.prove(pk, z);
-	  std::string proofJson = proof.getJson(), publicJson = groth16GetPublicJson(z.data() + 1, pk.numPublic);
-
-	usage (the verifier):
-	  Groth16VerifyingKey vk;
-	  vk.loadZkey("circuit.zkey");
-	  Groth16Proof proof;
-	  proof.setJson(str, strlen(str)); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
-	  std::vector<Fr> X;
-	  groth16SetPublicJson(X, str, strlen(str)); // public.json
-	  bool ok = vk.verify(proof, X);
-
-	usage (setup with a random trapdoor: for tests and benchmarks, see Groth16Toxic):
-	  CircomR1CS r1cs;
-	  r1cs.load("circuit.r1cs");
-	  Groth16ProvingKey pk;
-	  Groth16VerifyingKey vk;
-	  groth16Setup(pk, vk, r1cs.shape);
-	  groth16SaveZkey("circuit.zkey", pk, vk); // for snarkjs / rapidsnark
+	See "Groth16" of api.md.
 */
 #include <mzkp/circom.hpp>
 #include <mzkp/pool.hpp>
