@@ -17,6 +17,12 @@ else
 endif
 # libmcl.a also contains the C API (mclBn_*) of MCL_FP_BIT
 MCL_LIB?=$(MCL_DIR)/lib/libmcl.a
+# bbs.hpp (BLS12-381 only) needs the BBS signature of mcl
+MCL_BBS_LIB?=$(MCL_DIR)/lib/libmclbbs384_256.a
+MCL_LIBS=$(MCL_LIB)
+ifeq ($(MCL_FP_BIT)_$(MCL_FR_BIT),384_256)
+  MCL_LIBS=$(MCL_BBS_LIB) $(MCL_LIB)
+endif
 
 LIB_DIR=lib
 OBJ_DIR=obj
@@ -66,6 +72,9 @@ endif
 $(MCL_LIB):
 	$(MAKE) -C $(MCL_DIR) lib/libmcl.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
 
+$(MCL_BBS_LIB):
+	$(MAKE) -C $(MCL_DIR) lib/libmclbbs384_256.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
+
 $(MZKP_LIB): $(MZKP_OBJ)
 	$(MKDIR) $(LIB_DIR)
 	$(AR) $(ARFLAGS) $@ $(MZKP_OBJ)
@@ -82,9 +91,9 @@ $(OBJ_DIR)/%.o: sample/%.cpp
 	@$(MKDIR) $(OBJ_DIR)
 	$(CXX) -c $< -o $@ $(CFLAGS) -MMD -MP -MF $(@:.o=.d)
 
-$(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIB)
+$(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIBS)
 	@$(MKDIR) $(EXE_DIR)
-	$(CXX) $< -o $@ $(MCL_LIB) $(LDFLAGS)
+	$(CXX) $< -o $@ $(MCL_LIBS) $(LDFLAGS)
 
 $(EXE_DIR)/mzkp_c_test.exe: $(OBJ_DIR)/mzkp_c_test.o $(MZKP_LIB) $(MCL_LIB)
 	@$(MKDIR) $(EXE_DIR)
