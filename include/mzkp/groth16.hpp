@@ -15,6 +15,7 @@
 #include <functional>
 #include <stdio.h>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the name of the curve of snarkjs
@@ -151,30 +152,109 @@ inline bool setJsonG2(mcl::G2& Q, const mcl::Fp *a)
 	return b && !Q.isZero() && Q.isValidOrder();
 }
 
-// the text of JSON.stringify(x, null, 1) of the points (ind: the indent of the opening bracket)
-inline void putJsonG1(std::string& s, const mcl::G1& P, const std::string& ind)
+/*
+	the text of JSON.stringify(x, null, 1) of snarkjs: an indent of one space for each depth, and [] or {} for an empty one
+	open / close: an array or an object, key: a key of an object (the value follows), str / raw / dec: a value
+*/
+struct JsonWriter {
+	std::string s;
+	size_t depth;
+	bool first; // no value is in the current array / object yet
+	bool afterKey; // the next value follows a key
+	JsonWriter(): depth(0), first(true), afterKey(false) {}
+	void next()
+	{
+		if (afterKey) {
+			afterKey = false;
+			return;
+		}
+		if (depth == 0) return;
+		if (!first) s += ',';
+		s += '\n';
+		s.append(depth, ' ');
+		first = false;
+	}
+	void open(char c = '[')
+	{
+		next();
+		s += c;
+		depth++;
+		first = true;
+	}
+	void close(char c = ']')
+	{
+		depth--;
+		if (!first) {
+			s += '\n';
+			s.append(depth, ' ');
+		}
+		s += c;
+		first = false;
+	}
+	void key(std::string_view k)
+	{
+		next();
+		s += '"';
+		s += k;
+		s += "\": ";
+		afterKey = true;
+	}
+	void raw(std::string_view v)
+	{
+		next();
+		s += v;
+	}
+	void str(std::string_view v)
+	{
+		next();
+		s += '"';
+		s += v;
+		s += '"';
+	}
+	// a decimal string of an element of a field
+	template<class F>
+	void dec(const F& x) { str(x.getStr(10)); }
+};
+
+// [x, y, "1"], or ["0", "1", "0"] for the point at infinity
+inline void putJsonG1(JsonWriter& w, const mcl::G1& P)
 {
 	mcl::G1 a = P;
 	a.normalize();
-	const bool z = a.isZero();
-	s += "[\n" + ind + " \"" + (z ? std::string("0") : a.x.getStr(10)) + "\",\n" + ind + " \"" + (z ? std::string("1") : a.y.getStr(10)) + "\",\n" + ind + " \"" + (z ? "0" : "1") + "\"\n" + ind + "]";
+	w.open();
+	if (a.isZero()) {
+		w.str("0");
+		w.str("1");
+		w.str("0");
+	} else {
+		w.dec(a.x);
+		w.dec(a.y);
+		w.str("1");
+	}
+	w.close();
 }
 
-inline void putJsonFp2(std::string& s, const mcl::Fp2& x, const std::string& ind)
+inline void putJsonFp2(JsonWriter& w, const mcl::Fp2& x)
 {
-	s += "[\n" + ind + " \"" + x.a.getStr(10) + "\",\n" + ind + " \"" + x.b.getStr(10) + "\"\n" + ind + "]";
+	w.open();
+	w.dec(x.a);
+	w.dec(x.b);
+	w.close();
 }
 
-inline void putJsonG2(std::string& s, const mcl::G2& Q, const std::string& ind)
+// [[x.a, x.b], [y.a, y.b], ["1", "0"]]
+inline void putJsonG2(JsonWriter& w, const mcl::G2& Q)
 {
 	mcl::G2 a = Q;
 	a.normalize();
-	const std::string in1 = ind + " ";
-	s += "[\n" + in1;
-	putJsonFp2(s, a.x, in1);
-	s += ",\n" + in1;
-	putJsonFp2(s, a.y, in1);
-	s += ",\n" + in1 + "[\n" + in1 + " \"1\",\n" + in1 + " \"0\"\n" + in1 + "]\n" + ind + "]";
+	w.open();
+	putJsonFp2(w, a.x);
+	putJsonFp2(w, a.y);
+	w.open();
+	w.str("1");
+	w.str("0");
+	w.close();
+	w.close();
 }
 
 /*
@@ -373,13 +453,11 @@ inline bool loadWitness(std::vector<mcl::Fr>& z, const char *path)
 // public.json of snarkjs for the public signals X[n]
 inline std::string getPublicJson(const mcl::Fr *X, size_t n)
 {
-	std::string s = "[";
-	for (size_t i = 0; i < n; i++) {
-		s += i == 0 ? "\n \"": ",\n \"";
-		s += X[i].getStr(10) + "\"";
-	}
-	s += n == 0 ? "]": "\n]";
-	return s;
+	local::JsonWriter w;
+	w.open();
+	for (size_t i = 0; i < n; i++) w.dec(X[i]);
+	w.close();
+	return w.s;
 }
 
 /*
@@ -729,17 +807,20 @@ struct Proof {
 	// proof.json of snarkjs (the proof must be valid)
 	std::string getJson() const
 	{
-		G1 a = A, c = C;
-		G2 b = B;
-		a.normalize();
-		b.normalize();
-		c.normalize();
-		std::string s = "{\n \"pi_a\": [\n  \"";
-		s += a.x.getStr(10) + "\",\n  \"" + a.y.getStr(10) + "\",\n  \"1\"\n ],\n \"pi_b\": [\n  [\n   \"";
-		s += b.x.a.getStr(10) + "\",\n   \"" + b.x.b.getStr(10) + "\"\n  ],\n  [\n   \"";
-		s += b.y.a.getStr(10) + "\",\n   \"" + b.y.b.getStr(10) + "\"\n  ],\n  [\n   \"1\",\n   \"0\"\n  ]\n ],\n \"pi_c\": [\n  \"";
-		s += c.x.getStr(10) + "\",\n  \"" + c.y.getStr(10) + "\",\n  \"1\"\n ],\n \"protocol\": \"groth16\",\n \"curve\": \"" MZKP_GROTH16_CURVE_NAME "\"\n}";
-		return s;
+		local::JsonWriter w;
+		w.open('{');
+		w.key("pi_a");
+		local::putJsonG1(w, A);
+		w.key("pi_b");
+		local::putJsonG2(w, B);
+		w.key("pi_c");
+		local::putJsonG1(w, C);
+		w.key("protocol");
+		w.str("groth16");
+		w.key("curve");
+		w.str(MZKP_GROTH16_CURVE_NAME);
+		w.close('}');
+		return w.s;
 	}
 };
 
@@ -885,37 +966,40 @@ struct VerifyingKey {
 	// verification_key.json of snarkjs (the same text as snarkjs zkey export verificationkey). the key must be valid
 	std::string getJson() const
 	{
-		char buf[32];
-		snprintf(buf, sizeof(buf), "%u", unsigned(numPublic()));
-		std::string s = "{\n \"protocol\": \"groth16\",\n \"curve\": \"" MZKP_GROTH16_CURVE_NAME "\",\n \"nPublic\": ";
-		s += buf;
-		s += ",\n \"vk_alpha_1\": ";
-		local::putJsonG1(s, alpha1, " ");
-		s += ",\n \"vk_beta_2\": ";
-		local::putJsonG2(s, beta2, " ");
-		s += ",\n \"vk_gamma_2\": ";
-		local::putJsonG2(s, gamma2, " ");
-		s += ",\n \"vk_delta_2\": ";
-		local::putJsonG2(s, delta2, " ");
+		local::JsonWriter w;
+		w.open('{');
+		w.key("protocol");
+		w.str("groth16");
+		w.key("curve");
+		w.str(MZKP_GROTH16_CURVE_NAME);
+		w.key("nPublic");
+		w.raw(std::to_string(numPublic()));
+		w.key("vk_alpha_1");
+		local::putJsonG1(w, alpha1);
+		w.key("vk_beta_2");
+		local::putJsonG2(w, beta2);
+		w.key("vk_gamma_2");
+		local::putJsonG2(w, gamma2);
+		w.key("vk_delta_2");
+		local::putJsonG2(w, delta2);
 		// e(alpha1, beta2) as Fp6[2] = Fp2[3][2]
-		s += ",\n \"vk_alphabeta_12\": [";
+		w.key("vk_alphabeta_12");
+		w.open();
 		const mcl::Fp6 *f6[] = { &alphaBeta.a, &alphaBeta.b };
 		for (int i = 0; i < 2; i++) {
-			s += i == 0 ? "\n  [": ",\n  [";
-			const mcl::Fp2 *f2[] = { &f6[i]->a, &f6[i]->b, &f6[i]->c };
-			for (int j = 0; j < 3; j++) {
-				s += j == 0 ? "\n   ": ",\n   ";
-				local::putJsonFp2(s, *f2[j], "   ");
-			}
-			s += "\n  ]";
+			w.open();
+			local::putJsonFp2(w, f6[i]->a);
+			local::putJsonFp2(w, f6[i]->b);
+			local::putJsonFp2(w, f6[i]->c);
+			w.close();
 		}
-		s += "\n ],\n \"IC\": [";
-		for (size_t i = 0; i < IC.size(); i++) {
-			s += i == 0 ? "\n  ": ",\n  ";
-			local::putJsonG1(s, IC[i], "  ");
-		}
-		s += "\n ]\n}";
-		return s;
+		w.close();
+		w.key("IC");
+		w.open();
+		for (size_t i = 0; i < IC.size(); i++) local::putJsonG1(w, IC[i]);
+		w.close();
+		w.close('}');
+		return w.s;
 	}
 	/*
 		X[n]: the public signals (n = numPublic())
