@@ -154,11 +154,13 @@ struct IPA {
 					msmSmall(lr == 0 ? L : R, pp, ps, num);
 				}
 			}
-			G t;
-			G::mul(t, Q, cL);
-			L += t;
-			G::mul(t, Q, cR);
-			R += t;
+			{
+				G tmp;
+				G::mul(tmp, Q, cL);
+				L += tmp;
+				G::mul(tmp, Q, cR);
+				R += tmp;
+			}
 			T.absorbPoint("L", L);
 			T.absorbPoint("R", R);
 			F r, rInv;
@@ -207,9 +209,9 @@ struct IPA {
 					F::div(ratio, pw[1], pw[0]);
 					parallelFor(m, 16, [&](size_t begin, size_t end, size_t) {
 						for (size_t i = begin; i < end; i++) {
-							G t;
-							G::mul(t, base[m + i], ratio);
-							G::add(png[i], base[i], t);
+							G tmp;
+							G::mul(tmp, base[m + i], ratio);
+							G::add(png[i], base[i], tmp);
 						}
 						G::normalizeVec(png + begin, png + begin, end - begin);
 					});
