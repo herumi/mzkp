@@ -10,3 +10,6 @@ obj/
 lib/
 bin/
 __pycache__/
+obj381/
+lib381/
+bin381/
