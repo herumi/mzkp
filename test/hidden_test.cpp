@@ -1,6 +1,9 @@
 #include <mzkp/mzkp.hpp>
 #include <mzkp/hidden.hpp>
+// the BBS signature is available only for BLS12-381
+#if MZKP_CURVE == 3
 #include <mzkp/bbs.hpp>
+#endif
 #include <cybozu/test.hpp>
 #include <algorithm>
 
@@ -226,16 +229,45 @@ CYBOZU_TEST_AUTO(direct)
 	CYBOZU_TEST_ASSERT(snark.verify(vk, pp, X));
 }
 
+#if MZKP_CURVE == 3
+
+// the i-th G1 (48 bytes) of the proof of the spec : Abar, Bbar, D
+const uint8_t *proofPoint(const bbs::Proof& prf, size_t i)
+{
+	return prf.data.data() + 48 * i;
+}
+
+// replace commX in the proof (both the member and the bytes)
+void setCommX(bbs::Proof& prf, const G& P)
+{
+	prf.commX = P;
+	CYBOZU_TEST_EQUAL(P.serialize(prf.data.data() + prf.data.size() - 80, 48), 48u);
+}
+
 CYBOZU_TEST_AUTO(bbs)
 {
 	const size_t n = 4;
 	bbs::Params params;
-	params.setup(n);
+	CYBOZU_TEST_ASSERT(params.setup(n));
 	CYBOZU_TEST_EQUAL(params.numMsg(), n);
+	{
+		// the generators are those of the spec : the key is the same for the same number of the messages and a prefix for a smaller one
+		bbs::Params p2, p3;
+		CYBOZU_TEST_ASSERT(p2.setup(n));
+		CYBOZU_TEST_ASSERT(p3.setup(n + 2));
+		CYBOZU_TEST_ASSERT(params.setup(n));
+		CYBOZU_TEST_ASSERT(p2.key.h == params.key.h);
+		for (size_t i = 0; i < n; i++) {
+			CYBOZU_TEST_ASSERT(p2.key.gen[i] == params.key.gen[i]);
+			CYBOZU_TEST_ASSERT(p3.key.gen[i] == params.key.gen[i]);
+		}
+		CYBOZU_TEST_ASSERT(p3.key.gen[n] == params.key.h);
+		CYBOZU_TEST_ASSERT(p3.key.h != params.key.h);
+	}
 	bbs::SecretKey sec;
 	bbs::PublicKey pub;
-	sec.init();
-	sec.getPublicKey(pub, params);
+	CYBOZU_TEST_ASSERT(sec.init());
+	CYBOZU_TEST_ASSERT(sec.getPublicKey(pub, params));
 	F m[n], s;
 	for (size_t i = 0; i < n; i++) m[i].setByCSPRNG();
 	s.setByCSPRNG();
@@ -243,9 +275,21 @@ CYBOZU_TEST_AUTO(bbs)
 	CYBOZU_TEST_ASSERT(params.commit(C, m, n, s));
 	CYBOZU_TEST_ASSERT(!params.commit(C, m, n - 1, s));
 	bbs::Signature sig;
-	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
-	CYBOZU_TEST_ASSERT(sig.verifyCommitted(params, pub, C));
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, pub, C));
 	CYBOZU_TEST_ASSERT(sig.verify(params, pub, m, n, s));
+	{
+		// it is a signature of the spec for (m, s) without the header
+		F ms[n + 1];
+		for (size_t i = 0; i < n; i++) ms[i] = m[i];
+		ms[n] = s;
+		bbsPublicKey cpub;
+		bbsSignature csig;
+		memcpy(&cpub.v, &pub.X, sizeof(cpub.v));
+		sig.get(csig);
+		CYBOZU_TEST_ASSERT(bbsVerifyFr(&csig, &cpub, 0, 0, reinterpret_cast<const mclBnFr*>(ms), uint32_t(n + 1)));
+		const uint8_t header[] = { 1 };
+		CYBOZU_TEST_ASSERT(!bbsVerifyFr(&csig, &cpub, header, 1, reinterpret_cast<const mclBnFr*>(ms), uint32_t(n + 1)));
+	}
 	// another message, another blinding factor, another key, a modified signature
 	for (size_t i = 0; i < n; i++) {
 		m[i] += 1;
@@ -257,27 +301,50 @@ CYBOZU_TEST_AUTO(bbs)
 	{
 		bbs::SecretKey sec2;
 		bbs::PublicKey pub2;
-		sec2.init();
-		sec2.getPublicKey(pub2, params);
+		CYBOZU_TEST_ASSERT(sec2.init());
+		CYBOZU_TEST_ASSERT(sec2.getPublicKey(pub2, params));
 		CYBOZU_TEST_ASSERT(!sig.verify(params, pub2, m, n, s));
 		bbs::Signature bad = sig;
 		bad.e += 1;
 		CYBOZU_TEST_ASSERT(!bad.verify(params, pub, m, n, s));
 		bad = sig;
-		bad.A += params.P1;
+		bad.A += params.key.gen[0];
 		CYBOZU_TEST_ASSERT(!bad.verify(params, pub, m, n, s));
 		bad = sig;
 		bad.A.clear();
 		CYBOZU_TEST_ASSERT(!bad.verify(params, pub, m, n, s));
+		// the signature with the public key of another secret key
+		CYBOZU_TEST_ASSERT(bad.blindSign(params, sec, pub2, C));
+		CYBOZU_TEST_ASSERT(!bad.verify(params, pub, m, n, s));
+		CYBOZU_TEST_ASSERT(!bad.verify(params, pub2, m, n, s));
+		// the parameters of another number of the messages
 		bbs::Params p2;
-		p2.setup(n, "mzkp.bbs2");
+		CYBOZU_TEST_ASSERT(p2.setup(n + 1));
 		CYBOZU_TEST_ASSERT(!sig.verify(p2, pub, m, n, s));
+		F m2[n + 1];
+		for (size_t i = 0; i < n; i++) m2[i] = m[i];
+		m2[n] = s;
+		CYBOZU_TEST_ASSERT(!sig.verify(p2, pub, m2, n + 1, s));
+		CYBOZU_TEST_ASSERT(!sig.verify(p2, pub, m2, n + 1, F(0)));
 	}
-	// two signatures of the same commitment
+	// the signature is deterministic for the same commitment
 	bbs::Signature sig2;
-	CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, C));
+	CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, pub, C));
 	CYBOZU_TEST_ASSERT(sig2.verify(params, pub, m, n, s));
-	CYBOZU_TEST_ASSERT(sig2.e != sig.e);
+	CYBOZU_TEST_ASSERT(sig2.e == sig.e && sig2.A == sig.A);
+	// another blinding factor of the same messages
+	CYBOZU_TEST_ASSERT(params.commit(C, m, n, s + 1));
+	CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, pub, C));
+	CYBOZU_TEST_ASSERT(sig2.verify(params, pub, m, n, s + 1));
+	CYBOZU_TEST_ASSERT(sig2.e != sig.e && sig2.A != sig.A);
+	// an invalid commitment
+	{
+		G bad;
+		bad.x = 1;
+		bad.y = 1;
+		bad.z = 1;
+		CYBOZU_TEST_ASSERT(!sig2.blindSign(params, sec, pub, bad));
+	}
 }
 
 // the proof of the selective disclosure for all the subsets of the messages
@@ -287,11 +354,11 @@ CYBOZU_TEST_AUTO(bbsProof)
 	const size_t nonceSize = strlen(nonce);
 	for (size_t n = 1; n <= 4; n++) {
 		bbs::Params params;
-		params.setup(n);
+		CYBOZU_TEST_ASSERT(params.setup(n));
 		bbs::SecretKey sec;
 		bbs::PublicKey pub;
-		sec.init();
-		sec.getPublicKey(pub, params);
+		CYBOZU_TEST_ASSERT(sec.init());
+		CYBOZU_TEST_ASSERT(sec.getPublicKey(pub, params));
 		std::vector<F> m(n);
 		F s;
 		for (size_t i = 0; i < n; i++) m[i].setByCSPRNG();
@@ -299,7 +366,9 @@ CYBOZU_TEST_AUTO(bbsProof)
 		G C;
 		CYBOZU_TEST_ASSERT(params.commit(C, m.data(), n, s));
 		bbs::Signature sig;
-		CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
+		CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, pub, C));
+		uint8_t sigA[48];
+		CYBOZU_TEST_EQUAL(sig.A.serialize(sigA, sizeof(sigA)), sizeof(sigA));
 		for (size_t mask = 0; mask < (size_t(1) << n); mask++) {
 			std::vector<size_t> disc;
 			std::vector<F> dm;
@@ -312,11 +381,22 @@ CYBOZU_TEST_AUTO(bbsProof)
 			const size_t dn = disc.size();
 			bbs::Proof prf;
 			CYBOZU_TEST_ASSERT(prf.prove(params, pub, sig, m.data(), n, s, disc.data(), dn, nonce, nonceSize));
-			CYBOZU_TEST_EQUAL(prf.zm.size(), n - dn);
+			// the blinding factor is always hidden
+			CYBOZU_TEST_EQUAL(prf.numHidden(), n - dn + 1);
+			CYBOZU_TEST_EQUAL(prf.data.size(), bbsGetProofSize(uint32_t(n - dn + 1)));
+			CYBOZU_TEST_ASSERT(!prf.hasCommit());
+			CYBOZU_TEST_ASSERT(prf.commX.isZero());
 			CYBOZU_TEST_ASSERT(prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 			if (mask == 0) printf("bbs proof n=%zu : %zu bytes (nothing is disclosed)\n", n, prf.getSerializedByteSize());
+			{
+				// data is a proof of the spec for (m, s) without the header where the nonce is the presentation header
+				bbsPublicKey cpub;
+				memcpy(&cpub.v, &pub.X, sizeof(cpub.v));
+				std::vector<uint32_t> d32(disc.begin(), disc.end());
+				CYBOZU_TEST_ASSERT(bbsProofVerifyFr(&cpub, prf.data.data(), prf.data.size(), 0, 0, reinterpret_cast<const uint8_t*>(nonce), nonceSize, reinterpret_cast<const mclBnFr*>(dm.data()), d32.data(), uint32_t(dn)));
+			}
 			// the signature itself does not appear
-			CYBOZU_TEST_ASSERT(prf.Abar != sig.A);
+			CYBOZU_TEST_ASSERT(memcmp(proofPoint(prf, 0), sigA, 48) != 0);
 			// another nonce
 			CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize - 1));
 			CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn, "Nonce of the verifier", nonceSize));
@@ -365,28 +445,29 @@ CYBOZU_TEST_AUTO(bbsProof)
 			{
 				bbs::SecretKey sec2;
 				bbs::PublicKey pub2;
-				sec2.init();
-				sec2.getPublicKey(pub2, params);
+				CYBOZU_TEST_ASSERT(sec2.init());
+				CYBOZU_TEST_ASSERT(sec2.getPublicKey(pub2, params));
 				CYBOZU_TEST_ASSERT(!prf.verify(params, pub2, dm.data(), disc.data(), dn, nonce, nonceSize));
 				bbs::Params p2;
-				p2.setup(n, "mzkp.bbs2");
+				CYBOZU_TEST_ASSERT(p2.setup(n + 1));
 				CYBOZU_TEST_ASSERT(!prf.verify(p2, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 			}
-			// modified proofs
-			for (int k = 0; k < 10; k++) {
+			// modified proofs : all the bytes for n = 2, and one byte of each point and each scalar for the others
+			for (size_t i = 0; i < prf.data.size(); i++) {
+				if (n != 2 && !(i < 144 ? (i % 48) == 17 : (i % 32) == 21)) continue;
 				bbs::Proof bad = prf;
-				switch (k) {
-				case 0: bad.Abar += params.P1; break;
-				case 1: bad.Bbar += params.P1; break;
-				case 2: bad.D += params.P1; break;
-				case 3: bad.c += 1; break;
-				case 4: bad.ze += 1; break;
-				case 5: bad.zr1 += 1; break;
-				case 6: bad.zr3 += 1; break;
-				case 7: bad.zs += 1; break;
-				case 8: if (bad.zm.empty()) continue; bad.zm[0] += 1; break;
-				case 9: bad.Abar.clear(); bad.Bbar.clear(); break;
+				bad.data[i] ^= 1;
+				CYBOZU_TEST_ASSERT(!bad.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			}
+			// the size of the proof
+			{
+				const int diffTbl[] = { -32, -1, 1, 32, 80 };
+				for (size_t k = 0; k < CYBOZU_NUM_OF_ARRAY(diffTbl); k++) {
+					bbs::Proof bad = prf;
+					bad.data.resize(prf.data.size() + diffTbl[k]);
+					CYBOZU_TEST_ASSERT(!bad.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 				}
+				bbs::Proof bad;
 				CYBOZU_TEST_ASSERT(!bad.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 			}
 			// the serialization
@@ -404,11 +485,11 @@ CYBOZU_TEST_AUTO(bbsProof)
 				bbs::Proof p2;
 				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig, m.data(), n, s, disc.data(), dn, nonce, nonceSize));
 				CYBOZU_TEST_ASSERT(p2.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
-				CYBOZU_TEST_ASSERT(p2.Abar != prf.Abar);
-				CYBOZU_TEST_ASSERT(p2.Bbar != prf.Bbar);
-				CYBOZU_TEST_ASSERT(p2.D != prf.D);
-				CYBOZU_TEST_ASSERT(p2.c != prf.c);
-				CYBOZU_TEST_ASSERT(p2.zs != prf.zs);
+				// Abar, Bbar, D, the responses and the challenge
+				for (size_t k = 0; k < 3; k++) CYBOZU_TEST_ASSERT(memcmp(proofPoint(p2, k), proofPoint(prf, k), 48) != 0);
+				for (size_t pos = 144; pos < prf.data.size(); pos += 32) {
+					CYBOZU_TEST_ASSERT(memcmp(&p2.data[pos], &prf.data[pos], 32) != 0);
+				}
 			}
 			// without a valid signature : a wrong message, a wrong blinding factor, a signature by another key
 			{
@@ -422,9 +503,9 @@ CYBOZU_TEST_AUTO(bbsProof)
 				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig, m.data(), n, s + 1, disc.data(), dn, nonce, nonceSize));
 				CYBOZU_TEST_ASSERT(!p2.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 				bbs::SecretKey sec2;
-				sec2.init();
+				CYBOZU_TEST_ASSERT(sec2.init());
 				bbs::Signature sig2;
-				CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec2, C));
+				CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec2, pub, C));
 				CYBOZU_TEST_ASSERT(p2.prove(params, pub, sig2, m.data(), n, s, disc.data(), dn, nonce, nonceSize));
 				CYBOZU_TEST_ASSERT(!p2.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
 			}
@@ -433,9 +514,14 @@ CYBOZU_TEST_AUTO(bbsProof)
 		{
 			bbs::Proof p2;
 			CYBOZU_TEST_ASSERT(!p2.prove(params, pub, sig, m.data(), n - 1, s, 0, 0, nonce, nonceSize));
+			// the blinding factor can not be disclosed
+			const size_t sIdx = n;
+			CYBOZU_TEST_ASSERT(!p2.prove(params, pub, sig, m.data(), n, s, &sIdx, 1, nonce, nonceSize));
 		}
 	}
 }
+
+#endif // MZKP_CURVE == 3
 
 // the range of a hidden input
 CYBOZU_TEST_AUTO(range)
@@ -499,6 +585,8 @@ CYBOZU_TEST_AUTO(range)
 	}
 }
 
+#if MZKP_CURVE == 3
+
 // the BBS proof with the commitment of hidden messages
 CYBOZU_TEST_AUTO(bbsCommit)
 {
@@ -506,11 +594,11 @@ CYBOZU_TEST_AUTO(bbsCommit)
 	const size_t nonceSize = strlen(nonce);
 	const size_t n = 4;
 	bbs::Params params;
-	params.setup(n);
+	CYBOZU_TEST_ASSERT(params.setup(n));
 	bbs::SecretKey sec;
 	bbs::PublicKey pub;
-	sec.init();
-	sec.getPublicKey(pub, params);
+	CYBOZU_TEST_ASSERT(sec.init());
+	CYBOZU_TEST_ASSERT(sec.getPublicKey(pub, params));
 	std::vector<F> m(n);
 	F s;
 	for (size_t i = 0; i < n; i++) m[i].setByCSPRNG();
@@ -518,7 +606,7 @@ CYBOZU_TEST_AUTO(bbsCommit)
 	G C;
 	CYBOZU_TEST_ASSERT(params.commit(C, m.data(), n, s));
 	bbs::Signature sig;
-	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, pub, C));
 	// all the pairs of the disjoint sets (disclosed, committed) where the committed set is not empty
 	size_t count = 0;
 	for (size_t dmask = 0; dmask < (size_t(1) << n); dmask++) {
@@ -547,25 +635,44 @@ CYBOZU_TEST_AUTO(bbsCommit)
 			count++;
 			G expected;
 			CYBOZU_TEST_ASSERT(hk.commit(expected, cm.data(), cn, t));
-			CYBOZU_TEST_ASSERT(prf.hasCommit);
+			CYBOZU_TEST_ASSERT(prf.hasCommit());
+			CYBOZU_TEST_EQUAL(prf.numHidden(), n - dn + 1);
+			CYBOZU_TEST_EQUAL(prf.data.size(), bbsGetProofComSize(uint32_t(n - dn + 1)));
 			CYBOZU_TEST_EQUAL(prf.commX, expected);
 			CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
 			// it is not a proof without the commitment
 			CYBOZU_TEST_ASSERT(!prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			{
+				bbs::Proof bad = prf;
+				bad.data.resize(prf.data.size() - 80);
+				bad.commX.clear();
+				CYBOZU_TEST_ASSERT(!bad.hasCommit());
+				CYBOZU_TEST_ASSERT(!bad.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			}
 			// the commitment of another value / another blinding factor
 			{
 				bbs::Proof bad = prf;
 				std::vector<F> cm2 = cm;
 				cm2[cn - 1] += 1;
+				G P;
+				// only the member is replaced
 				CYBOZU_TEST_ASSERT(hk.commit(bad.commX, cm2.data(), cn, t));
 				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
-				CYBOZU_TEST_ASSERT(hk.commit(bad.commX, cm.data(), cn, t + 1));
+				// the member and the bytes are replaced
+				CYBOZU_TEST_ASSERT(hk.commit(P, cm2.data(), cn, t));
+				setCommX(bad, P);
+				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+				CYBOZU_TEST_ASSERT(hk.commit(P, cm.data(), cn, t + 1));
+				setCommX(bad, P);
+				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+				setCommX(bad, prf.commX);
+				CYBOZU_TEST_ASSERT(bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
+				// the response of t, the response of the first hidden message
+				bad = prf;
+				bad.data[bad.data.size() - 1] ^= 1;
 				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
 				bad = prf;
-				bad.zt += 1;
-				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
-				bad = prf;
-				bad.zm[0] += 1;
+				bad.data[240 + 31] ^= 1;
 				CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
 			}
 			// another key, other indexes of the committed messages
@@ -624,8 +731,20 @@ CYBOZU_TEST_AUTO(bbsCommit)
 		bbs::Proof prf;
 		CYBOZU_TEST_ASSERT(prf.prove(params, pub, sig, m.data(), n, s, 0, 0, nonce, nonceSize));
 		CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
-		prf.hasCommit = true;
+		// the size of a proof with a commitment
+		prf.data.resize(prf.data.size() + 80);
+		CYBOZU_TEST_ASSERT(prf.hasCommit());
 		CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+		G zero;
+		zero.clear();
+		setCommX(prf, zero);
+		CYBOZU_TEST_ASSERT(!prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+		// the blinding factor of BBS can not be committed
+		const size_t sIdx[] = { n };
+		F t;
+		t.setByCSPRNG();
+		CYBOZU_TEST_ASSERT(!prf.proveWithCommitment(params, pub, sig, m.data(), n, s, 0, 0, nonce, nonceSize, hk, sIdx, 1, t));
+		CYBOZU_TEST_ASSERT(prf.data.empty());
 	}
 }
 
@@ -638,11 +757,11 @@ CYBOZU_TEST_AUTO(bbsRange)
 	const size_t nonceSize = strlen(nonce);
 	const size_t n = 3, bits = 27;
 	bbs::Params params;
-	params.setup(n);
+	CYBOZU_TEST_ASSERT(params.setup(n));
 	bbs::SecretKey sec;
 	bbs::PublicKey pub;
-	sec.init();
-	sec.getPublicKey(pub, params);
+	CYBOZU_TEST_ASSERT(sec.init());
+	CYBOZU_TEST_ASSERT(sec.getPublicKey(pub, params));
 	F m[n], s;
 	m[0].setByCSPRNG();
 	m[1] = 19800229;
@@ -651,7 +770,7 @@ CYBOZU_TEST_AUTO(bbsRange)
 	G C;
 	CYBOZU_TEST_ASSERT(params.commit(C, m, n, s));
 	bbs::Signature sig;
-	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C));
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, pub, C));
 	// the parameters of the predicate
 	CommitmentKey<G> hk;
 	hk.setup("mzkp.bbs.pred", 1);
@@ -690,6 +809,8 @@ CYBOZU_TEST_AUTO(bbsRange)
 		bbs::Proof bad = prf;
 		bad.commX = c2;
 		CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
+		setCommX(bad, c2);
+		CYBOZU_TEST_ASSERT(!bad.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
 	}
 	// the signed value is out of the range
 	{
@@ -706,11 +827,11 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 	const size_t nonceSize = strlen(nonce);
 	const size_t n = 5, hn = 3, bits = 27;
 	bbs::Params params;
-	params.setup(n);
+	CYBOZU_TEST_ASSERT(params.setup(n));
 	bbs::SecretKey sec;
 	bbs::PublicKey pub;
-	sec.init();
-	sec.getPublicKey(pub, params);
+	CYBOZU_TEST_ASSERT(sec.init());
+	CYBOZU_TEST_ASSERT(sec.getPublicKey(pub, params));
 	CommitmentKey<G> sub;
 	CYBOZU_TEST_ASSERT(!params.getSubKey(sub, n + 1));
 	CYBOZU_TEST_ASSERT(params.getSubKey(sub, hn));
@@ -726,12 +847,18 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 	G C, C2;
 	CYBOZU_TEST_ASSERT(sub.commit(C, m, hn, s));
 	bbs::Signature sig;
-	CYBOZU_TEST_ASSERT(!sig.blindSign(params, sec, C, m, n + 1));
-	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, C, m + hn, n - hn));
+	CYBOZU_TEST_ASSERT(!sig.blindSign(params, sec, pub, C, m, n + 1));
+	CYBOZU_TEST_ASSERT(sig.blindSign(params, sec, pub, C, m + hn, n - hn));
 	CYBOZU_TEST_ASSERT(sig.verify(params, pub, m, n, s));
-	CYBOZU_TEST_ASSERT(params.commit(C2, m, n, s));
-	CYBOZU_TEST_ASSERT(sig.verifyCommitted(params, pub, C2));
-	CYBOZU_TEST_ASSERT(!sig.verifyCommitted(params, pub, C));
+	{
+		// the signature of C without the messages of the issuer is that of the messages (m[0..hn), 0, ...)
+		bbs::Signature sig2;
+		CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, pub, C));
+		CYBOZU_TEST_ASSERT(!sig2.verify(params, pub, m, n, s));
+		F m2[n];
+		for (size_t j = 0; j < n; j++) m2[j] = j < hn ? m[j] : F(0);
+		CYBOZU_TEST_ASSERT(sig2.verify(params, pub, m2, n, s));
+	}
 	for (size_t i = 0; i < n; i++) {
 		F m2[n];
 		for (size_t j = 0; j < n; j++) m2[j] = m[j];
@@ -742,7 +869,7 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 	{
 		bbs::Signature sig2;
 		CYBOZU_TEST_ASSERT(params.commit(C2, m, n, s));
-		CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, C2, 0, 0));
+		CYBOZU_TEST_ASSERT(sig2.blindSign(params, sec, pub, C2, 0, 0));
 		CYBOZU_TEST_ASSERT(sig2.verify(params, pub, m, n, s));
 	}
 	// the ranges of m[1] and m[4]
@@ -813,3 +940,5 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 		CYBOZU_TEST_ASSERT(!s2.prove(pp, pk, hk, bad, t));
 	}
 }
+
+#endif // MZKP_CURVE == 3

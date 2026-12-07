@@ -1,7 +1,10 @@
 #include <mzkp/mzkp.hpp>
 #include <mzkp/jpki.hpp>
 #include <mzkp/hidden.hpp>
+// the BBS signature is available only for BLS12-381
+#if MZKP_CURVE == 3
 #include <mzkp/bbs.hpp>
+#endif
 #define CYBOZU_TEST_DISABLE_AUTO_RUN
 #include <cybozu/test.hpp>
 #include <cybozu/option.hpp>
@@ -1054,6 +1057,8 @@ CYBOZU_TEST_AUTO(predSetup)
 	CYBOZU_TEST_EQUAL(jpki::birthLimit(20261123, 20), 20061123u);
 }
 
+#if MZKP_CURVE == 3
+
 // the messages of BBS : the scalars of the attributes and the expiration date (YYYYMMDD) which the issuer sets
 
 /*
@@ -1074,10 +1079,9 @@ struct Issuer {
 	bool setup(const jpki::Param& _param, const KZGSRS *srs)
 	{
 		param = _param;
-		bp.setup(param.numScalars() + 1);
+		if (!bp.setup(param.numScalars() + 1)) return false;
 		if (!bp.getSubKey(hk, param.numScalars())) return false;
-		sec.init();
-		sec.getPublicKey(pub, bp);
+		if (!sec.init() || !sec.getPublicKey(pub, bp)) return false;
 		JpkiIssueCircuit vc(param);
 		if (!(srs ? pp.setupKZG(vc, *srs) : pp.setup(vc))) return false;
 		return S::setup(pk, vk, pp);
@@ -1099,7 +1103,7 @@ struct Issuer {
 		std::map<std::string, uint64_t>::const_iterator i = ledger.find(key);
 		if (i != ledger.end() && i->second >= today) return false;
 		const F e = expiry;
-		if (!sig.blindSign(bp, sec, C, &e, 1)) return false;
+		if (!sig.blindSign(bp, sec, pub, C, &e, 1)) return false;
 		ledger[key] = expiry;
 		return true;
 	}
@@ -1376,6 +1380,8 @@ CYBOZU_TEST_AUTO(bbs)
 	srs.setupInsecure(pp.keySize(false));
 	testBbs<HiddenInputSNARKKZG>("jpkiBbs(HyperKZG, addrChunks)", &srs, getChunkParam());
 }
+
+#endif // MZKP_CURVE == 3
 
 template<class S>
 void testSnark(const char *name, const KZGSRS *srs)

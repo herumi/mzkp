@@ -1,44 +1,43 @@
 #pragma once
 /**
 	@file
-	@brief the blind issuance of the BBS signature on BN254 for the commitment of HiddenInputSNARK
+	@brief the blind issuance of the BBS signature for the commitment of HiddenInputSNARK (BLS12-381 only)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	This is a prototype. It is not the ciphersuite of draft-irtf-cfrg-bbs-signatures (BLS12-381) and is not compatible with mcl/bbs.hpp.
-	The security of BN254 is about 100 bits.
+	This is a thin layer on mcl/bbs.h (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256).
+	Link libmclbbs384_256.a of mcl. The other curves are not supported.
 
-	the parameters : H_0, ..., H_{L-1}, Q, P1 in G1 and P2 in G2 derived from labels (nobody knows their discrete logarithms)
-	the secret key x, the public key X = x P2
+	The messages of a signature are (m[0], ..., m[L-1], s) : L messages of the application and the blinding factor s of the holder,
+	which is the last message of BBS and is never disclosed. The header of BBS is not used.
+	the parameters : H_j = the generator of BBS for m[j] (j < L) and Q = that for s
 	the commitment of the messages m[0..L) with the blinding factor s :
 	  C = sum_j m[j] H_j + s Q (= Params::key.commit(m, s), the same form as commX of HiddenInputSNARK)
-	blindSign : the issuer takes a random e and A = (1 / (x + e)) (P1 + C). The signature is (A, e).
+	blindSign : the signature of the spec for (m, s) made from C (bbsSignCommitment of mcl).
 	  The issuer can add its own messages (e.g. the expiration date) to the last generators :
 	  the holder commits the first messages by Params::getSubKey and the issuer signs C + sum_k im[k] H_{L - n + k}.
-	verify : e(A, X + e P2) = e(P1 + C, P2). The holder keeps (A, e, s) and the messages.
+	verify : Verify of the spec for (m, s). The holder keeps the signature, s and the messages.
 
 	The issuer must be convinced that the prover knows the opening of C before blindSign
 	(HiddenInputSNARK::verify shows it together with the statement of the circuit on the messages).
 
-	Proof : the proof of the knowledge of a signature which discloses a subset of the messages (the same form as ProofGen of the draft).
-	  B = P1 + C. The prover takes random r1, r2 and
-	    D = r2 B, Abar = r1 r2 A, Bbar = r1 D - e Abar (= x Abar)
-	  and proves the knowledge of (e, r1, r3 = 1 / r2, s, the hidden messages) such that
-	    Bbar = r1 D - e Abar,
-	    P1 + sum_{disclosed} m[i] H_i = r3 D - s Q - sum_{hidden} m[j] H_j
-	  by the Schnorr protocol with the Fiat-Shamir challenge, which absorbs the parameters, the public key,
-	  the disclosed messages and the nonce of the verifier.
-	  The verifier checks them and e(Abar, X) = e(Bbar, P2).
-	  s is always hidden. Two proofs of the same signature are not linkable.
+	Proof : ProofGen of the spec which discloses a subset of m. The nonce of the verifier is the presentation header.
+	  Proof::data is the proof of the spec, so ProofVerify of another implementation of the spec (e.g. bbs-wasm) accepts it
+	  for L + 1 messages with the empty header and the scalars of the disclosed messages.
+	  Two proofs of the same signature are not linkable.
 
 	Proof with a commitment (proveWithCommitment) : some hidden messages m[com[k]] are also committed by another key hk,
 	    commX = sum_k m[com[k]] hk.gen[k] + t hk.h,
-	  and the Schnorr protocol proves the knowledge of the opening of commX with the same responses for these messages,
-	  so commX commits the signed messages. commX is given to HiddenInputSNARK (the same hk, rX = t)
-	  to prove a statement on the hidden messages (e.g. the range of the date of birth).
+	  and the proof shows that commX commits the signed messages (bbsProofGenCom of mcl, an extension of the spec).
+	  commX is given to HiddenInputSNARK (the same hk, rX = t) to prove a statement on the hidden messages (e.g. the range of the date of birth).
+	  Nobody may know a linear relation among the generators of hk (CommitmentKey::setup derives them from a label).
 */
 #include <mzkp/r1cs.hpp>
+#if MZKP_CURVE != 3
+	#error "mzkp/bbs.hpp supports only BLS12-381 (MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256)"
+#endif
+#include <mcl/bbs.h>
 
 namespace mzkp {
 
@@ -48,21 +47,58 @@ typedef mcl::Fr Fr;
 typedef mcl::G1 G1;
 typedef mcl::G2 G2;
 
+namespace local {
+
+// the classes of mcl and the structures of the C API have the same layout (see src/cast.hpp of mcl)
+inline const mclBnFr *cast(const Fr *p) { return reinterpret_cast<const mclBnFr*>(p); }
+inline const mclBnG1 *cast(const G1 *p) { return reinterpret_cast<const mclBnG1*>(p); }
+inline mclBnG1 *cast(G1 *p) { return reinterpret_cast<mclBnG1*>(p); }
+inline Fr *cast(mclBnFr *p) { return reinterpret_cast<Fr*>(p); }
+inline G1 *cast(mclBnG1 *p) { return reinterpret_cast<G1*>(p); }
+inline G2 *cast(mclBnG2 *p) { return reinterpret_cast<G2*>(p); }
+
+// idx[0..n) must be strictly increasing and less than limit
+inline bool toU32(std::vector<uint32_t>& out, const size_t *idx, size_t n, size_t limit)
+{
+	if (n > limit) return false;
+	out.resize(n);
+	for (size_t i = 0; i < n; i++) {
+		if (idx[i] >= limit) return false;
+		if (i > 0 && idx[i - 1] >= idx[i]) return false;
+		out[i] = uint32_t(idx[i]);
+	}
+	return true;
+}
+
+// the size of the proof of the spec without the undisclosed messages : Abar, Bbar, D, e^, r1^, r3^, c
+const size_t FIXED_PROOF_SIZE = 48 * 3 + 32 * 4;
+// commX and the response of t
+const size_t COM_EXT_SIZE = 48 + 32;
+
+} // bbs::local
+
 struct Params {
 	CommitmentKey<G1> key; // key.gen[j] = H_j, key.h = Q
-	G1 P1;
-	G2 P2;
-	// numMsg : the number of the messages
-	// return false if the derivation of a generator fails (see CommitmentKey::setup)
-	bool setup(size_t numMsg, const char *label = "mzkp.bbs")
+	/*
+		numMsg : the number of the messages (without the blinding factor)
+		It calls bbsInit of mcl, which keeps the generators in global variables :
+		call it after mzkp::init and do not call it while other threads use mcl. bbsTerm is not called.
+		return false if bbsInit fails
+	*/
+	bool setup(size_t numMsg)
 	{
-		const std::string s(label);
-		if (!key.setup((s + ".gen").c_str(), numMsg)) return false;
-		CommitmentKey<G1> t;
-		if (!t.setup((s + ".P1").c_str(), 0)) return false;
-		P1 = t.h;
-		const std::string l2 = s + ".P2";
-		mcl::hashAndMapToG2(P2, l2.data(), l2.size());
+		key.gen.clear();
+		key.h.clear();
+		key.kzgG2.clear();
+		if (numMsg >= 0xffffffff) return false;
+		// bbsInit sets the max number of the messages, so it must not be decreased for the other Params
+		size_t& maxN = maxMsgN();
+		if (numMsg + 1 > maxN) maxN = numMsg + 1;
+		if (!bbsInit(BBS_BLS12381_SHA256, uint32_t(maxN))) return false;
+		std::vector<G1> H(numMsg + 1);
+		if (!bbsGetGenerators(0, local::cast(H.data()), uint32_t(numMsg + 1))) return false;
+		key.gen.assign(H.begin(), H.begin() + numMsg);
+		key.h = H[numMsg];
 		return true;
 	}
 	size_t numMsg() const { return key.size(); }
@@ -80,6 +116,12 @@ struct Params {
 		hk.h = key.h;
 		return true;
 	}
+private:
+	static size_t& maxMsgN()
+	{
+		static size_t n = 0;
+		return n;
+	}
 };
 
 struct PublicKey {
@@ -88,12 +130,33 @@ struct PublicKey {
 
 struct SecretKey {
 	Fr x;
-	void init() { x.setByCSPRNG(); }
-	void getPublicKey(PublicKey& pub, const Params& params) const
+	// Params::setup must be called in advance
+	bool init()
 	{
-		G2::mul(pub.X, params.P2, x);
+		bbsSecretKey sec;
+		if (!bbsInitSecretKey(&sec)) return false;
+		x = *local::cast(&sec.v);
+		return true;
+	}
+	bool getPublicKey(PublicKey& pub, const Params&) const
+	{
+		bbsSecretKey sec;
+		bbsPublicKey t;
+		*local::cast(&sec.v) = x;
+		if (!bbsGetPublicKey(&t, &sec)) return false;
+		pub.X = *local::cast(&t.v);
+		return true;
 	}
 };
+
+namespace local {
+
+inline void set(bbsPublicKey& out, const PublicKey& pub)
+{
+	*cast(&out.v) = pub.X;
+}
+
+} // bbs::local
 
 struct Signature {
 	G1 A;
@@ -101,157 +164,112 @@ struct Signature {
 	/*
 		the signature of the committed messages C by the issuer
 		The caller must have verified that the prover knows the opening of C.
+		The signature is deterministic (e is the hash of the secret key, C and the parameters).
 	*/
-	bool blindSign(const Params& params, const SecretKey& sec, const G1& C)
+	bool blindSign(const Params& params, const SecretKey& sec, const PublicKey& pub, const G1& C)
 	{
-		if (!C.isValid()) return false;
-		Fr t;
-		do {
-			e.setByCSPRNG();
-			t = sec.x + e;
-		} while (t.isZero());
-		Fr::inv(t, t);
-		G1 B = params.P1 + C;
-		G1::mul(A, B, t);
-		return !A.isZero();
+		return blindSign(params, sec, pub, C, 0, 0);
 	}
 	/*
 		the signature of (the messages committed by C, im[0..n))
 		C is the commitment of the first numMsg() - n messages by Params::getSubKey and im are the messages which the issuer sets.
 	*/
-	bool blindSign(const Params& params, const SecretKey& sec, const G1& C, const Fr *im, size_t n)
+	bool blindSign(const Params& params, const SecretKey& sec, const PublicKey& pub, const G1& C, const Fr *im, size_t n)
 	{
 		const size_t L = params.numMsg();
-		if (n > L || !C.isValid()) return false;
-		G1 C2 = C, t;
-		for (size_t k = 0; k < n; k++) {
-			G1::mul(t, params.key.gen[L - n + k], im[k]);
-			C2 += t;
-		}
-		return blindSign(params, sec, C2);
-	}
-	// verify for the commitment C of the messages
-	bool verifyCommitted(const Params& params, const PublicKey& pub, const G1& C) const
-	{
-		if (!A.isValid() || A.isZero() || !C.isValid()) return false;
-		// e(A, X + e P2) e(-(P1 + C), P2) = 1
-		G2 Q;
-		G2::mul(Q, params.P2, e);
-		Q += pub.X;
-		G1 Ps[2];
-		G2 Qs[2];
-		Ps[0] = A;
-		Qs[0] = Q;
-		Ps[1] = params.P1 + C;
-		G1::neg(Ps[1], Ps[1]);
-		Qs[1] = params.P2;
-		mcl::GT f;
-		mcl::millerLoopVec(f, Ps, Qs, 2);
-		mcl::finalExp(f, f);
-		return f.isOne();
+		if (n > L) return false;
+		std::vector<uint32_t> idxs(n);
+		for (size_t k = 0; k < n; k++) idxs[k] = uint32_t(L - n + k);
+		bbsSecretKey csec;
+		bbsPublicKey cpub;
+		bbsSignature sig;
+		*local::cast(&csec.v) = sec.x;
+		local::set(cpub, pub);
+		if (!bbsSignCommitment(&sig, &csec, &cpub, 0, 0, local::cast(&C), uint32_t(L + 1), local::cast(im), idxs.data(), uint32_t(n))) return false;
+		A = *local::cast(&sig.A);
+		e = *local::cast(&sig.e);
+		return true;
 	}
 	// verify for the messages m[0..n) and the blinding factor s
 	bool verify(const Params& params, const PublicKey& pub, const Fr *m, size_t n, const Fr& s) const
 	{
-		G1 C;
-		if (!params.commit(C, m, n, s)) return false;
-		return verifyCommitted(params, pub, C);
+		if (n != params.numMsg()) return false;
+		if (!A.isValid() || A.isZero()) return false;
+		std::vector<Fr> ms(m, m + n);
+		ms.push_back(s);
+		bbsPublicKey cpub;
+		bbsSignature sig;
+		local::set(cpub, pub);
+		get(sig);
+		return bbsVerifyFr(&sig, &cpub, 0, 0, local::cast(ms.data()), uint32_t(n + 1));
+	}
+	void get(bbsSignature& sig) const
+	{
+		*local::cast(&sig.A) = A;
+		*local::cast(&sig.e) = e;
 	}
 };
 
 struct Proof {
-	G1 Abar, Bbar, D;
-	Fr c; // the challenge
-	Fr ze, zr1, zr3, zs; // the responses
-	std::vector<Fr> zm; // the responses of the hidden messages (in the increasing order of the index)
-	bool hasCommit; // made by proveWithCommitment
-	G1 commX; // the commitment of some hidden messages
-	Fr zt; // the response of the blinding factor of commX
-	Proof() : hasCommit(false)
+	/*
+		a proof of the spec for the numMsg() + 1 messages, followed by (commX, the response of t) if it is made by proveWithCommitment
+		The two forms are distinguished by the size.
+	*/
+	std::vector<uint8_t> data;
+	G1 commX; // the commitment of some hidden messages (the same value as that in data). zero if hasCommit() is false
+	Proof()
 	{
 		commX.clear();
-		zt.clear();
+	}
+	// made by proveWithCommitment
+	bool hasCommit() const
+	{
+		return data.size() >= local::FIXED_PROOF_SIZE + local::COM_EXT_SIZE && (data.size() - local::FIXED_PROOF_SIZE) % 32 == local::COM_EXT_SIZE % 32;
+	}
+	// the number of the undisclosed messages (with the blinding factor) or size_t(-1) if the size of data is invalid
+	size_t numHidden() const
+	{
+		const size_t ext = hasCommit() ? local::COM_EXT_SIZE : 0;
+		if (data.size() < local::FIXED_PROOF_SIZE + ext) return size_t(-1);
+		const size_t n = data.size() - local::FIXED_PROOF_SIZE - ext;
+		if (n % 32) return size_t(-1);
+		return n / 32;
 	}
 private:
-	// disc[0..discN) must be strictly increasing and less than n
-	static bool isValidIndex(const size_t *disc, size_t discN, size_t n)
+	// disc[0..discN) are valid indexes of the messages and the size of data fits them
+	bool isValidSize(const Params& params, size_t discN) const
 	{
-		if (discN > n) return false;
-		for (size_t i = 0; i < discN; i++) {
-			if (disc[i] >= n) return false;
-			if (i > 0 && disc[i - 1] >= disc[i]) return false;
-		}
-		return true;
+		const size_t U = numHidden();
+		return U != size_t(-1) && discN <= params.numMsg() && U == params.numMsg() + 1 - discN;
 	}
-	static void updatePoint(cybozu::Sha256& h, const G1& P)
+	// com[0..comN) must be strictly increasing, less than numMsg and not in disc
+	static bool toComIdx(std::vector<uint32_t>& out, const size_t *com, size_t comN, const std::vector<uint32_t>& disc, size_t numMsg)
 	{
-		uint8_t buf[128];
-		const size_t n = P.serialize(buf, sizeof(buf));
-		h.update(buf, n);
-	}
-	static void updateU64(cybozu::Sha256& h, uint64_t v)
-	{
-		h.update(&v, sizeof(v));
-	}
-	// the challenge
-	static void makeChallenge(Fr& c, const Params& params, const PublicKey& pub, const G1& Abar, const G1& Bbar, const G1& D, const G1& T1, const G1& T2,
-		const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize,
-		const CommitmentKey<G1> *hk = 0, const size_t *com = 0, size_t comN = 0, const G1 *commX = 0, const G1 *T3 = 0)
-	{
-		cybozu::Sha256 h;
-		h.update("mzkp.bbs.proof", 14);
-		params.key.update(h);
-		updatePoint(h, params.P1);
-		uint8_t buf[256];
-		size_t n = params.P2.serialize(buf, sizeof(buf));
-		h.update(buf, n);
-		n = pub.X.serialize(buf, sizeof(buf));
-		h.update(buf, n);
-		updatePoint(h, Abar);
-		updatePoint(h, Bbar);
-		updatePoint(h, D);
-		updatePoint(h, T1);
-		updatePoint(h, T2);
-		updateU64(h, discN);
-		for (size_t i = 0; i < discN; i++) {
-			updateU64(h, disc[i]);
-			n = discMsg[i].serialize(buf, sizeof(buf));
-			h.update(buf, n);
-		}
-		updateU64(h, hk ? 1 : 0);
-		if (hk) {
-			hk->update(h);
-			updateU64(h, comN);
-			for (size_t i = 0; i < comN; i++) updateU64(h, com[i]);
-			updatePoint(h, *commX);
-			updatePoint(h, *T3);
-		}
-		updateU64(h, nonceSize);
-		uint8_t md[32];
-		h.digest(md, sizeof(md), nonce, nonceSize);
-		md[31] &= HASH_TOP_MASK;
-		bool b;
-		c.setArray(&b, md, 32);
-		assert(b); (void)b;
-	}
-	// P = a D - b Abar
-	static void lin2(G1& P, const G1& D, const Fr& a, const G1& Abar, const Fr& b)
-	{
-		G1 t;
-		G1::mul(P, D, a);
-		G1::mul(t, Abar, b);
-		P -= t;
-	}
-	// com[0..comN) must be strictly increasing, less than n and not in disc
-	static bool isValidCommitIndex(const size_t *com, size_t comN, const size_t *disc, size_t discN, size_t n)
-	{
-		if (comN == 0 || !isValidIndex(com, comN, n)) return false;
+		if (comN == 0 || !local::toU32(out, com, comN, numMsg)) return false;
 		for (size_t i = 0; i < comN; i++) {
-			for (size_t j = 0; j < discN; j++) {
-				if (com[i] == disc[j]) return false;
+			for (size_t j = 0; j < disc.size(); j++) {
+				if (out[i] == disc[j]) return false;
 			}
 		}
 		return true;
+	}
+	// gens = hk.gen[0..comN) and hk.h
+	static void getComGens(std::vector<G1>& gens, const CommitmentKey<G1>& hk)
+	{
+		gens.assign(hk.gen.begin(), hk.gen.end());
+		gens.push_back(hk.h);
+	}
+	// data has the same commX
+	bool hasSameCommX() const
+	{
+		uint8_t buf[48];
+		if (commX.serialize(buf, sizeof(buf)) != sizeof(buf)) return false;
+		return memcmp(buf, data.data() + data.size() - local::COM_EXT_SIZE, sizeof(buf)) == 0;
+	}
+	void clear()
+	{
+		data.clear();
+		commX.clear();
 	}
 public:
 	/*
@@ -273,205 +291,103 @@ public:
 		const size_t *disc, size_t discN, const void *nonce, size_t nonceSize,
 		const CommitmentKey<G1>& hk, const size_t *com, size_t comN, const Fr& t)
 	{
-		if (comN != hk.size() || !isValidCommitIndex(com, comN, disc, discN, n)) return false;
+		if (comN != hk.size()) {
+			clear();
+			return false;
+		}
 		return proveInternal(params, pub, sig, m, n, s, disc, discN, nonce, nonceSize, &hk, com, comN, &t);
 	}
 	// verify the proof made by prove
 	bool verify(const Params& params, const PublicKey& pub, const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize) const
 	{
-		if (hasCommit) return false;
-		return verifyInternal(params, pub, discMsg, disc, discN, nonce, nonceSize, 0, 0, 0);
+		if (hasCommit()) return false;
+		std::vector<uint32_t> d;
+		if (!local::toU32(d, disc, discN, params.numMsg()) || !isValidSize(params, discN)) return false;
+		bbsPublicKey cpub;
+		local::set(cpub, pub);
+		return bbsProofVerifyFr(&cpub, data.data(), data.size(), 0, 0, static_cast<const uint8_t*>(nonce), nonceSize, local::cast(discMsg), d.data(), uint32_t(discN));
 	}
 	// verify the proof made by proveWithCommitment (commX is that of the proof)
 	bool verifyWithCommitment(const Params& params, const PublicKey& pub, const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize,
 		const CommitmentKey<G1>& hk, const size_t *com, size_t comN) const
 	{
-		if (!hasCommit) return false;
-		const size_t n = params.numMsg();
-		if (comN != hk.size() || !isValidIndex(disc, discN, n) || !isValidCommitIndex(com, comN, disc, discN, n)) return false;
-		if (!commX.isValid()) return false;
-		return verifyInternal(params, pub, discMsg, disc, discN, nonce, nonceSize, &hk, com, comN);
+		if (!hasCommit()) return false;
+		std::vector<uint32_t> d, c;
+		if (!local::toU32(d, disc, discN, params.numMsg()) || !isValidSize(params, discN)) return false;
+		if (comN != hk.size() || !toComIdx(c, com, comN, d, params.numMsg())) return false;
+		// the verifier gives this->commX to the other proof system, so it must be that of data
+		if (!hasSameCommX()) return false;
+		std::vector<G1> gens;
+		getComGens(gens, hk);
+		bbsPublicKey cpub;
+		local::set(cpub, pub);
+		return bbsProofVerifyCom(&cpub, data.data(), data.size(), 0, 0, static_cast<const uint8_t*>(nonce), nonceSize, local::cast(discMsg), d.data(), uint32_t(discN), local::cast(gens.data()), c.data(), uint32_t(comN));
 	}
 private:
 	bool proveInternal(const Params& params, const PublicKey& pub, const Signature& sig, const Fr *m, size_t n, const Fr& s,
 		const size_t *disc, size_t discN, const void *nonce, size_t nonceSize,
 		const CommitmentKey<G1> *hk, const size_t *com, size_t comN, const Fr *pt)
 	{
-		if (n != params.numMsg() || !isValidIndex(disc, discN, n)) return false;
-		G1 C;
-		if (!params.commit(C, m, n, s)) return false;
-		const G1 B = params.P1 + C;
-		Fr r1, r2, r3;
-		do {
-			r1.setByCSPRNG();
-		} while (r1.isZero());
-		do {
-			r2.setByCSPRNG();
-		} while (r2.isZero());
-		Fr::inv(r3, r2);
-		G1::mul(D, B, r2);
-		G1::mul(Abar, sig.A, r1 * r2);
-		lin2(Bbar, D, r1, Abar, sig.e);
-		// the commitments of the Schnorr protocol
-		Fr te, tr1, tr3, ts;
-		te.setByCSPRNG();
-		tr1.setByCSPRNG();
-		tr3.setByCSPRNG();
-		ts.setByCSPRNG();
-		const size_t hidN = n - discN;
-		std::vector<Fr> tm(hidN), discMsg(discN);
-		std::vector<size_t> hid(hidN);
-		for (size_t i = 0, d = 0, k = 0; i < n; i++) {
-			if (d < discN && disc[d] == i) {
-				discMsg[d++] = m[i];
-			} else {
-				hid[k] = i;
-				tm[k++].setByCSPRNG();
-			}
-		}
-		G1 T1, T2, t;
-		lin2(T1, D, tr1, Abar, te);
-		lin2(T2, D, tr3, params.key.h, ts);
-		for (size_t k = 0; k < hidN; k++) {
-			G1::mul(t, params.key.gen[hid[k]], tm[k]);
-			T2 -= t;
-		}
-		hasCommit = hk != 0;
-		commX.clear();
-		zt.clear();
+		clear();
+		std::vector<uint32_t> d, c;
+		if (n != params.numMsg() || !local::toU32(d, disc, discN, n)) return false;
+		if (hk && !toComIdx(c, com, comN, d, n)) return false;
+		// the messages of BBS : m and s
+		std::vector<Fr> ms(m, m + n);
+		ms.push_back(s);
+		const uint32_t msgN = uint32_t(n + 1);
+		const uint32_t U = uint32_t(n + 1 - discN);
+		bbsPublicKey cpub;
+		bbsSignature csig;
+		local::set(cpub, pub);
+		sig.get(csig);
+		const uint8_t *ph = static_cast<const uint8_t*>(nonce);
+		bool ok;
 		if (hk) {
-			// commX and T3 = sum_k tm[com[k]] hk.gen[k] + tt hk.h
-			std::vector<Fr> cm(comN), ctm(comN);
-			for (size_t i = 0, k = 0; i < comN; i++) {
-				while (hid[k] != com[i]) k++;
-				cm[i] = m[com[i]];
-				ctm[i] = tm[k];
-			}
-			Fr tt;
-			tt.setByCSPRNG();
-			G1 T3;
-			if (!hk->commit(commX, cm.data(), comN, *pt)) return false;
-			if (!hk->commit(T3, ctm.data(), comN, tt)) return false;
-			makeChallenge(c, params, pub, Abar, Bbar, D, T1, T2, discMsg.data(), disc, discN, nonce, nonceSize, hk, com, comN, &commX, &T3);
-			zt = tt + c * *pt;
+			std::vector<G1> gens;
+			getComGens(gens, *hk);
+			data.resize(bbsGetProofComSize(U));
+			ok = bbsProofGenCom(data.data(), data.size(), &cpub, &csig, 0, 0, ph, nonceSize, local::cast(ms.data()), msgN, d.data(), uint32_t(discN), local::cast(gens.data()), c.data(), uint32_t(comN), local::cast(pt)) == data.size();
+			ok = ok && bbsGetProofComCommitment(local::cast(&commX), data.data(), data.size());
 		} else {
-			makeChallenge(c, params, pub, Abar, Bbar, D, T1, T2, discMsg.data(), disc, discN, nonce, nonceSize);
+			data.resize(bbsGetProofSize(U));
+			ok = bbsProofGenFr(data.data(), data.size(), &cpub, &csig, 0, 0, ph, nonceSize, local::cast(ms.data()), msgN, d.data(), uint32_t(discN)) == data.size();
 		}
-		ze = te + c * sig.e;
-		zr1 = tr1 + c * r1;
-		zr3 = tr3 + c * r3;
-		zs = ts + c * s;
-		zm.resize(hidN);
-		for (size_t k = 0; k < hidN; k++) zm[k] = tm[k] + c * m[hid[k]];
-		return true;
-	}
-	/*
-		verify the proof for the disclosed messages discMsg[i] of the index disc[i] (i < discN)
-	*/
-	bool verifyInternal(const Params& params, const PublicKey& pub, const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize,
-		const CommitmentKey<G1> *hk, const size_t *com, size_t comN) const
-	{
-		const size_t n = params.numMsg();
-		if (!isValidIndex(disc, discN, n) || zm.size() != n - discN) return false;
-		if (!Abar.isValid() || !Bbar.isValid() || !D.isValid() || Abar.isZero() || D.isZero()) return false;
-		// T1 = zr1 D - ze Abar - c Bbar
-		G1 T1, T2, t;
-		lin2(T1, D, zr1, Abar, ze);
-		G1::mul(t, Bbar, c);
-		T1 -= t;
-		// T2 = zr3 D - zs Q - sum_{hidden} zm[k] H_j - c (P1 + sum_{disclosed} m[i] H_i)
-		lin2(T2, D, zr3, params.key.h, zs);
-		G1 pubPart = params.P1;
-		std::vector<Fr> czm(comN); // the responses of the committed messages
-		for (size_t i = 0, d = 0, k = 0, j = 0; i < n; i++) {
-			if (d < discN && disc[d] == i) {
-				G1::mul(t, params.key.gen[i], discMsg[d++]);
-				pubPart += t;
-			} else {
-				if (j < comN && com[j] == i) czm[j++] = zm[k];
-				G1::mul(t, params.key.gen[i], zm[k++]);
-				T2 -= t;
-			}
-		}
-		G1::mul(t, pubPart, c);
-		T2 -= t;
-		Fr c2;
-		if (hk) {
-			// T3 = sum_k zm[com[k]] hk.gen[k] + zt hk.h - c commX
-			G1 T3;
-			if (!hk->commit(T3, czm.data(), comN, zt)) return false;
-			G1::mul(t, commX, c);
-			T3 -= t;
-			makeChallenge(c2, params, pub, Abar, Bbar, D, T1, T2, discMsg, disc, discN, nonce, nonceSize, hk, com, comN, &commX, &T3);
-		} else {
-			makeChallenge(c2, params, pub, Abar, Bbar, D, T1, T2, discMsg, disc, discN, nonce, nonceSize);
-		}
-		if (c != c2) return false;
-		// e(Abar, X) e(-Bbar, P2) = 1
-		G1 Ps[2];
-		G2 Qs[2];
-		Ps[0] = Abar;
-		Qs[0] = pub.X;
-		G1::neg(Ps[1], Bbar);
-		Qs[1] = params.P2;
-		mcl::GT f;
-		mcl::millerLoopVec(f, Ps, Qs, 2);
-		mcl::finalExp(f, f);
-		return f.isOne();
+		for (size_t i = 0; i < ms.size(); i++) ms[i].clear();
+		if (!ok) clear();
+		return ok;
 	}
 public:
 	bool operator==(const Proof& rhs) const
 	{
-		if (hasCommit != rhs.hasCommit || commX != rhs.commX || zt != rhs.zt) return false;
-		return Abar == rhs.Abar && Bbar == rhs.Bbar && D == rhs.D && c == rhs.c && ze == rhs.ze && zr1 == rhs.zr1 && zr3 == rhs.zr3 && zs == rhs.zs && zm == rhs.zm;
+		return data == rhs.data && commX == rhs.commX;
 	}
 	static constexpr uint32_t MAGIC = 0x7062766e; // "nvbp"
-	static constexpr uint32_t VERSION = 2;
+	static constexpr uint32_t VERSION = 3;
+	// MAGIC, VERSION, the size of data (8 bytes) and data
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
-		local::Writer w(buf, maxBufSize);
+		mzkp::local::Writer w(buf, maxBufSize);
 		w.writeU32(MAGIC);
 		w.writeU32(VERSION);
-		w.writeU32(hasCommit ? 1 : 0);
-		if (hasCommit) {
-			w.writeElem(commX);
-			w.writeElem(zt);
-		}
-		w.writeElem(Abar);
-		w.writeElem(Bbar);
-		w.writeElem(D);
-		w.writeElem(c);
-		w.writeElem(ze);
-		w.writeElem(zr1);
-		w.writeElem(zr3);
-		w.writeElem(zs);
-		w.writeVec(zm);
+		w.writeU64(data.size());
+		w.write(data.data(), data.size());
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
+	// The points and the scalars of data are checked by verify. commX is checked here.
 	size_t deserialize(const void *buf, size_t bufSize)
 	{
 		Proof t;
-		local::Reader r(buf, bufSize);
+		mzkp::local::Reader r(buf, bufSize);
 		if (r.readU32() != MAGIC) return 0;
 		if (r.readU32() != VERSION) return 0;
-		const uint32_t flag = r.readU32();
-		if (flag > 1) return 0;
-		t.hasCommit = flag == 1;
-		if (t.hasCommit) {
-			r.readElem(t.commX);
-			r.readElem(t.zt);
-		}
-		r.readElem(t.Abar);
-		r.readElem(t.Bbar);
-		r.readElem(t.D);
-		r.readElem(t.c);
-		r.readElem(t.ze);
-		r.readElem(t.zr1);
-		r.readElem(t.zr3);
-		r.readElem(t.zs);
-		r.readVec(t.zm);
+		const size_t n = r.readLen(1);
 		if (!r.ok) return 0;
+		t.data.resize(n);
+		if (n > 0 && !r.read(t.data.data(), n)) return 0;
+		if (t.numHidden() == size_t(-1)) return 0;
+		if (t.hasCommit() && !bbsGetProofComCommitment(local::cast(&t.commX), t.data.data(), t.data.size())) return 0;
 		*this = std::move(t);
 		return r.pos;
 	}
