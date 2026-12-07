@@ -35,15 +35,11 @@ inline mzkp::Groth16Proof *cast(mzkpGroth16Proof *p) { return reinterpret_cast<m
 template<class T, class Func>
 T guard(T err, const Func& f)
 {
-#ifndef CYBOZU_DONT_USE_EXCEPTION
 	try {
-#endif
 		return f();
-#ifndef CYBOZU_DONT_USE_EXCEPTION
 	} catch (...) {
 		return err;
 	}
-#endif
 }
 
 // new T and f(*p). delete it and return NULL if f returns false
@@ -54,15 +50,11 @@ T *create(const Func& f)
 		T *p = new(std::nothrow) T();
 		if (p == 0) return 0;
 		bool b = false;
-#ifndef CYBOZU_DONT_USE_EXCEPTION
 		try {
-#endif
 			b = f(*p);
-#ifndef CYBOZU_DONT_USE_EXCEPTION
 		} catch (...) {
 			b = false;
 		}
-#endif
 		if (!b) {
 			delete p;
 			return 0;
