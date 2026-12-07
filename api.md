@@ -321,17 +321,50 @@ mzkpGroth16Vk *vk = mzkpGroth16LoadVkFromZkey("circuit.zkey");
 int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16GetVkNumPublicSignals(vk));
 ```
 
-- `mzkpGroth16Init`
-- `mzkpGroth16LoadPkFromZkey`, `mzkpGroth16LoadPkFromZkeyBuf`, `mzkpGroth16DestroyPk`
-- `mzkpGroth16GetPk{NumWires,NumPublicSignals,DomainSize}`
-- `mzkpGroth16LoadVkFromZkey`, `mzkpGroth16LoadVkFromZkeyBuf`, `mzkpGroth16DestroyVk`, `mzkpGroth16GetVkNumPublicSignals`
-- `mzkpGroth16CreateVkFromJson`, `mzkpGroth16GetVkJson`: verification_key.json of snarkjs
-- `mzkpGroth16GetVkSerializedByteSize`, `mzkpGroth16SerializeVk`, `mzkpGroth16DeserializeVk`: the serialization of mcl, not a format of snarkjs
-- `mzkpGroth16LoadWtns`, `mzkpGroth16LoadWtnsBuf`: the wires of a `.wtns` file
-- `mzkpGroth16Prove`, `mzkpGroth16Verify`
-- `mzkpGroth16GetProofSerializedByteSize`, `mzkpGroth16SerializeProof`, `mzkpGroth16DeserializeProof`: 128 bytes for BN254, 192 bytes for BLS12-381
-- `mzkpGroth16GetProofJson`, `mzkpGroth16SetProofJson`: proof.json of snarkjs
-- `mzkpGroth16GetPublicJson`, `mzkpGroth16SetPublicJson`: public.json of snarkjs
+#### Initialization
+
+- `int mzkpGroth16Init(int compiledTimeVar)`: `mclBn_init` of the curve of the build (`MCL_BN_SNARK1` or `MCL_BLS12_381`). Give `MCLBN_COMPILED_TIME_VAR`. It returns 1 if success. In the build of the 2-cycle it calls `mzkpInit`, so the IVC of `mzkp/mzkp.h` can be used after it. It is not thread safe: do not call it while other functions are running.
+
+#### Keys
+
+`mzkpGroth16Pk` (the proving key) and `mzkpGroth16Vk` (the verifying key) are opaque handles. They are made by the Load / Create / Deserialize / Setup functions and destroyed by `mzkpGroth16DestroyPk` / `mzkpGroth16DestroyVk` (NULL is ignored).
+
+- `mzkpGroth16LoadPkFromZkey(path)`, `mzkpGroth16LoadPkFromZkeyBuf(buf, bufSize)`: the proving key of a `.zkey` file of snarkjs (version 1, groth16). The first one maps the file (it is not kept after the function returns), the second one reads the data of the file in a buffer. They return NULL if the file can not be read, is not a `.zkey` of the curve of the build or has an invalid point.
+- `mzkpGroth16GetPkNumWires(pk)`: the number of the wires including the wire 0 (the constant 1), which is the size of `z` of `mzkpGroth16Prove`.
+- `mzkpGroth16GetPkNumPublicSignals(pk)`, `mzkpGroth16GetVkNumPublicSignals(vk)`: the number of the public signals (the wires 1 .. numPublic), which is the size of `X` of `mzkpGroth16Verify`.
+- `mzkpGroth16GetPkDomainSize(pk)`: a power of two.
+- `mzkpGroth16LoadVkFromZkey(path)`, `mzkpGroth16LoadVkFromZkeyBuf(buf, bufSize)`: the verifying key of a `.zkey` file. They read only the header and the points of the public signals. They return NULL if error.
+- `mzkpGroth16CreateVkFromJson(str, size)`: the verifying key of the text `str[0 .. size)` of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`). It returns NULL if the text is not such a file of the curve of the build or a point is not valid.
+- `mzkpGroth16GetVkJson(buf, maxBufSize, vk)`: write the same text as snarkjs. See the rule of `mzkpGroth16GetProofJson`.
+- `mzkpGroth16GetVkSerializedByteSize(vk)`, `mzkpGroth16SerializeVk(buf, maxBufSize, vk)`, `mzkpGroth16DeserializeVk(buf, bufSize)`: the serialization of mcl (alpha1, beta2, gamma2, delta2, the number of IC, IC), which is not a format of snarkjs. Serialize returns the written size if success else 0. Deserialize returns NULL if the data is broken.
+
+#### Setup
+
+- `int mzkpGroth16SetupFromR1cs(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const char *path)`, `mzkpGroth16SetupFromR1csBuf(pk, vk, buf, bufSize)`: make the keys from a `.r1cs` file of Circom (version 1) with a random trapdoor, which is thrown away. This is for tests, benchmarks or a verifier who makes the keys for itself: there is no MPC ceremony, so the one who calls this function could have made a false proof if the trapdoor were kept. They return 1 if success, then `*pk` and `*vk` are the new keys (destroy them by the Destroy functions). They return 0 if the file is not a `.r1cs` of the scalar field of the build or it is broken (`*pk` and `*vk` are not changed).
+- `int mzkpGroth16SaveZkey(path, pk, vk)`: write the keys as a `.zkey` file of snarkjs (no contribution), which snarkjs and rapidsnark can read. `vk` must be the verifying key of `pk`. It returns 1 if success.
+
+```c
+mzkpGroth16Pk *pk;
+mzkpGroth16Vk *vk;
+if (mzkpGroth16SetupFromR1cs(&pk, &vk, "circuit.r1cs")) {
+	mzkpGroth16SaveZkey("circuit.zkey", pk, vk);
+}
+```
+
+#### Prove and verify
+
+- `mzkpGroth16LoadWtns(z, maxN, path)`, `mzkpGroth16LoadWtnsBuf(z, maxN, buf, bufSize)`: read the wires of a `.wtns` file of snarkjs (version 2) to `z[0 .. n)` where n is the number of the wires of the file (`z[0]` = 1). They return n if success, 0 if the file is not a `.wtns` of the scalar field of the build or n > `maxN`.
+- `mzkpGroth16Prove(proof, pk, z, n)`: make the proof of the wires `z[n]` (n = `mzkpGroth16GetPkNumWires(pk)`, `z[0]` = 1, the order of the `.wtns` file). It returns 1 if success, 0 if n or `z[0]` is wrong or the random source of the OS fails (`proof` is not changed). The R1CS is not checked: the proof is not valid if `z` does not satisfy it.
+- `mzkpGroth16Verify(vk, proof, X, n)`: verify the proof for the public signals `X[n]` (n = `mzkpGroth16GetVkNumPublicSignals(vk)`). It returns 1 if valid.
+
+#### Proof and public signals
+
+`mzkpGroth16Proof` is a struct of `mclBnG1 A`, `mclBnG2 B`, `mclBnG1 C` (pi_a, pi_b, pi_c of snarkjs).
+
+- `mzkpGroth16GetProofSerializedByteSize()`, `mzkpGroth16SerializeProof(buf, maxBufSize, proof)`, `mzkpGroth16DeserializeProof(proof, buf, bufSize)`: A, B, C by the serialization of mcl, 128 bytes for BN254 (32 + 64 + 32) and 192 bytes for BLS12-381 (48 + 96 + 48). Serialize returns the written size if success else 0. Deserialize returns the read size if success else 0 (the points are valid and not zero if it succeeds).
+- `mzkpGroth16GetProofJson(buf, maxBufSize, proof)`: proof.json of snarkjs / rapidsnark. It writes the text with the terminating NUL and returns its length (without the NUL). It returns 0 if `maxBufSize` <= the length. If `buf` is NULL, it only returns the length. `mzkpGroth16GetVkJson` and `mzkpGroth16GetPublicJson` follow the same rule.
+- `mzkpGroth16SetProofJson(proof, str, size)`: it returns 1 if success, 0 if `str[0 .. size)` is not the form of proof.json or a point is not valid.
+- `mzkpGroth16GetPublicJson(buf, maxBufSize, X, n)`, `mzkpGroth16SetPublicJson(X, n, str, size)`: public.json of snarkjs, an array of the decimal strings of the public signals such as `["35", "5"]`. Set reads the n values to `X` and returns 1 if success, 0 if the text is not such an array of n values.
 
 ## Samples
 

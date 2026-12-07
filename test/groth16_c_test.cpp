@@ -4,6 +4,7 @@
 #include <mzkp/groth16.h>
 #include <cybozu/test.hpp>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <string>
 #include <vector>
@@ -265,6 +266,94 @@ CYBOZU_TEST_AUTO(prove)
 	}
 	mzkpGroth16DestroyPk(pk);
 	mzkpGroth16DestroyVk(vk);
+}
+
+CYBOZU_TEST_AUTO(setup)
+{
+	mzkpGroth16Pk *pk = 0;
+	mzkpGroth16Vk *vk = 0;
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1csBuf(&pk, &vk, g_cubicR1cs, sizeof(g_cubicR1cs)), 1);
+	CYBOZU_TEST_ASSERT(pk != 0 && vk != 0);
+	if (pk == 0 || vk == 0) return;
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetPkNumWires(pk), NUM_WIRES);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetPkNumPublicSignals(pk), NUM_PUBLIC);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetVkNumPublicSignals(vk), NUM_PUBLIC);
+	mclBnFr z[NUM_WIRES];
+	CYBOZU_TEST_EQUAL(mzkpGroth16LoadWtnsBuf(z, NUM_WIRES, g_cubicWtns, sizeof(g_cubicWtns)), NUM_WIRES);
+	mzkpGroth16Proof proof;
+	CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&proof, pk, z, NUM_WIRES), 1);
+	CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &proof, z + 1, NUM_PUBLIC), 1);
+	// the keys are new: the key of the zkey of snarkjs rejects the proof
+	{
+		mzkpGroth16Vk *vk0 = mzkpGroth16LoadVkFromZkeyBuf(g_cubicZkey, sizeof(g_cubicZkey));
+		CYBOZU_TEST_ASSERT(vk0 != 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk0, &proof, z + 1, NUM_PUBLIC), 0);
+		mzkpGroth16DestroyVk(vk0);
+	}
+	// save and load
+	{
+		const char *dir = getenv("TMPDIR");
+		const std::string path = std::string(dir ? dir : "/tmp") + "/mzkp_groth16_c_test.zkey";
+		CYBOZU_TEST_EQUAL(mzkpGroth16SaveZkey(path.c_str(), pk, vk), 1);
+		mzkpGroth16Pk *pk2 = mzkpGroth16LoadPkFromZkey(path.c_str());
+		mzkpGroth16Vk *vk2 = mzkpGroth16LoadVkFromZkey(path.c_str());
+		CYBOZU_TEST_ASSERT(pk2 != 0 && vk2 != 0);
+		if (pk2 && vk2) {
+			mzkpGroth16Proof p;
+			CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&p, pk2, z, NUM_WIRES), 1);
+			CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk2, &p, z + 1, NUM_PUBLIC), 1);
+			CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &p, z + 1, NUM_PUBLIC), 1);
+			CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk2, &proof, z + 1, NUM_PUBLIC), 1);
+		}
+		mzkpGroth16DestroyPk(pk2);
+		mzkpGroth16DestroyVk(vk2);
+		// the same file by the path
+		{
+			const std::string r1csPath = std::string(dir ? dir : "/tmp") + "/mzkp_groth16_c_test.r1cs";
+			FILE *fp = fopen(r1csPath.c_str(), "wb");
+			CYBOZU_TEST_ASSERT(fp != 0);
+			if (fp) {
+				CYBOZU_TEST_EQUAL(fwrite(g_cubicR1cs, 1, sizeof(g_cubicR1cs), fp), sizeof(g_cubicR1cs));
+				fclose(fp);
+				mzkpGroth16Pk *pk3 = 0;
+				mzkpGroth16Vk *vk3 = 0;
+				CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1cs(&pk3, &vk3, r1csPath.c_str()), 1);
+				CYBOZU_TEST_ASSERT(pk3 != 0 && vk3 != 0);
+				if (pk3 && vk3) {
+					mzkpGroth16Proof p;
+					CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&p, pk3, z, NUM_WIRES), 1);
+					CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk3, &p, z + 1, NUM_PUBLIC), 1);
+					CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &p, z + 1, NUM_PUBLIC), 0);
+				}
+				mzkpGroth16DestroyPk(pk3);
+				mzkpGroth16DestroyVk(vk3);
+				remove(r1csPath.c_str());
+			}
+		}
+		CYBOZU_TEST_EQUAL(mzkpGroth16SaveZkey(0, pk, vk), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SaveZkey(path.c_str(), 0, vk), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SaveZkey(path.c_str(), pk, 0), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SaveZkey("/no-such-dir/a.zkey", pk, vk), 0);
+		remove(path.c_str());
+	}
+	mzkpGroth16DestroyPk(pk);
+	mzkpGroth16DestroyVk(vk);
+	// broken data, missing files: the pointers are not changed
+	{
+		mzkpGroth16Pk *p = 0;
+		mzkpGroth16Vk *v = 0;
+		CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1csBuf(&p, &v, 0, 0), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1csBuf(0, &v, g_cubicR1cs, sizeof(g_cubicR1cs)), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1csBuf(&p, 0, g_cubicR1cs, sizeof(g_cubicR1cs)), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1cs(&p, &v, 0), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1cs(&p, &v, "no-such-file.r1cs"), 0);
+		for (size_t n = 0; n < sizeof(g_cubicR1cs); n++) {
+			CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1csBuf(&p, &v, g_cubicR1cs, n), 0);
+		}
+		// a .wtns file is not a .r1cs file
+		CYBOZU_TEST_EQUAL(mzkpGroth16SetupFromR1csBuf(&p, &v, g_cubicWtns, sizeof(g_cubicWtns)), 0);
+		CYBOZU_TEST_ASSERT(p == 0 && v == 0);
+	}
 }
 
 /*

@@ -82,6 +82,28 @@ mclSize loadWtns(mclBnFr *z, mclSize maxN, const void *buf, mclSize bufSize)
 	return v.size();
 }
 
+int setup(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const void *buf, mclSize bufSize)
+{
+	mzkp::CircomR1CS r1cs;
+	if (!r1cs.load(buf, bufSize)) return 0;
+	mzkpGroth16Pk *p = new(std::nothrow) mzkpGroth16Pk();
+	mzkpGroth16Vk *v = new(std::nothrow) mzkpGroth16Vk();
+	bool b = false;
+	try {
+		b = p && v && mzkp::groth16Setup(p->pk, v->vk, r1cs.shape);
+	} catch (...) {
+		b = false;
+	}
+	if (!b) {
+		delete p;
+		delete v;
+		return 0;
+	}
+	*pk = p;
+	*vk = v;
+	return 1;
+}
+
 } // anonymous
 
 int mzkpGroth16Init(int compiledTimeVar)
@@ -180,6 +202,28 @@ mzkpGroth16Vk *mzkpGroth16DeserializeVk(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
 	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.deserialize(buf, bufSize) != 0; });
+}
+
+int mzkpGroth16SetupFromR1cs(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const char *path)
+{
+	if (pk == 0 || vk == 0 || path == 0) return 0;
+	return guard<int>(0, [&]() -> int {
+		int ret = 0;
+		mzkp::local::withMappedFile(path, [&](const void *buf, size_t size) { ret = setup(pk, vk, buf, size); return ret != 0; });
+		return ret;
+	});
+}
+
+int mzkpGroth16SetupFromR1csBuf(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const void *buf, mclSize bufSize)
+{
+	if (pk == 0 || vk == 0 || buf == 0) return 0;
+	return guard<int>(0, [&]() { return setup(pk, vk, buf, bufSize); });
+}
+
+int mzkpGroth16SaveZkey(const char *path, const mzkpGroth16Pk *pk, const mzkpGroth16Vk *vk)
+{
+	if (path == 0 || pk == 0 || vk == 0) return 0;
+	return guard<int>(0, [&]() -> int { return mzkp::groth16SaveZkey(path, pk->pk, vk->vk) ? 1 : 0; });
 }
 
 mclSize mzkpGroth16LoadWtns(mclBnFr *z, mclSize maxN, const char *path)
