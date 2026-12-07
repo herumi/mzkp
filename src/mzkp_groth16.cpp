@@ -87,7 +87,7 @@ mclSize loadWtns(mclBnFr *z, mclSize maxN, const void *buf, mclSize bufSize)
 int mzkpGroth16Init(int compiledTimeVar)
 {
 #if MCL_USE_GRUMPKIN != 0
-	if (!mzkpInit(compiledTimeVar)) return 0;
+	return mzkpInit(compiledTimeVar);
 #else
 	// mclBn_init checks compiledTimeVar (the layout of the C API)
 #if MZKP_CURVE == 1
@@ -95,9 +95,9 @@ int mzkpGroth16Init(int compiledTimeVar)
 #else
 	if (mclBn_init(MCL_BLS12_381, compiledTimeVar) != 0) return 0;
 #endif
-#endif
 	mzkp::registerMclParallelFor();
 	return 1;
+#endif
 }
 
 mzkpGroth16ProvingKey *mzkpGroth16ProvingKeyLoadZkey(const char *path)

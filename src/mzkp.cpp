@@ -138,6 +138,7 @@ int mzkpInit(int compiledTimeVar)
 	bool b;
 	mcl::initGrumpkin(&b);
 	if (!b) return 0;
+	mzkp::registerMclParallelFor();
 	return mzkp::initPoseidon() ? 1 : 0;
 }
 
