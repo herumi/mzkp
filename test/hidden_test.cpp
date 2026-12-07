@@ -392,7 +392,8 @@ CYBOZU_TEST_AUTO(bbsProof)
 				// data is a proof of the spec for (m, s) without the header where the nonce is the presentation header
 				bbsPublicKey cpub;
 				memcpy(&cpub.v, &pub.X, sizeof(cpub.v));
-				std::vector<uint32_t> d32(disc.begin(), disc.end());
+				std::vector<uint32_t> d32(dn);
+				for (size_t i = 0; i < dn; i++) d32[i] = uint32_t(disc[i]);
 				CYBOZU_TEST_ASSERT(bbsProofVerifyFr(&cpub, prf.data.data(), prf.data.size(), 0, 0, reinterpret_cast<const uint8_t*>(nonce), nonceSize, reinterpret_cast<const mclBnFr*>(dm.data()), d32.data(), uint32_t(dn)));
 			}
 			// the signature itself does not appear
