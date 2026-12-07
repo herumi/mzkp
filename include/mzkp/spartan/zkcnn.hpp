@@ -154,7 +154,7 @@ struct ZKCNNArgumentT {
 			const size_t n = snark.getSerializedByteSize();
 			w.writeU64(n);
 			if (w.buf) {
-				if (!w.ok || w.pos + n > w.max || snark.serialize(w.buf + w.pos, n) != n) {
+				if (!w.ok || w.pos + n > w.maxSize || snark.serialize(w.buf + w.pos, n) != n) {
 					w.ok = false;
 					return;
 				}

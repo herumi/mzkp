@@ -174,16 +174,16 @@ inline bool isFieldElem(const mcl::FpT<tag, bit>*) { return true; }
 */
 struct Writer {
 	uint8_t *buf;
-	size_t max;
+	size_t maxSize;
 	size_t pos;
 	bool ok;
 	bool skeleton;
-	Writer(void *_buf, size_t _max) : buf(static_cast<uint8_t*>(_buf)), max(_max), pos(0), ok(true), skeleton(false) {}
+	Writer(void *_buf, size_t _maxSize) : buf(static_cast<uint8_t*>(_buf)), maxSize(_maxSize), pos(0), ok(true), skeleton(false) {}
 	void write(const void *p, size_t n)
 	{
 		if (!ok) return;
 		if (buf) {
-			if (pos + n > max) {
+			if (pos + n > maxSize) {
 				ok = false;
 				return;
 			}
