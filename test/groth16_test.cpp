@@ -46,14 +46,14 @@ static bool readFile(std::string& s, const char *path)
 
 // the cubic circuit : y = x^3 + x + c, X = (y, c)
 struct Cubic {
-	Groth16VerifyingKey vk;
-	Groth16Proof proof;
+	groth16::VerifyingKey vk;
+	groth16::Proof proof;
 	std::vector<Fr> X;
 	bool load()
 	{
 		if (!vk.loadZkey(g_cubicZkey, sizeof(g_cubicZkey))) return false;
 		if (!proof.setJson(g_cubicProofJson, strlen(g_cubicProofJson))) return false;
-		return groth16SetPublicJson(X, g_cubicPublicJson, strlen(g_cubicPublicJson));
+		return groth16::setPublicJson(X, g_cubicPublicJson, strlen(g_cubicPublicJson));
 	}
 };
 
@@ -61,7 +61,7 @@ CYBOZU_TEST_AUTO(verify)
 {
 	Cubic c;
 	CYBOZU_TEST_ASSERT(c.load());
-	const Groth16VerifyingKey& vk = c.vk;
+	const groth16::VerifyingKey& vk = c.vk;
 	CYBOZU_TEST_EQUAL(vk.numPublic(), 2u);
 	CYBOZU_TEST_EQUAL(c.X.size(), 2u);
 	CYBOZU_TEST_EQUAL(c.X[0], 35);
@@ -91,7 +91,7 @@ CYBOZU_TEST_AUTO(verify)
 	}
 	// wrong proofs
 	{
-		Groth16Proof p = c.proof;
+		groth16::Proof p = c.proof;
 		G1::dbl(p.A, p.A);
 		CYBOZU_TEST_ASSERT(!vk.verify(p, c.X));
 		p = c.proof;
@@ -124,7 +124,7 @@ CYBOZU_TEST_AUTO(verify)
 		p = c.proof;
 		p.C.clear();
 		CYBOZU_TEST_ASSERT(!vk.verify(p, c.X));
-		CYBOZU_TEST_ASSERT(!vk.verify(Groth16Proof(), c.X));
+		CYBOZU_TEST_ASSERT(!vk.verify(groth16::Proof(), c.X));
 	}
 	// a point of the twist which is not in G2 (the order is not r)
 	{
@@ -146,14 +146,14 @@ CYBOZU_TEST_AUTO(verify)
 			}
 			x.a += 1;
 		}
-		Groth16Proof p = c.proof;
+		groth16::Proof p = c.proof;
 		p.B = Q;
 		CYBOZU_TEST_ASSERT(!p.isValid());
 		CYBOZU_TEST_ASSERT(!vk.verify(p, c.X));
 	}
 	// a key of another circuit / broken keys
 	{
-		Groth16VerifyingKey vk2 = vk;
+		groth16::VerifyingKey vk2 = vk;
 		std::swap(vk2.gamma2, vk2.delta2);
 		vk2.update();
 		CYBOZU_TEST_ASSERT(!vk2.verify(c.proof, c.X));
@@ -164,7 +164,7 @@ CYBOZU_TEST_AUTO(verify)
 		G1::dbl(vk2.alpha1, vk2.alpha1);
 		vk2.update();
 		CYBOZU_TEST_ASSERT(!vk2.verify(c.proof, c.X));
-		Groth16VerifyingKey empty;
+		groth16::VerifyingKey empty;
 		CYBOZU_TEST_ASSERT(!empty.verify(c.proof, c.X));
 		CYBOZU_TEST_ASSERT(!empty.verify(c.proof, c.X.data(), 0));
 	}
@@ -178,10 +178,10 @@ CYBOZU_TEST_AUTO(serialize)
 	{
 		uint8_t buf[256];
 		const size_t n = c.proof.serialize(buf, sizeof(buf));
-		CYBOZU_TEST_EQUAL(n, Groth16Proof::getSerializedSize());
+		CYBOZU_TEST_EQUAL(n, groth16::Proof::getSerializedSize());
 		CYBOZU_TEST_EQUAL(n, BASE_BYTE * 4);
 		CYBOZU_TEST_EQUAL(c.proof.serialize(buf, n - 1), 0u);
-		Groth16Proof p;
+		groth16::Proof p;
 		CYBOZU_TEST_EQUAL(p.deserialize(buf, n), n);
 		CYBOZU_TEST_ASSERT(p.A == c.proof.A && p.B == c.proof.B && p.C == c.proof.C);
 		CYBOZU_TEST_ASSERT(c.vk.verify(p, c.X));
@@ -196,7 +196,7 @@ CYBOZU_TEST_AUTO(serialize)
 	{
 		const std::string s = c.proof.getJson();
 		CYBOZU_TEST_EQUAL(s + "\n", g_cubicProofJson); // the same text as snarkjs
-		Groth16Proof p;
+		groth16::Proof p;
 		CYBOZU_TEST_ASSERT(p.setJson(s));
 		CYBOZU_TEST_ASSERT(p.A == c.proof.A && p.B == c.proof.B && p.C == c.proof.C);
 		// a truncated text (the part after the value of pi_c is not read)
@@ -223,7 +223,7 @@ CYBOZU_TEST_AUTO(serialize)
 		const char *ok[] = { "[]", " [ ] ", "[\"0\"]", "[\"1\",\"2\",\"3\"]", "[\n \"35\",\n \"5\"\n]\n" };
 		const size_t okN[] = { 0, 0, 1, 3, 2 };
 		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(ok); i++) {
-			CYBOZU_TEST_ASSERT(groth16SetPublicJson(X, ok[i], strlen(ok[i])));
+			CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, ok[i], strlen(ok[i])));
 			CYBOZU_TEST_EQUAL(X.size(), okN[i]);
 		}
 		CYBOZU_TEST_EQUAL(X[0], 35);
@@ -234,28 +234,28 @@ CYBOZU_TEST_AUTO(serialize)
 			"[\"" R_STR "\"]",
 		};
 		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(ng); i++) {
-			CYBOZU_TEST_ASSERT(!groth16SetPublicJson(X, ng[i], strlen(ng[i])));
+			CYBOZU_TEST_ASSERT(!groth16::setPublicJson(X, ng[i], strlen(ng[i])));
 		}
 		// r - 1
 		const char *max = "[\"" R_MINUS1_STR "\"]";
-		CYBOZU_TEST_ASSERT(groth16SetPublicJson(X, max, strlen(max)));
+		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, max, strlen(max)));
 		CYBOZU_TEST_EQUAL(X[0], -1);
 	}
 	// the key
 	{
-		const Groth16VerifyingKey& vk = c.vk;
+		const groth16::VerifyingKey& vk = c.vk;
 		std::vector<uint8_t> buf(vk.getSerializedSize());
 		CYBOZU_TEST_EQUAL(buf.size(), BASE_BYTE * 7 + 8 + BASE_BYTE * 3);
 		CYBOZU_TEST_EQUAL(vk.serialize(buf.data(), buf.size()), buf.size());
 		CYBOZU_TEST_EQUAL(vk.serialize(buf.data(), buf.size() - 1), 0u);
-		Groth16VerifyingKey vk2;
+		groth16::VerifyingKey vk2;
 		CYBOZU_TEST_EQUAL(vk2.deserialize(buf.data(), buf.size()), buf.size());
 		CYBOZU_TEST_ASSERT(vk2.alpha1 == vk.alpha1 && vk2.beta2 == vk.beta2 && vk2.gamma2 == vk.gamma2 && vk2.delta2 == vk.delta2);
 		CYBOZU_TEST_ASSERT(vk2.IC == vk.IC);
 		CYBOZU_TEST_ASSERT(vk2.alphaBeta == vk.alphaBeta);
 		CYBOZU_TEST_ASSERT(vk2.verify(c.proof, c.X));
 		for (size_t i = 0; i < buf.size(); i++) {
-			Groth16VerifyingKey vk3;
+			groth16::VerifyingKey vk3;
 			CYBOZU_TEST_EQUAL(vk3.deserialize(buf.data(), i), 0u);
 		}
 	}
@@ -268,7 +268,7 @@ static std::string replaceStr(const std::string& s, const std::string& from, con
 	return s.substr(0, pos) + to + s.substr(pos + from.size());
 }
 
-static bool sameKey(const Groth16VerifyingKey& a, const Groth16VerifyingKey& b)
+static bool sameKey(const groth16::VerifyingKey& a, const groth16::VerifyingKey& b)
 {
 	return a.alpha1 == b.alpha1 && a.beta2 == b.beta2 && a.gamma2 == b.gamma2 && a.delta2 == b.delta2 && a.IC == b.IC && a.alphaBeta == b.alphaBeta;
 }
@@ -279,7 +279,7 @@ CYBOZU_TEST_AUTO(vkJson)
 	Cubic c;
 	CYBOZU_TEST_ASSERT(c.load());
 	const std::string json = g_cubicVkJson;
-	Groth16VerifyingKey vk;
+	groth16::VerifyingKey vk;
 	CYBOZU_TEST_ASSERT(vk.setJson(json));
 	CYBOZU_TEST_ASSERT(sameKey(vk, c.vk));
 	CYBOZU_TEST_ASSERT(vk.verify(c.proof, c.X));
@@ -291,7 +291,7 @@ CYBOZU_TEST_AUTO(vkJson)
 		for (size_t i = 0; i < json.size(); i++) {
 			if (json[i] != ' ' && json[i] != '\n') t += json[i];
 		}
-		Groth16VerifyingKey v;
+		groth16::VerifyingKey v;
 		CYBOZU_TEST_ASSERT(v.setJson(t));
 		CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
 	}
@@ -325,7 +325,7 @@ CYBOZU_TEST_AUTO(vkJson)
 			// a value is not less than p
 			replaceStr(json, "\"vk_alpha_1\": [\n  \"", "\"vk_alpha_1\": [\n  \"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"),
 		};
-		Groth16VerifyingKey v = c.vk;
+		groth16::VerifyingKey v = c.vk;
 		for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
 			CYBOZU_TEST_ASSERT(tbl[i] != json);
 			CYBOZU_TEST_ASSERT(!v.setJson(tbl[i]));
@@ -355,22 +355,22 @@ CYBOZU_TEST_AUTO(vkJson)
 		const size_t pos = json.rfind("  [\n");
 		CYBOZU_TEST_ASSERT(pos != std::string::npos);
 		const std::string t = json.substr(0, pos) + "  [\n   \"0\",\n   \"1\",\n   \"0\"\n  ]\n ]\n}\n";
-		Groth16VerifyingKey v;
+		groth16::VerifyingKey v;
 		CYBOZU_TEST_ASSERT(v.setJson(t));
 		CYBOZU_TEST_EQUAL(v.IC.size(), 3u);
 		CYBOZU_TEST_ASSERT(v.IC[2].isZero());
 		CYBOZU_TEST_EQUAL(v.getJson() + "\n", t);
-		Groth16VerifyingKey w;
+		groth16::VerifyingKey w;
 		CYBOZU_TEST_ASSERT(w.setJson(v.getJson()));
 		CYBOZU_TEST_ASSERT(sameKey(v, w));
 	}
-	// the key of groth16Setup
+	// the key of groth16::setup
 	{
 		CircomR1CS r1cs;
 		CYBOZU_TEST_ASSERT(r1cs.load(g_cubicR1cs, sizeof(g_cubicR1cs)));
-		Groth16ProvingKey pk;
-		Groth16VerifyingKey v, w;
-		CYBOZU_TEST_ASSERT(groth16Setup(pk, v, r1cs.shape));
+		groth16::ProvingKey pk;
+		groth16::VerifyingKey v, w;
+		CYBOZU_TEST_ASSERT(groth16::setup(pk, v, r1cs.shape));
 		CYBOZU_TEST_ASSERT(w.setJson(v.getJson()));
 		CYBOZU_TEST_ASSERT(sameKey(v, w));
 		CYBOZU_TEST_ASSERT(!sameKey(v, c.vk));
@@ -402,7 +402,7 @@ CYBOZU_TEST_AUTO(zkey)
 	}
 	// a truncated file
 	for (size_t i = 0; i < n; i++) {
-		Groth16VerifyingKey vk;
+		groth16::VerifyingKey vk;
 		const bool b = vk.loadZkey(g_cubicZkey, i);
 		// the sections after IC (the contributions at the end) are not read
 		if (b) {
@@ -410,7 +410,7 @@ CYBOZU_TEST_AUTO(zkey)
 		}
 	}
 	{
-		Groth16VerifyingKey vk;
+		groth16::VerifyingKey vk;
 		CYBOZU_TEST_ASSERT(!vk.loadZkey(g_cubicZkey, 0));
 		CYBOZU_TEST_ASSERT(!vk.loadZkey(g_cubicZkey, 100));
 		CYBOZU_TEST_ASSERT(!vk.loadZkey(g_cubicR1cs, sizeof(g_cubicR1cs)));
@@ -424,7 +424,7 @@ CYBOZU_TEST_AUTO(zkey)
 		size_t accepted = 0;
 		for (size_t i = 0; i < n; i++) {
 			buf[i] ^= 1;
-			Groth16VerifyingKey vk;
+			groth16::VerifyingKey vk;
 			if (vk.loadZkey(buf.data(), n) && vk.verify(c.proof, c.X)) {
 				// the byte is in a part which the verifier does not use
 				const bool inHeader2 = h.sec[2].pos <= i && i < h.sec[2].pos + h.sec[2].size;
@@ -454,7 +454,7 @@ CYBOZU_TEST_AUTO(prove)
 {
 	Cubic c;
 	CYBOZU_TEST_ASSERT(c.load());
-	Groth16ProvingKey pk;
+	groth16::ProvingKey pk;
 	CYBOZU_TEST_ASSERT(pk.loadZkey(g_cubicZkey, sizeof(g_cubicZkey)));
 	CYBOZU_TEST_EQUAL(pk.numVars, 6u);
 	CYBOZU_TEST_EQUAL(pk.numPublic, 2u);
@@ -478,21 +478,21 @@ CYBOZU_TEST_AUTO(prove)
 		CYBOZU_TEST_EQUAL(t, -1);
 	}
 	std::vector<Fr> z;
-	CYBOZU_TEST_ASSERT(groth16LoadWitness(z, g_cubicWtns, sizeof(g_cubicWtns)));
+	CYBOZU_TEST_ASSERT(groth16::loadWitness(z, g_cubicWtns, sizeof(g_cubicWtns)));
 	CYBOZU_TEST_EQUAL(z.size(), 6u);
 	CYBOZU_TEST_EQUAL(z[0], 1);
 	CYBOZU_TEST_EQUAL(z[1], 35); // y
 	CYBOZU_TEST_EQUAL(z[2], 5); // c
 	CYBOZU_TEST_EQUAL(z[3], 3); // x
-	CYBOZU_TEST_EQUAL(groth16GetPublicJson(z.data() + 1, pk.numPublic) + "\n", g_cubicPublicJson);
-	CYBOZU_TEST_EQUAL(groth16GetPublicJson(z.data(), 0), "[]");
+	CYBOZU_TEST_EQUAL(groth16::getPublicJson(z.data() + 1, pk.numPublic) + "\n", g_cubicPublicJson);
+	CYBOZU_TEST_EQUAL(groth16::getPublicJson(z.data(), 0), "[]");
 	for (size_t i = 0; i < sizeof(g_cubicWtns); i++) {
 		std::vector<Fr> t;
-		CYBOZU_TEST_ASSERT(!groth16LoadWitness(t, g_cubicWtns, i));
+		CYBOZU_TEST_ASSERT(!groth16::loadWitness(t, g_cubicWtns, i));
 	}
 
 	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);
-	Groth16Proof p0, p1, p2;
+	groth16::Proof p0, p1, p2;
 	// r = s = 0 : deterministic
 	CYBOZU_TEST_ASSERT(p0.proveWithRandom(pk, z.data(), z.size(), 0, 0));
 	CYBOZU_TEST_ASSERT(c.vk.verify(p0, X));
@@ -524,13 +524,13 @@ CYBOZU_TEST_AUTO(prove)
 	}
 	// the JSON and the serialization of a new proof
 	{
-		Groth16Proof q;
+		groth16::Proof q;
 		CYBOZU_TEST_ASSERT(q.setJson(p2.getJson()));
 		CYBOZU_TEST_ASSERT(c.vk.verify(q, X));
 		uint8_t buf[256];
 		const size_t n = p2.serialize(buf, sizeof(buf));
 		CYBOZU_TEST_ASSERT(n > 0);
-		Groth16Proof q2;
+		groth16::Proof q2;
 		CYBOZU_TEST_EQUAL(q2.deserialize(buf, n), n);
 		CYBOZU_TEST_ASSERT(c.vk.verify(q2, X));
 	}
@@ -572,7 +572,7 @@ CYBOZU_TEST_AUTO(prove)
 		z2 = z;
 		z2[0] = 2;
 		CYBOZU_TEST_ASSERT(!p1.prove(pk, z2));
-		Groth16ProvingKey empty;
+		groth16::ProvingKey empty;
 		CYBOZU_TEST_ASSERT(!p1.prove(empty, z));
 	}
 	// a truncated file : the contributions at the end are not read
@@ -584,7 +584,7 @@ CYBOZU_TEST_AUTO(prove)
 			if (h.sec[i].pos + h.sec[i].size > need) need = h.sec[i].pos + h.sec[i].size;
 		}
 		for (size_t i = 0; i < sizeof(g_cubicZkey); i++) {
-			Groth16ProvingKey pk2;
+			groth16::ProvingKey pk2;
 			const bool b = pk2.loadZkey(g_cubicZkey, i);
 			if (b) {
 				// all the sections are in the file
@@ -623,8 +623,8 @@ CYBOZU_TEST_AUTO(proveFile)
 		printf("skip (MZKP_GROTH16_ZKEY and MZKP_GROTH16_WTNS are not set)\n");
 		return;
 	}
-	Groth16ProvingKey pk;
-	Groth16VerifyingKey vk;
+	groth16::ProvingKey pk;
+	groth16::VerifyingKey vk;
 	cybozu::CpuClock clk;
 	clk.begin();
 	const bool loaded = pk.loadZkey(zkeyPath);
@@ -636,18 +636,18 @@ CYBOZU_TEST_AUTO(proveFile)
 	std::vector<Fr> z;
 	clk.clear();
 	clk.begin();
-	const bool loadedW = groth16LoadWitness(z, wtnsPath);
+	const bool loadedW = groth16::loadWitness(z, wtnsPath);
 	clk.end();
 	CYBOZU_TEST_ASSERT(loadedW);
 	if (!loadedW) return;
 	printf("%s : %zu wires, load %.1f msec, threads %zu\n", wtnsPath, z.size(), clk.getClock() / 1e6, getNumThreads());
-	Groth16Proof proof;
+	groth16::Proof proof;
 	CYBOZU_TEST_ASSERT(proof.prove(pk, z));
 	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);
 	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
 	if (out) {
 		CYBOZU_TEST_ASSERT(writeFile(std::string(out) + "_proof.json", proof.getJson()));
-		CYBOZU_TEST_ASSERT(writeFile(std::string(out) + "_public.json", groth16GetPublicJson(X.data(), X.size())));
+		CYBOZU_TEST_ASSERT(writeFile(std::string(out) + "_public.json", groth16::getPublicJson(X.data(), X.size())));
 	}
 	const int C = pk.domainSize <= (1u << 18) ? 7 : 1;
 	CYBOZU_BENCH_C("prove", C, proof.prove, pk, z);
@@ -656,7 +656,7 @@ CYBOZU_TEST_AUTO(proveFile)
 }
 
 // the same key : the points and the matrices
-static bool isSameKey(const Groth16ProvingKey& a, const Groth16ProvingKey& b)
+static bool isSameKey(const groth16::ProvingKey& a, const groth16::ProvingKey& b)
 {
 	return a.numVars == b.numVars && a.numPublic == b.numPublic && a.domainSize == b.domainSize
 		&& a.alpha1 == b.alpha1 && a.beta1 == b.beta1 && a.delta1 == b.delta1 && a.beta2 == b.beta2 && a.delta2 == b.delta2
@@ -672,20 +672,20 @@ static std::string getTmpPath(const char *name)
 // setup, save, load, prove and verify. z : the wires
 static void setupTest(const R1CSShape<Fr>& shape, const std::vector<Fr>& z, bool reduceB, const char *tmpName)
 {
-	Groth16ProvingKey pk;
-	Groth16VerifyingKey vk;
-	CYBOZU_TEST_ASSERT(groth16Setup(pk, vk, shape, reduceB));
+	groth16::ProvingKey pk;
+	groth16::VerifyingKey vk;
+	CYBOZU_TEST_ASSERT(groth16::setup(pk, vk, shape, reduceB));
 	CYBOZU_TEST_EQUAL(pk.numVars, z.size());
 	CYBOZU_TEST_EQUAL(pk.numPublic, shape.numIO);
 	CYBOZU_TEST_ASSERT(pk.domainSize >= shape.numCons + shape.numIO + 1 && pk.domainSize < 2 * (shape.numCons + shape.numIO + 1));
 	CYBOZU_TEST_ASSERT(pk.A.isValid() && pk.B.isValid());
 	CYBOZU_TEST_EQUAL(pk.A.nnz() + pk.B.nnz(), shape.A.nnz() + shape.B.nnz() + shape.numIO + 1);
 	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);
-	Groth16Proof proof;
+	groth16::Proof proof;
 	CYBOZU_TEST_ASSERT(proof.prove(pk, z));
 	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
 	{
-		Groth16Proof p2;
+		groth16::Proof p2;
 		CYBOZU_TEST_ASSERT(p2.proveWithRandom(pk, z.data(), z.size(), 0, 0));
 		CYBOZU_TEST_ASSERT(vk.verify(p2, X));
 		// a wrong witness
@@ -702,15 +702,15 @@ static void setupTest(const R1CSShape<Fr>& shape, const std::vector<Fr>& z, bool
 	}
 	// the .zkey file
 	const std::string path = getTmpPath(tmpName);
-	CYBOZU_TEST_ASSERT(groth16SaveZkey(path.c_str(), pk, vk));
-	Groth16ProvingKey pk2;
-	Groth16VerifyingKey vk2;
+	CYBOZU_TEST_ASSERT(groth16::saveZkey(path.c_str(), pk, vk));
+	groth16::ProvingKey pk2;
+	groth16::VerifyingKey vk2;
 	CYBOZU_TEST_ASSERT(pk2.loadZkey(path.c_str()));
 	CYBOZU_TEST_ASSERT(vk2.loadZkey(path.c_str()));
 	remove(path.c_str());
 	CYBOZU_TEST_ASSERT(isSameKey(pk, pk2));
 	CYBOZU_TEST_ASSERT(vk.alpha1 == vk2.alpha1 && vk.beta2 == vk2.beta2 && vk.gamma2 == vk2.gamma2 && vk.delta2 == vk2.delta2 && vk.IC == vk2.IC);
-	Groth16Proof proof2;
+	groth16::Proof proof2;
 	CYBOZU_TEST_ASSERT(proof2.prove(pk2, z));
 	CYBOZU_TEST_ASSERT(vk.verify(proof2, X));
 	CYBOZU_TEST_ASSERT(vk2.verify(proof, X));
@@ -722,24 +722,24 @@ CYBOZU_TEST_AUTO(setup)
 	CYBOZU_TEST_ASSERT(r1cs.load(g_cubicR1cs, sizeof(g_cubicR1cs)));
 	const R1CSShape<Fr>& shape = r1cs.shape;
 	std::vector<Fr> z;
-	CYBOZU_TEST_ASSERT(groth16LoadWitness(z, g_cubicWtns, sizeof(g_cubicWtns)));
+	CYBOZU_TEST_ASSERT(groth16::loadWitness(z, g_cubicWtns, sizeof(g_cubicWtns)));
 	{
 		// the order of the wires
 		std::vector<Fr> W, X, z2;
 		CYBOZU_TEST_ASSERT(r1cs.loadWitness(W, X, g_cubicWtns, sizeof(g_cubicWtns)));
-		groth16MakeWires(z2, shape, W.data(), X.data());
+		groth16::makeWires(z2, shape, W.data(), X.data());
 		CYBOZU_TEST_ASSERT(z == z2);
 	}
 	setupTest(shape, z, false, "mzkp_groth16_test0.zkey");
 	setupTest(shape, z, true, "mzkp_groth16_test1.zkey");
-	Groth16Toxic tx;
+	groth16::Toxic tx;
 	CYBOZU_TEST_ASSERT(tx.setByCSPRNG());
-	Groth16ProvingKey pk;
-	Groth16VerifyingKey vk;
-	CYBOZU_TEST_ASSERT(groth16Setup(pk, vk, shape, tx, false));
+	groth16::ProvingKey pk;
+	groth16::VerifyingKey vk;
+	CYBOZU_TEST_ASSERT(groth16::setup(pk, vk, shape, tx, false));
 	// the same form as the key of snarkjs
 	{
-		Groth16ProvingKey sj;
+		groth16::ProvingKey sj;
 		CYBOZU_TEST_ASSERT(sj.loadZkey(g_cubicZkey, sizeof(g_cubicZkey)));
 		CYBOZU_TEST_EQUAL(pk.numVars, sj.numVars);
 		CYBOZU_TEST_EQUAL(pk.numPublic, sj.numPublic);
@@ -828,20 +828,20 @@ CYBOZU_TEST_AUTO(setup)
 	}
 	// the values which are not usable
 	{
-		Groth16ProvingKey pk2;
-		Groth16VerifyingKey vk2;
-		Groth16Toxic t = tx;
+		groth16::ProvingKey pk2;
+		groth16::VerifyingKey vk2;
+		groth16::Toxic t = tx;
 		t.delta = 0;
-		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, shape, t));
+		CYBOZU_TEST_ASSERT(!groth16::setup(pk2, vk2, shape, t));
 		t = tx;
 		t.tau = pk.ntt.getW(); // in the domain
-		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, shape, t));
+		CYBOZU_TEST_ASSERT(!groth16::setup(pk2, vk2, shape, t));
 		t.tau = pk.inc; // in the coset
-		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, shape, t));
+		CYBOZU_TEST_ASSERT(!groth16::setup(pk2, vk2, shape, t));
 		CYBOZU_TEST_EQUAL(pk2.numVars, 0u);
 		R1CSShape<Fr> empty;
-		CYBOZU_TEST_ASSERT(!groth16Setup(pk2, vk2, empty, tx));
-		CYBOZU_TEST_ASSERT(!groth16SaveZkey(getTmpPath("mzkp_groth16_test2.zkey").c_str(), pk2, vk2));
+		CYBOZU_TEST_ASSERT(!groth16::setup(pk2, vk2, empty, tx));
+		CYBOZU_TEST_ASSERT(!groth16::saveZkey(getTmpPath("mzkp_groth16_test2.zkey").c_str(), pk2, vk2));
 	}
 }
 
@@ -929,10 +929,10 @@ CYBOZU_TEST_AUTO(setupRandom)
 		for (size_t j = 0; j < swp.size(); j++) numSwp += swp[j];
 		setupTest(shape, z, false, "mzkp_groth16_test3.zkey");
 		setupTest(shape, z, true, "mzkp_groth16_test4.zkey");
-		Groth16ProvingKey pk0, pk1;
-		Groth16VerifyingKey vk;
-		CYBOZU_TEST_ASSERT(groth16Setup(pk0, vk, shape, false));
-		CYBOZU_TEST_ASSERT(groth16Setup(pk1, vk, shape, true));
+		groth16::ProvingKey pk0, pk1;
+		groth16::VerifyingKey vk;
+		CYBOZU_TEST_ASSERT(groth16::setup(pk0, vk, shape, false));
+		CYBOZU_TEST_ASSERT(groth16::setup(pk1, vk, shape, true));
 		printf("numCons %u numIO %u : wires of B %zu -> %zu (%zu constraints exchanged)\n", tbl[i].numCons, tbl[i].numIO, pk0.bIdx.size(), pk1.bIdx.size(), numSwp);
 		CYBOZU_TEST_ASSERT(pk1.bIdx.size() <= pk0.bIdx.size());
 		// bIdx may have the constant
@@ -959,17 +959,17 @@ CYBOZU_TEST_AUTO(setupFile)
 	CircomR1CS r1cs;
 	CYBOZU_TEST_ASSERT(r1cs.load(r1csPath));
 	std::vector<Fr> z;
-	CYBOZU_TEST_ASSERT(groth16LoadWitness(z, wtnsPath));
+	CYBOZU_TEST_ASSERT(groth16::loadWitness(z, wtnsPath));
 	const R1CSShape<Fr>& shape = r1cs.shape;
 	if (z.size() != shape.numCols()) {
 		CYBOZU_TEST_ASSERT(false);
 		return;
 	}
-	Groth16ProvingKey pk;
-	Groth16VerifyingKey vk;
+	groth16::ProvingKey pk;
+	groth16::VerifyingKey vk;
 	cybozu::CpuClock clk;
 	clk.begin();
-	const bool b = groth16Setup(pk, vk, shape, reduceB);
+	const bool b = groth16::setup(pk, vk, shape, reduceB);
 	clk.end();
 	CYBOZU_TEST_ASSERT(b);
 	if (!b) return;
@@ -977,11 +977,11 @@ CYBOZU_TEST_AUTO(setupFile)
 	if (outZkey) {
 		clk.clear();
 		clk.begin();
-		CYBOZU_TEST_ASSERT(groth16SaveZkey(outZkey, pk, vk));
+		CYBOZU_TEST_ASSERT(groth16::saveZkey(outZkey, pk, vk));
 		clk.end();
 		printf("%s : save %.1f msec\n", outZkey, clk.getClock() / 1e6);
 	}
-	Groth16Proof proof;
+	groth16::Proof proof;
 	CYBOZU_TEST_ASSERT(proof.prove(pk, z));
 	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);
 	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
@@ -1003,7 +1003,7 @@ CYBOZU_TEST_AUTO(file)
 		printf("skip (MZKP_GROTH16_ZKEY, MZKP_GROTH16_PROOF and MZKP_GROTH16_PUBLIC are not set)\n");
 		return;
 	}
-	Groth16VerifyingKey vk;
+	groth16::VerifyingKey vk;
 	cybozu::CpuClock clk;
 	clk.begin();
 	const bool loaded = vk.loadZkey(zkeyPath);
@@ -1014,10 +1014,10 @@ CYBOZU_TEST_AUTO(file)
 	std::string proofStr, publicStr;
 	CYBOZU_TEST_ASSERT(readFile(proofStr, proofPath));
 	CYBOZU_TEST_ASSERT(readFile(publicStr, publicPath));
-	Groth16Proof proof;
+	groth16::Proof proof;
 	CYBOZU_TEST_ASSERT(proof.setJson(proofStr));
 	std::vector<Fr> X;
-	CYBOZU_TEST_ASSERT(groth16SetPublicJson(X, publicStr.c_str(), publicStr.size()));
+	CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, publicStr.c_str(), publicStr.size()));
 	CYBOZU_TEST_EQUAL(X.size(), vk.numPublic());
 	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
 	if (!X.empty()) {
@@ -1035,8 +1035,8 @@ CYBOZU_TEST_AUTO(bench)
 {
 	Cubic c;
 	CYBOZU_TEST_ASSERT(c.load());
-	Groth16VerifyingKey vk;
-	Groth16Proof p;
+	groth16::VerifyingKey vk;
+	groth16::Proof p;
 	std::vector<Fr> X;
 	CYBOZU_BENCH_C("loadZkey", 100, vk.loadZkey, g_cubicZkey, sizeof(g_cubicZkey));
 	CYBOZU_BENCH_C("setJson", 100, p.setJson, g_cubicProofJson, strlen(g_cubicProofJson));

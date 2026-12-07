@@ -102,24 +102,24 @@ using namespace mzkp;
 
 initAll();
 // the prover
-Groth16ProvingKey pk;
+groth16::ProvingKey pk;
 pk.loadZkey("circuit.zkey");
 std::vector<mcl::Fr> z;
-groth16LoadWitness(z, "witness.wtns");
-Groth16Proof proof;
+groth16::loadWitness(z, "witness.wtns");
+groth16::Proof proof;
 proof.prove(pk, z);
 std::string proofJson = proof.getJson(); // proof.json of snarkjs
-std::string publicJson = groth16GetPublicJson(z.data() + 1, pk.numPublic); // public.json
+std::string publicJson = groth16::getPublicJson(z.data() + 1, pk.numPublic); // public.json
 
 // the verifier
-Groth16VerifyingKey vk;
+groth16::VerifyingKey vk;
 vk.setJson(vkJson); // the text of verification_key.json, or vk.loadZkey("circuit.zkey")
 std::vector<mcl::Fr> X;
-groth16SetPublicJson(X, publicJson.c_str(), publicJson.size());
+groth16::setPublicJson(X, publicJson.c_str(), publicJson.size());
 bool ok = vk.verify(proof, X);
 ```
 
-`groth16Setup` makes the keys from an R1CS with a random trapdoor (for tests and benchmarks: there is no MPC ceremony) and `groth16SaveZkey` writes them as a `.zkey` file. See [Groth16](api.md#groth16) and the [C API](api.md#groth16-c-api).
+`groth16::setup` makes the keys from an R1CS with a random trapdoor (for tests and benchmarks: there is no MPC ceremony) and `groth16::saveZkey` writes them as a `.zkey` file. See [Groth16](api.md#groth16) and the [C API](api.md#groth16-c-api).
 
 ## Demo
 

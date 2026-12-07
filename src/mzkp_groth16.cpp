@@ -12,11 +12,11 @@
 typedef mcl::Fr Fr;
 
 struct mzkpGroth16Pk {
-	mzkp::Groth16ProvingKey pk;
+	mzkp::groth16::ProvingKey pk;
 };
 
 struct mzkpGroth16Vk {
-	mzkp::Groth16VerifyingKey vk;
+	mzkp::groth16::VerifyingKey vk;
 };
 
 namespace {
@@ -24,12 +24,12 @@ namespace {
 static_assert(sizeof(mclBnFr) == sizeof(Fr), "mclBnFr and mcl::Fr must have the same layout");
 static_assert(sizeof(mclBnG1) == sizeof(mcl::G1), "mclBnG1 and mcl::G1 must have the same layout");
 static_assert(sizeof(mclBnG2) == sizeof(mcl::G2), "mclBnG2 and mcl::G2 must have the same layout");
-static_assert(sizeof(mzkpGroth16Proof) == sizeof(mzkp::Groth16Proof), "mzkpGroth16Proof and mzkp::Groth16Proof must have the same layout");
+static_assert(sizeof(mzkpGroth16Proof) == sizeof(mzkp::groth16::Proof), "mzkpGroth16Proof and mzkp::groth16::Proof must have the same layout");
 
 inline const Fr *cast(const mclBnFr *p) { return reinterpret_cast<const Fr*>(p); }
 inline Fr *cast(mclBnFr *p) { return reinterpret_cast<Fr*>(p); }
-inline const mzkp::Groth16Proof *cast(const mzkpGroth16Proof *p) { return reinterpret_cast<const mzkp::Groth16Proof*>(p); }
-inline mzkp::Groth16Proof *cast(mzkpGroth16Proof *p) { return reinterpret_cast<mzkp::Groth16Proof*>(p); }
+inline const mzkp::groth16::Proof *cast(const mzkpGroth16Proof *p) { return reinterpret_cast<const mzkp::groth16::Proof*>(p); }
+inline mzkp::groth16::Proof *cast(mzkpGroth16Proof *p) { return reinterpret_cast<mzkp::groth16::Proof*>(p); }
 
 // call f and return its value, or err if f throws an exception (std::bad_alloc etc.): no exception goes out of the C API
 template<class T, class Func>
@@ -75,7 +75,7 @@ mclSize copyStr(char *buf, mclSize maxBufSize, const std::string& s)
 mclSize loadWtns(mclBnFr *z, mclSize maxN, const void *buf, mclSize bufSize)
 {
 	std::vector<Fr> v;
-	if (!mzkp::groth16LoadWitness(v, buf, bufSize)) return 0;
+	if (!mzkp::groth16::loadWitness(v, buf, bufSize)) return 0;
 	if (v.size() > maxN) return 0;
 	Fr *out = cast(z);
 	for (size_t i = 0; i < v.size(); i++) out[i] = v[i];
@@ -90,7 +90,7 @@ int setup(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const void *buf, mclSize bufSi
 	mzkpGroth16Vk *v = new(std::nothrow) mzkpGroth16Vk();
 	bool b = false;
 	try {
-		b = p && v && mzkp::groth16Setup(p->pk, v->vk, r1cs.shape);
+		b = p && v && mzkp::groth16::setup(p->pk, v->vk, r1cs.shape);
 	} catch (...) {
 		b = false;
 	}
@@ -223,7 +223,7 @@ int mzkpGroth16SetupFromR1csBuf(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const vo
 int mzkpGroth16SaveZkey(const char *path, const mzkpGroth16Pk *pk, const mzkpGroth16Vk *vk)
 {
 	if (path == 0 || pk == 0 || vk == 0) return 0;
-	return guard<int>(0, [&]() -> int { return mzkp::groth16SaveZkey(path, pk->pk, vk->vk) ? 1 : 0; });
+	return guard<int>(0, [&]() -> int { return mzkp::groth16::saveZkey(path, pk->pk, vk->vk) ? 1 : 0; });
 }
 
 mclSize mzkpGroth16LoadWtns(mclBnFr *z, mclSize maxN, const char *path)
@@ -245,7 +245,7 @@ mclSize mzkpGroth16LoadWtnsBuf(mclBnFr *z, mclSize maxN, const void *buf, mclSiz
 int mzkpGroth16Prove(mzkpGroth16Proof *proof, const mzkpGroth16Pk *pk, const mclBnFr *z, mclSize n)
 {
 	return guard<int>(0, [&]() {
-		mzkp::Groth16Proof p;
+		mzkp::groth16::Proof p;
 		if (!p.prove(pk->pk, cast(z), n)) return 0;
 		*cast(proof) = p;
 		return 1;
@@ -259,7 +259,7 @@ int mzkpGroth16Verify(const mzkpGroth16Vk *vk, const mzkpGroth16Proof *proof, co
 
 mclSize mzkpGroth16GetProofSerializedByteSize(void)
 {
-	return mzkp::Groth16Proof::getSerializedSize();
+	return mzkp::groth16::Proof::getSerializedSize();
 }
 
 mclSize mzkpGroth16SerializeProof(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof)
@@ -271,7 +271,7 @@ mclSize mzkpGroth16SerializeProof(void *buf, mclSize maxBufSize, const mzkpGroth
 mclSize mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize)
 {
 	return guard<mclSize>(0, [&]() -> mclSize {
-		mzkp::Groth16Proof p;
+		mzkp::groth16::Proof p;
 		const size_t n = p.deserialize(buf, bufSize);
 		if (n == 0) return 0;
 		*cast(proof) = p;
@@ -287,7 +287,7 @@ mclSize mzkpGroth16GetProofJson(char *buf, mclSize maxBufSize, const mzkpGroth16
 int mzkpGroth16SetProofJson(mzkpGroth16Proof *proof, const char *str, mclSize size)
 {
 	return guard<int>(0, [&]() {
-		mzkp::Groth16Proof p;
+		mzkp::groth16::Proof p;
 		if (!p.setJson(str, size)) return 0;
 		*cast(proof) = p;
 		return 1;
@@ -296,14 +296,14 @@ int mzkpGroth16SetProofJson(mzkpGroth16Proof *proof, const char *str, mclSize si
 
 mclSize mzkpGroth16GetPublicJson(char *buf, mclSize maxBufSize, const mclBnFr *X, mclSize n)
 {
-	return guard<mclSize>(0, [&]() { return copyStr(buf, maxBufSize, mzkp::groth16GetPublicJson(cast(X), n)); });
+	return guard<mclSize>(0, [&]() { return copyStr(buf, maxBufSize, mzkp::groth16::getPublicJson(cast(X), n)); });
 }
 
 int mzkpGroth16SetPublicJson(mclBnFr *X, mclSize n, const char *str, mclSize size)
 {
 	return guard<int>(0, [&]() {
 		std::vector<Fr> v;
-		if (!mzkp::groth16SetPublicJson(v, str, size) || v.size() != n) return 0;
+		if (!mzkp::groth16::setPublicJson(v, str, size) || v.size() != n) return 0;
 		Fr *out = cast(X);
 		for (size_t i = 0; i < n; i++) out[i] = v[i];
 		return 1;

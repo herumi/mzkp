@@ -171,38 +171,38 @@ It removes about 22% of the proving time of the HyperKZG version. A pair is used
 The prover:
 
 ```cpp
-Groth16ProvingKey pk;
+groth16::ProvingKey pk;
 pk.loadZkey("circuit.zkey");
 std::vector<Fr> z;
-groth16LoadWitness(z, "witness.wtns");
-Groth16Proof proof;
+groth16::loadWitness(z, "witness.wtns");
+groth16::Proof proof;
 proof.prove(pk, z);
-std::string proofJson = proof.getJson(), publicJson = groth16GetPublicJson(z.data() + 1, pk.numPublic);
+std::string proofJson = proof.getJson(), publicJson = groth16::getPublicJson(z.data() + 1, pk.numPublic);
 ```
 
 The verifier:
 
 ```cpp
-Groth16VerifyingKey vk;
+groth16::VerifyingKey vk;
 vk.loadZkey("circuit.zkey");
-Groth16Proof proof;
+groth16::Proof proof;
 proof.setJson(str, strlen(str)); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
 std::vector<Fr> X;
-groth16SetPublicJson(X, str, strlen(str)); // public.json
+groth16::setPublicJson(X, str, strlen(str)); // public.json
 bool ok = vk.verify(proof, X);
 ```
 
-The verifying key is also read from the text of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`) by `vk.setJson(str, size)`. `vk.getJson()` returns the same text as snarkjs, so the key of `groth16Setup` can be given to snarkjs without a `.zkey` file. `vk_alphabeta_12` of the file is not read (it is computed from `vk_alpha_1` and `vk_beta_2`), and a file of the other curve is rejected. `vk.serialize` / `vk.deserialize` are the compact binary form of mzkp.
+The verifying key is also read from the text of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`) by `vk.setJson(str, size)`. `vk.getJson()` returns the same text as snarkjs, so the key of `groth16::setup` can be given to snarkjs without a `.zkey` file. `vk_alphabeta_12` of the file is not read (it is computed from `vk_alpha_1` and `vk_beta_2`), and a file of the other curve is rejected. `vk.serialize` / `vk.deserialize` are the compact binary form of mzkp.
 
-The setup with a random trapdoor (for tests and benchmarks, see `Groth16Toxic`: there is no MPC ceremony):
+The setup with a random trapdoor (for tests and benchmarks, see `groth16::Toxic`: there is no MPC ceremony):
 
 ```cpp
 CircomR1CS r1cs;
 r1cs.load("circuit.r1cs");
-Groth16ProvingKey pk;
-Groth16VerifyingKey vk;
-groth16Setup(pk, vk, r1cs.shape);
-groth16SaveZkey("circuit.zkey", pk, vk); // for snarkjs / rapidsnark
+groth16::ProvingKey pk;
+groth16::VerifyingKey vk;
+groth16::setup(pk, vk, r1cs.shape);
+groth16::saveZkey("circuit.zkey", pk, vk); // for snarkjs / rapidsnark
 ```
 
 ### The proof and the verifier

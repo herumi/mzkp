@@ -308,11 +308,13 @@ struct FixedBaseTable {
 
 } // mzkp::local
 
+namespace groth16 {
+
 /*
 	the public signals of snarkjs (public.json): an array of the decimal strings such as ["35", "5"]
 	return false if a value is not less than r or the text is not such an array
 */
-inline bool groth16SetPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
+inline bool setPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
 {
 	X.clear();
 	size_t pos = 0;
@@ -340,7 +342,7 @@ inline bool groth16SetPublicJson(std::vector<mcl::Fr>& X, const char *str, size_
 	the wires z of a .wtns file of snarkjs (version 2): z[0] = 1, z[1 .. numPublic] are the public signals
 	return false if the file is not a .wtns of the scalar field of BN254
 */
-inline bool groth16LoadWitness(std::vector<mcl::Fr>& z, const void *data, size_t size)
+inline bool loadWitness(std::vector<mcl::Fr>& z, const void *data, size_t size)
 {
 	const uint8_t *buf = static_cast<const uint8_t*>(data);
 	local::BinSection sec[3];
@@ -363,13 +365,13 @@ inline bool groth16LoadWitness(std::vector<mcl::Fr>& z, const void *data, size_t
 	});
 	return failed.load() == 0 && z[0].isOne();
 }
-inline bool groth16LoadWitness(std::vector<mcl::Fr>& z, const char *path)
+inline bool loadWitness(std::vector<mcl::Fr>& z, const char *path)
 {
-	return local::withMappedFile(path, [&](const void *buf, size_t size) { return groth16LoadWitness(z, buf, size); });
+	return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadWitness(z, buf, size); });
 }
 
 // public.json of snarkjs for the public signals X[n]
-inline std::string groth16GetPublicJson(const mcl::Fr *X, size_t n)
+inline std::string getPublicJson(const mcl::Fr *X, size_t n)
 {
 	std::string s = "[";
 	for (size_t i = 0; i < n; i++) {
@@ -383,7 +385,7 @@ inline std::string groth16GetPublicJson(const mcl::Fr *X, size_t n)
 /*
 	the proving key of a .zkey file of snarkjs
 */
-struct Groth16ProvingKey {
+struct ProvingKey {
 	typedef mcl::Fr Fr;
 	typedef mcl::G1 G1;
 	typedef mcl::G2 G2;
@@ -404,7 +406,7 @@ struct Groth16ProvingKey {
 	mcl::Ntt<Fr> ntt; // of domainSize
 	Fr inc; // the primitive (2 domainSize)-th root of unity
 
-	Groth16ProvingKey(): numVars(0), numPublic(0), domainSize(0) {}
+	ProvingKey(): numVars(0), numPublic(0), domainSize(0) {}
 	void clear()
 	{
 		numVars = numPublic = domainSize = 0;
@@ -445,8 +447,8 @@ struct Groth16ProvingKey {
 		return ntt.init(N, 0);
 	}
 private:
-	Groth16ProvingKey(const Groth16ProvingKey&);
-	void operator=(const Groth16ProvingKey&);
+	ProvingKey(const ProvingKey&);
+	void operator=(const ProvingKey&);
 	static bool loadG1Vec(std::vector<G1>& v, size_t n, const uint8_t *p, const local::MontConv& mont)
 	{
 		v.resize(n);
@@ -550,13 +552,13 @@ private:
 	}
 };
 
-struct Groth16Proof {
+struct Proof {
 	typedef mcl::G1 G1;
 	typedef mcl::G2 G2;
 	G1 A;
 	G2 B;
 	G1 C;
-	Groth16Proof()
+	Proof()
 	{
 		A.clear();
 		B.clear();
@@ -597,7 +599,7 @@ struct Groth16Proof {
 		return false if n or z[0] is wrong, or the random source of the OS fails
 		the R1CS is not checked: the proof is not valid if z does not satisfy it
 	*/
-	bool prove(const Groth16ProvingKey& pk, const mcl::Fr *z, size_t n)
+	bool prove(const ProvingKey& pk, const mcl::Fr *z, size_t n)
 	{
 		mcl::Fr rs[2];
 		for (int i = 0; i < 2; i++) {
@@ -607,12 +609,12 @@ struct Groth16Proof {
 		}
 		return proveWithRandom(pk, z, n, rs[0], rs[1]);
 	}
-	bool prove(const Groth16ProvingKey& pk, const std::vector<mcl::Fr>& z)
+	bool prove(const ProvingKey& pk, const std::vector<mcl::Fr>& z)
 	{
 		return prove(pk, z.data(), z.size());
 	}
 	// prove with the given r and s (r = s = 0: not zero knowledge, for tests)
-	bool proveWithRandom(const Groth16ProvingKey& pk, const mcl::Fr *z, size_t n, const mcl::Fr& r, const mcl::Fr& s)
+	bool proveWithRandom(const ProvingKey& pk, const mcl::Fr *z, size_t n, const mcl::Fr& r, const mcl::Fr& s)
 	{
 		typedef mcl::Fr Fr;
 		if (pk.numVars == 0 || n != pk.numVars || !z[0].isOne()) return false;
@@ -741,7 +743,7 @@ struct Groth16Proof {
 	}
 };
 
-struct Groth16VerifyingKey {
+struct VerifyingKey {
 	typedef mcl::Fr Fr;
 	typedef mcl::G1 G1;
 	typedef mcl::G2 G2;
@@ -919,7 +921,7 @@ struct Groth16VerifyingKey {
 		X[n]: the public signals (n = numPublic())
 		return true if the proof is valid for X
 	*/
-	bool verify(const Groth16Proof& proof, const Fr *X, size_t n) const
+	bool verify(const Proof& proof, const Fr *X, size_t n) const
 	{
 		if (IC.empty() || n != IC.size() - 1) return false;
 		if (!proof.isValid()) return false;
@@ -941,7 +943,7 @@ struct Groth16VerifyingKey {
 		mcl::finalExp(f1, f1);
 		return f1 == alphaBeta;
 	}
-	bool verify(const Groth16Proof& proof, const std::vector<Fr>& X) const
+	bool verify(const Proof& proof, const std::vector<Fr>& X) const
 	{
 		return verify(proof, X.data(), X.size());
 	}
@@ -949,9 +951,9 @@ struct Groth16VerifyingKey {
 
 /*
 	the trapdoor of setup. The one who knows it can make a proof of a false statement,
-	so groth16Setup is for tests and benchmarks (or a verifier who makes the keys for itself): there is no MPC ceremony.
+	so setup() is for tests and benchmarks (or a verifier who makes the keys for itself): there is no MPC ceremony.
 */
-struct Groth16Toxic {
+struct Toxic {
 	mcl::Fr tau, alpha, beta, gamma, delta;
 	bool setByCSPRNG()
 	{
@@ -964,6 +966,8 @@ struct Groth16Toxic {
 		return true;
 	}
 };
+
+} // mzkp::groth16
 
 namespace local {
 
@@ -1048,10 +1052,12 @@ inline void clearVec(std::vector<mcl::Fr>& v, size_t n)
 
 } // mzkp::local
 
+namespace groth16 {
+
 /*
 	the wires z = (1, X, W) of Groth16 for the witness W and the public values X of shape (z = (W, 1, X) of the R1CS)
 */
-inline void groth16MakeWires(std::vector<mcl::Fr>& z, const R1CSShape<mcl::Fr>& shape, const mcl::Fr *W, const mcl::Fr *X)
+inline void makeWires(std::vector<mcl::Fr>& z, const R1CSShape<mcl::Fr>& shape, const mcl::Fr *W, const mcl::Fr *X)
 {
 	z.resize(shape.numCols());
 	z[0] = 1;
@@ -1060,8 +1066,8 @@ inline void groth16MakeWires(std::vector<mcl::Fr>& z, const R1CSShape<mcl::Fr>& 
 }
 
 /*
-	make the keys of shape with the trapdoor tx (see Groth16Toxic). The keys are the same form as those of a .zkey of snarkjs:
-	the wires are (1, X[numIO], W[numVars]) (the order of Circom: CircomR1CS::shape, or groth16MakeWires for the other shapes),
+	make the keys of shape with the trapdoor tx (see Toxic). The keys are the same form as those of a .zkey of snarkjs:
+	the wires are (1, X[numIO], W[numVars]) (the order of Circom: CircomR1CS::shape, or makeWires for the other shapes),
 	domainSize N = the power of two >= numCons + numIO + 1, the rows numCons + i of A are the wires i <= numIO,
 	  pA[i] = A_i(tau) G, pB1[i] = B_i(tau) G, pB2[i] = B_i(tau) H where M_i(x) = sum_j M[j][i] L_j(x) (L_j: the Lagrange basis of the domain),
 	  IC[i] = ((beta A_i + alpha B_i + C_i)(tau) / gamma) G for i <= numIO, pC[i] = (the same / delta) G for the other wires,
@@ -1069,7 +1075,7 @@ inline void groth16MakeWires(std::vector<mcl::Fr>& z, const R1CSShape<mcl::Fr>& 
 	reduceB: exchange A and B of the constraints to reduce the wires of B (the statement is the same. pk.A and pk.B are the exchanged ones)
 	return false if the shape is too large or a value of tx is not usable (zero, or tau is in the domain or the coset)
 */
-inline bool groth16Setup(Groth16ProvingKey& pk, Groth16VerifyingKey& vk, const R1CSShape<mcl::Fr>& shape, const Groth16Toxic& tx, bool reduceB = true)
+inline bool setup(ProvingKey& pk, VerifyingKey& vk, const R1CSShape<mcl::Fr>& shape, const Toxic& tx, bool reduceB = true)
 {
 	typedef mcl::Fr Fr;
 	typedef mcl::G1 G1;
@@ -1260,18 +1266,18 @@ inline bool groth16Setup(Groth16ProvingKey& pk, Groth16VerifyingKey& vk, const R
 }
 
 // setup with a random trapdoor, which is thrown away
-inline bool groth16Setup(Groth16ProvingKey& pk, Groth16VerifyingKey& vk, const R1CSShape<mcl::Fr>& shape, bool reduceB = true)
+inline bool setup(ProvingKey& pk, VerifyingKey& vk, const R1CSShape<mcl::Fr>& shape, bool reduceB = true)
 {
-	Groth16Toxic tx;
+	Toxic tx;
 	if (!tx.setByCSPRNG()) return false;
-	return groth16Setup(pk, vk, shape, tx, reduceB);
+	return setup(pk, vk, shape, tx, reduceB);
 }
 
 /*
 	write the keys as a .zkey file of snarkjs (version 1, groth16, no contribution), which snarkjs and rapidsnark can read
 	vk must be the verifying key of pk
 */
-inline bool groth16SaveZkey(const char *path, const Groth16ProvingKey& pk, const Groth16VerifyingKey& vk)
+inline bool saveZkey(const char *path, const ProvingKey& pk, const VerifyingKey& vk)
 {
 	typedef mcl::Fr Fr;
 	const size_t n = pk.numVars;
@@ -1409,5 +1415,7 @@ inline bool groth16SaveZkey(const char *path, const Groth16ProvingKey& pk, const
 	if (fclose(fp) != 0) ok = false;
 	return ok;
 }
+
+} // mzkp::groth16
 
 } // mzkp
