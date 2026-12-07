@@ -261,6 +261,122 @@ CYBOZU_TEST_AUTO(serialize)
 	}
 }
 
+static std::string replaceStr(const std::string& s, const std::string& from, const std::string& to)
+{
+	const size_t pos = s.find(from);
+	if (pos == std::string::npos) return s;
+	return s.substr(0, pos) + to + s.substr(pos + from.size());
+}
+
+static bool sameKey(const Groth16VerifyingKey& a, const Groth16VerifyingKey& b)
+{
+	return a.alpha1 == b.alpha1 && a.beta2 == b.beta2 && a.gamma2 == b.gamma2 && a.delta2 == b.delta2 && a.IC == b.IC && a.alphaBeta == b.alphaBeta;
+}
+
+// verification_key.json of snarkjs
+CYBOZU_TEST_AUTO(vkJson)
+{
+	Cubic c;
+	CYBOZU_TEST_ASSERT(c.load());
+	const std::string json = g_cubicVkJson;
+	Groth16VerifyingKey vk;
+	CYBOZU_TEST_ASSERT(vk.setJson(json));
+	CYBOZU_TEST_ASSERT(sameKey(vk, c.vk));
+	CYBOZU_TEST_ASSERT(vk.verify(c.proof, c.X));
+	// the same text as snarkjs (the file has the last LF)
+	CYBOZU_TEST_EQUAL(c.vk.getJson() + "\n", json);
+	// without the spaces
+	{
+		std::string t;
+		for (size_t i = 0; i < json.size(); i++) {
+			if (json[i] != ' ' && json[i] != '\n') t += json[i];
+		}
+		Groth16VerifyingKey v;
+		CYBOZU_TEST_ASSERT(v.setJson(t));
+		CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
+	}
+	// a broken text does not change the key
+	{
+		const char *curve = MZKP_CURVE == 3 ? "bls12381" : "bn128";
+		const char *other = MZKP_CURVE == 3 ? "bn128" : "bls12381";
+		const std::string q = "\"";
+		const std::string tbl[] = {
+			"",
+			"{}",
+			g_cubicProofJson,
+			g_cubicPublicJson,
+			replaceStr(json, q + curve + q, q + other + q),
+			replaceStr(json, "\"curve\"", "\"Curve\""),
+			replaceStr(json, "\"groth16\"", "\"plonk\""),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 1"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 3"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 4294967295"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 99999999999"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": \"2\""),
+			replaceStr(json, "\"vk_alpha_1\"", "\"vk_alpha\""),
+			replaceStr(json, "\"vk_beta_2\"", "\"vk_beta\""),
+			replaceStr(json, "\"vk_gamma_2\"", "\"vk_gamma\""),
+			replaceStr(json, "\"vk_delta_2\"", "\"vk_delta\""),
+			replaceStr(json, "\"IC\"", "\"ic\""),
+			// z of alpha1 is not 1
+			replaceStr(json, "  \"1\"\n ],\n \"vk_beta_2\"", "  \"2\"\n ],\n \"vk_beta_2\""),
+			// alpha1 is zero
+			replaceStr(json, json.substr(json.find("\"vk_alpha_1\""), json.find("\"vk_beta_2\"") - json.find("\"vk_alpha_1\"")), "\"vk_alpha_1\": [\"0\", \"1\", \"0\"],\n "),
+			// a value is not less than p
+			replaceStr(json, "\"vk_alpha_1\": [\n  \"", "\"vk_alpha_1\": [\n  \"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"),
+		};
+		Groth16VerifyingKey v = c.vk;
+		for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+			CYBOZU_TEST_ASSERT(tbl[i] != json);
+			CYBOZU_TEST_ASSERT(!v.setJson(tbl[i]));
+			CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
+		}
+		// a digit of each point is changed: the point is not on the curve
+		const char *keys[] = { "\"vk_alpha_1\"", "\"vk_beta_2\"", "\"vk_gamma_2\"", "\"vk_delta_2\"", "\"IC\"" };
+		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+			std::string t = json;
+			size_t pos = t.find(keys[i]);
+			pos = t.find_first_of("0123456789", pos + strlen(keys[i]));
+			CYBOZU_TEST_ASSERT(pos != std::string::npos);
+			// keep the first digit (the value stays less than p)
+			pos += 5;
+			t[pos] = t[pos] == '7' ? '8' : '7';
+			CYBOZU_TEST_ASSERT(!v.setJson(t));
+			CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
+		}
+		// truncated
+		for (size_t n = 0; n + 3 < json.size(); n++) {
+			CYBOZU_TEST_ASSERT(!v.setJson(json.c_str(), n));
+		}
+		CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
+	}
+	// the last point of IC is zero
+	{
+		const size_t pos = json.rfind("  [\n");
+		CYBOZU_TEST_ASSERT(pos != std::string::npos);
+		const std::string t = json.substr(0, pos) + "  [\n   \"0\",\n   \"1\",\n   \"0\"\n  ]\n ]\n}\n";
+		Groth16VerifyingKey v;
+		CYBOZU_TEST_ASSERT(v.setJson(t));
+		CYBOZU_TEST_EQUAL(v.IC.size(), 3u);
+		CYBOZU_TEST_ASSERT(v.IC[2].isZero());
+		CYBOZU_TEST_EQUAL(v.getJson() + "\n", t);
+		Groth16VerifyingKey w;
+		CYBOZU_TEST_ASSERT(w.setJson(v.getJson()));
+		CYBOZU_TEST_ASSERT(sameKey(v, w));
+	}
+	// the key of groth16Setup
+	{
+		CircomR1CS r1cs;
+		CYBOZU_TEST_ASSERT(r1cs.load(g_cubicR1cs, sizeof(g_cubicR1cs)));
+		Groth16ProvingKey pk;
+		Groth16VerifyingKey v, w;
+		CYBOZU_TEST_ASSERT(groth16Setup(pk, v, r1cs.shape));
+		CYBOZU_TEST_ASSERT(w.setJson(v.getJson()));
+		CYBOZU_TEST_ASSERT(sameKey(v, w));
+		CYBOZU_TEST_ASSERT(!sameKey(v, c.vk));
+	}
+}
+
 CYBOZU_TEST_AUTO(zkey)
 {
 	Cubic c;

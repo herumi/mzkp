@@ -68,7 +68,7 @@ inline bool findJsonKey(size_t& pos, const char *s, size_t n, const char *key)
 	for (size_t i = 0; i + keyLen + 2 <= n; i++) {
 		if (s[i] != '"' || memcmp(s + i + 1, key, keyLen) != 0 || s[i + 1 + keyLen] != '"') continue;
 		size_t q = i + keyLen + 2;
-		while (q < n && (s[q] == ' ' || s[q] == '\t' || s[q] == '\r' || s[q] == '\n')) q++;
+		while (q < n && mcl::fp::isSpace(s[q])) q++;
 		if (q < n && s[q] == ':') {
 			pos = q + 1;
 			return true;
@@ -91,6 +91,90 @@ inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char
 		if (!b) return false;
 	}
 	return true;
+}
+
+// the string value of key (no escape)
+inline bool readJsonStr(std::string& out, const char *s, size_t n, const char *key)
+{
+	size_t pos;
+	if (!findJsonKey(pos, s, n, key)) return false;
+	while (pos < n && mcl::fp::isSpace(s[pos])) pos++;
+	if (pos == n || s[pos] != '"') return false;
+	size_t q = pos + 1;
+	while (q < n && s[q] != '"' && s[q] != '\\') q++;
+	if (q == n || s[q] != '"') return false;
+	out.assign(s + pos + 1, q - pos - 1);
+	return true;
+}
+
+// the number value of key (a decimal integer which is not a string)
+inline bool readJsonU32(uint32_t& out, const char *s, size_t n, const char *key)
+{
+	size_t pos;
+	if (!findJsonKey(pos, s, n, key)) return false;
+	while (pos < n && mcl::fp::isSpace(s[pos])) pos++;
+	uint64_t v = 0;
+	size_t q = pos;
+	while (q < n && '0' <= s[q] && s[q] <= '9') {
+		v = v * 10 + uint64_t(s[q] - '0');
+		if (v > 0xffffffffu) return false;
+		q++;
+	}
+	if (q == pos) return false;
+	out = uint32_t(v);
+	return true;
+}
+
+/*
+	a point of G1 of the JSON of snarkjs: [x, y, "1"], or ["0", "1", "0"] for zero
+	return false if it is not on the curve
+*/
+inline bool setJsonG1(mcl::G1& P, const mcl::Fp *a)
+{
+	if (a[2].isZero()) {
+		if (!a[0].isZero() || !a[1].isOne()) return false;
+		P.clear();
+		return true;
+	}
+	if (!a[2].isOne()) return false;
+	bool b;
+	P.set(&b, a[0], a[1]);
+	return b;
+}
+
+// a point of G2 which is not zero: [[x.a, x.b], [y.a, y.b], ["1", "0"]]. return false if it is not in the subgroup of the order r
+inline bool setJsonG2(mcl::G2& Q, const mcl::Fp *a)
+{
+	if (!a[4].isOne() || !a[5].isZero()) return false;
+	bool b;
+	Q.set(&b, mcl::Fp2(a[0], a[1]), mcl::Fp2(a[2], a[3]));
+	return b && !Q.isZero() && Q.isValidOrder();
+}
+
+// the text of JSON.stringify(x, null, 1) of the points (ind: the indent of the opening bracket)
+inline void putJsonG1(std::string& s, const mcl::G1& P, const std::string& ind)
+{
+	mcl::G1 a = P;
+	a.normalize();
+	const bool z = a.isZero();
+	s += "[\n" + ind + " \"" + (z ? std::string("0") : a.x.getStr(10)) + "\",\n" + ind + " \"" + (z ? std::string("1") : a.y.getStr(10)) + "\",\n" + ind + " \"" + (z ? "0" : "1") + "\"\n" + ind + "]";
+}
+
+inline void putJsonFp2(std::string& s, const mcl::Fp2& x, const std::string& ind)
+{
+	s += "[\n" + ind + " \"" + x.a.getStr(10) + "\",\n" + ind + " \"" + x.b.getStr(10) + "\"\n" + ind + "]";
+}
+
+inline void putJsonG2(std::string& s, const mcl::G2& Q, const std::string& ind)
+{
+	mcl::G2 a = Q;
+	a.normalize();
+	const std::string in1 = ind + " ";
+	s += "[\n" + in1;
+	putJsonFp2(s, a.x, in1);
+	s += ",\n" + in1;
+	putJsonFp2(s, a.y, in1);
+	s += ",\n" + in1 + "[\n" + in1 + " \"1\",\n" + in1 + " \"0\"\n" + in1 + "]\n" + ind + "]";
 }
 
 /*
@@ -745,6 +829,91 @@ struct Groth16VerifyingKey {
 		IC.swap(ic);
 		update();
 		return r.pos;
+	}
+	/*
+		verification_key.json of snarkjs (snarkjs zkey export verificationkey):
+		{ "protocol": "groth16", "curve": "bn128", "nPublic": n, "vk_alpha_1": G1, "vk_beta_2": G2, "vk_gamma_2": G2, "vk_delta_2": G2,
+		  "vk_alphabeta_12": Fp12, "IC": [G1, ...] } (the points as proof.json, n + 1 points of IC)
+		vk_alphabeta_12 is not read (it is computed from vk_alpha_1 and vk_beta_2).
+		return false if the text is not this form, the curve is not that of the build or a point is not valid (the key is not changed)
+	*/
+	bool setJson(const char *str, size_t size)
+	{
+		std::string s;
+		if (!local::readJsonStr(s, str, size, "protocol") || s != "groth16") return false;
+		if (!local::readJsonStr(s, str, size, "curve") || s != MZKP_GROTH16_CURVE_NAME) return false;
+		uint32_t n;
+		if (!local::readJsonU32(n, str, size, "nPublic")) return false;
+		// a point of IC has at least 12 characters
+		if (size_t(n) + 1 > size / 12) return false;
+		mcl::Fp a[3], f[6];
+		G1 alpha;
+		G2 beta, gamma, delta;
+		if (!local::readJsonDecs(a, 3, str, size, "vk_alpha_1") || !local::setJsonG1(alpha, a) || alpha.isZero()) return false;
+		if (!local::readJsonDecs(f, 6, str, size, "vk_beta_2") || !local::setJsonG2(beta, f)) return false;
+		if (!local::readJsonDecs(f, 6, str, size, "vk_gamma_2") || !local::setJsonG2(gamma, f)) return false;
+		if (!local::readJsonDecs(f, 6, str, size, "vk_delta_2") || !local::setJsonG2(delta, f)) return false;
+		std::vector<G1> ic(size_t(n) + 1);
+		size_t pos;
+		if (!local::findJsonKey(pos, str, size, "IC")) return false;
+		for (size_t i = 0; i < ic.size(); i++) {
+			for (int j = 0; j < 3; j++) {
+				if (!local::nextJsonDec(s, str, size, pos, "}")) return false;
+				bool b;
+				a[j].setStr(&b, s.c_str(), 10);
+				if (!b) return false;
+			}
+			if (!local::setJsonG1(ic[i], a)) return false;
+		}
+		// the array is closed after the n + 1 points
+		for (int i = 0; i < 2; i++) {
+			while (pos < size && mcl::fp::isSpace(str[pos])) pos++;
+			if (pos == size || str[pos] != ']') return false;
+			pos++;
+		}
+		alpha1 = alpha;
+		beta2 = beta;
+		gamma2 = gamma;
+		delta2 = delta;
+		IC.swap(ic);
+		update();
+		return true;
+	}
+	bool setJson(const std::string& str) { return setJson(str.c_str(), str.size()); }
+	// verification_key.json of snarkjs (the same text as snarkjs zkey export verificationkey). the key must be valid
+	std::string getJson() const
+	{
+		char buf[32];
+		snprintf(buf, sizeof(buf), "%u", unsigned(numPublic()));
+		std::string s = "{\n \"protocol\": \"groth16\",\n \"curve\": \"" MZKP_GROTH16_CURVE_NAME "\",\n \"nPublic\": ";
+		s += buf;
+		s += ",\n \"vk_alpha_1\": ";
+		local::putJsonG1(s, alpha1, " ");
+		s += ",\n \"vk_beta_2\": ";
+		local::putJsonG2(s, beta2, " ");
+		s += ",\n \"vk_gamma_2\": ";
+		local::putJsonG2(s, gamma2, " ");
+		s += ",\n \"vk_delta_2\": ";
+		local::putJsonG2(s, delta2, " ");
+		// e(alpha1, beta2) as Fp6[2] = Fp2[3][2]
+		s += ",\n \"vk_alphabeta_12\": [";
+		const mcl::Fp6 *f6[] = { &alphaBeta.a, &alphaBeta.b };
+		for (int i = 0; i < 2; i++) {
+			s += i == 0 ? "\n  [": ",\n  [";
+			const mcl::Fp2 *f2[] = { &f6[i]->a, &f6[i]->b, &f6[i]->c };
+			for (int j = 0; j < 3; j++) {
+				s += j == 0 ? "\n   ": ",\n   ";
+				local::putJsonFp2(s, *f2[j], "   ");
+			}
+			s += "\n  ]";
+		}
+		s += "\n ],\n \"IC\": [";
+		for (size_t i = 0; i < IC.size(); i++) {
+			s += i == 0 ? "\n  ": ",\n  ";
+			local::putJsonG1(s, IC[i], "  ");
+		}
+		s += "\n ]\n}";
+		return s;
 	}
 	/*
 		X[n]: the public signals (n = numPublic())

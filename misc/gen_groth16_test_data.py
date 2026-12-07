@@ -4,7 +4,7 @@ generate test/groth16_test_data.hpp : the files of circom / snarkjs of a small c
 
 usage: python3 misc/gen_groth16_test_data.py dir > test/groth16_test_data.hpp (BN254)
        python3 misc/gen_groth16_test_data.py dir > test/groth16_test_data_bls.hpp (BLS12-381)
-dir has cubic.r1cs, w.wtns, cubic.zkey, proof.json and public.json made as follows (circom 2.2.3, snarkjs 0.7.6):
+dir has cubic.r1cs, w.wtns, cubic.zkey, proof.json, public.json and verification_key.json made as follows (circom 2.2.3, snarkjs 0.7.6):
 
 cubic.circom:
   pragma circom 2.0.0;
@@ -28,6 +28,7 @@ snarkjs wtns calculate cubic_js/cubic.wasm input.json w.wtns
 snarkjs groth16 setup cubic.r1cs pot.ptau cubic_0.zkey  (pot.ptau: any Powers of Tau of bn128; a test one is not secure)
 snarkjs zkey contribute cubic_0.zkey cubic.zkey --name=test -e=mzkp-test
 snarkjs groth16 prove cubic.zkey w.wtns proof.json public.json
+snarkjs zkey export verificationkey cubic.zkey verification_key.json
 
 BLS12-381: circom ... --prime bls12381, and pot.ptau is made by
 snarkjs powersoftau new bls12-381 4 pot0.ptau
@@ -55,7 +56,7 @@ def main():
 	print('#include <stdint.h>')
 	for name, file in [('g_cubicR1cs', 'cubic.r1cs'), ('g_cubicWtns', 'w.wtns'), ('g_cubicZkey', 'cubic.zkey')]:
 		putBin(name, open(os.path.join(d, file), 'rb').read())
-	for name, file in [('g_cubicProofJson', 'proof.json'), ('g_cubicPublicJson', 'public.json')]:
+	for name, file in [('g_cubicProofJson', 'proof.json'), ('g_cubicPublicJson', 'public.json'), ('g_cubicVkJson', 'verification_key.json')]:
 		putStr(name, open(os.path.join(d, file)).read().rstrip('\n'))
 
 main()

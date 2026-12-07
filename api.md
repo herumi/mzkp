@@ -192,6 +192,8 @@ groth16SetPublicJson(X, str, strlen(str)); // public.json
 bool ok = vk.verify(proof, X);
 ```
 
+The verifying key is also read from the text of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`) by `vk.setJson(str, size)`. `vk.getJson()` returns the same text as snarkjs, so the key of `groth16Setup` can be given to snarkjs without a `.zkey` file. `vk_alphabeta_12` of the file is not read (it is computed from `vk_alpha_1` and `vk_beta_2`), and a file of the other curve is rejected. `vk.serialize` / `vk.deserialize` are the compact binary form of mzkp.
+
 The setup with a random trapdoor (for tests and benchmarks, see `Groth16Toxic`: there is no MPC ceremony):
 
 ```cpp
@@ -308,24 +310,27 @@ The synthesis of the circuits at prove time computes only the values (the linear
 ```c
 mzkpGroth16Init(MCLBN_COMPILED_TIME_VAR);
 // prover
-mzkpGroth16ProvingKey *pk = mzkpGroth16ProvingKeyLoadZkey("circuit.zkey");
-mclSize n = mzkpGroth16ProvingKeyGetNumWires(pk);
+mzkpGroth16Pk *pk = mzkpGroth16LoadPkFromZkey("circuit.zkey");
+mclSize n = mzkpGroth16GetPkNumWires(pk);
 mclBnFr *z = malloc(sizeof(mclBnFr) * n);
 mzkpGroth16LoadWtns(z, n, "witness.wtns");
 mzkpGroth16Proof proof;
 mzkpGroth16Prove(&proof, pk, z, n);
 // verifier: the public signals are z[1 .. numPublic]
-mzkpGroth16VerifyingKey *vk = mzkpGroth16VerifyingKeyLoadZkey("circuit.zkey");
-int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16VerifyingKeyGetNumPublic(vk));
+mzkpGroth16Vk *vk = mzkpGroth16LoadVkFromZkey("circuit.zkey");
+int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16GetVkNumPublicSignals(vk));
 ```
 
 - `mzkpGroth16Init`
-- `mzkpGroth16ProvingKey{LoadZkey,LoadZkeyBuf,Destroy,GetNumWires,GetNumPublic,GetDomainSize}`
-- `mzkpGroth16VerifyingKey{LoadZkey,LoadZkeyBuf,Destroy,GetNumPublic,GetSerializedByteSize,Serialize,Deserialize}`: the serialization is that of mcl, not a format of snarkjs
+- `mzkpGroth16LoadPkFromZkey`, `mzkpGroth16LoadPkFromZkeyBuf`, `mzkpGroth16DestroyPk`
+- `mzkpGroth16GetPk{NumWires,NumPublicSignals,DomainSize}`
+- `mzkpGroth16LoadVkFromZkey`, `mzkpGroth16LoadVkFromZkeyBuf`, `mzkpGroth16DestroyVk`, `mzkpGroth16GetVkNumPublicSignals`
+- `mzkpGroth16CreateVkFromJson`, `mzkpGroth16GetVkJson`: verification_key.json of snarkjs
+- `mzkpGroth16GetVkSerializedByteSize`, `mzkpGroth16SerializeVk`, `mzkpGroth16DeserializeVk`: the serialization of mcl, not a format of snarkjs
 - `mzkpGroth16LoadWtns`, `mzkpGroth16LoadWtnsBuf`: the wires of a `.wtns` file
 - `mzkpGroth16Prove`, `mzkpGroth16Verify`
-- `mzkpGroth16Proof{GetSerializedByteSize,Serialize,Deserialize}`: 128 bytes for BN254, 192 bytes for BLS12-381
-- `mzkpGroth16Proof{GetJson,SetJson}`: proof.json of snarkjs
+- `mzkpGroth16GetProofSerializedByteSize`, `mzkpGroth16SerializeProof`, `mzkpGroth16DeserializeProof`: 128 bytes for BN254, 192 bytes for BLS12-381
+- `mzkpGroth16GetProofJson`, `mzkpGroth16SetProofJson`: proof.json of snarkjs
 - `mzkpGroth16GetPublicJson`, `mzkpGroth16SetPublicJson`: public.json of snarkjs
 
 ## Samples

@@ -11,11 +11,11 @@
 
 typedef mcl::Fr Fr;
 
-struct mzkpGroth16ProvingKey {
+struct mzkpGroth16Pk {
 	mzkp::Groth16ProvingKey pk;
 };
 
-struct mzkpGroth16VerifyingKey {
+struct mzkpGroth16Vk {
 	mzkp::Groth16VerifyingKey vk;
 };
 
@@ -100,75 +100,86 @@ int mzkpGroth16Init(int compiledTimeVar)
 #endif
 }
 
-mzkpGroth16ProvingKey *mzkpGroth16ProvingKeyLoadZkey(const char *path)
+mzkpGroth16Pk *mzkpGroth16LoadPkFromZkey(const char *path)
 {
 	if (path == 0) return 0;
-	return create<mzkpGroth16ProvingKey>([&](mzkpGroth16ProvingKey& p) { return p.pk.loadZkey(path); });
+	return create<mzkpGroth16Pk>([&](mzkpGroth16Pk& p) { return p.pk.loadZkey(path); });
 }
 
-mzkpGroth16ProvingKey *mzkpGroth16ProvingKeyLoadZkeyBuf(const void *buf, mclSize bufSize)
+mzkpGroth16Pk *mzkpGroth16LoadPkFromZkeyBuf(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
-	return create<mzkpGroth16ProvingKey>([&](mzkpGroth16ProvingKey& p) { return p.pk.loadZkey(buf, bufSize); });
+	return create<mzkpGroth16Pk>([&](mzkpGroth16Pk& p) { return p.pk.loadZkey(buf, bufSize); });
 }
 
-void mzkpGroth16ProvingKeyDestroy(mzkpGroth16ProvingKey *pk)
+void mzkpGroth16DestroyPk(mzkpGroth16Pk *pk)
 {
 	delete pk;
 }
 
-uint32_t mzkpGroth16ProvingKeyGetNumWires(const mzkpGroth16ProvingKey *pk)
+uint32_t mzkpGroth16GetPkNumWires(const mzkpGroth16Pk *pk)
 {
 	return pk->pk.numVars;
 }
 
-uint32_t mzkpGroth16ProvingKeyGetNumPublic(const mzkpGroth16ProvingKey *pk)
+uint32_t mzkpGroth16GetPkNumPublicSignals(const mzkpGroth16Pk *pk)
 {
 	return pk->pk.numPublic;
 }
 
-uint32_t mzkpGroth16ProvingKeyGetDomainSize(const mzkpGroth16ProvingKey *pk)
+uint32_t mzkpGroth16GetPkDomainSize(const mzkpGroth16Pk *pk)
 {
 	return pk->pk.domainSize;
 }
 
-mzkpGroth16VerifyingKey *mzkpGroth16VerifyingKeyLoadZkey(const char *path)
+mzkpGroth16Vk *mzkpGroth16LoadVkFromZkey(const char *path)
 {
 	if (path == 0) return 0;
-	return create<mzkpGroth16VerifyingKey>([&](mzkpGroth16VerifyingKey& p) { return p.vk.loadZkey(path); });
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.loadZkey(path); });
 }
 
-mzkpGroth16VerifyingKey *mzkpGroth16VerifyingKeyLoadZkeyBuf(const void *buf, mclSize bufSize)
+mzkpGroth16Vk *mzkpGroth16LoadVkFromZkeyBuf(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
-	return create<mzkpGroth16VerifyingKey>([&](mzkpGroth16VerifyingKey& p) { return p.vk.loadZkey(buf, bufSize); });
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.loadZkey(buf, bufSize); });
 }
 
-void mzkpGroth16VerifyingKeyDestroy(mzkpGroth16VerifyingKey *vk)
+mzkpGroth16Vk *mzkpGroth16CreateVkFromJson(const char *str, mclSize size)
+{
+	if (str == 0) return 0;
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.setJson(str, size); });
+}
+
+mclSize mzkpGroth16GetVkJson(char *buf, mclSize maxBufSize, const mzkpGroth16Vk *vk)
+{
+	return guard<mclSize>(0, [&]() { return copyStr(buf, maxBufSize, vk->vk.getJson()); });
+}
+
+void mzkpGroth16DestroyVk(mzkpGroth16Vk *vk)
 {
 	delete vk;
 }
 
-uint32_t mzkpGroth16VerifyingKeyGetNumPublic(const mzkpGroth16VerifyingKey *vk)
+uint32_t mzkpGroth16GetVkNumPublicSignals(const mzkpGroth16Vk *vk)
 {
 	return uint32_t(vk->vk.numPublic());
 }
 
-mclSize mzkpGroth16VerifyingKeyGetSerializedByteSize(const mzkpGroth16VerifyingKey *vk)
+mclSize mzkpGroth16GetVkSerializedByteSize(const mzkpGroth16Vk *vk)
 {
 	return guard<mclSize>(0, [&]() { return vk->vk.getSerializedSize(); });
 }
 
-mclSize mzkpGroth16VerifyingKeySerialize(void *buf, mclSize maxBufSize, const mzkpGroth16VerifyingKey *vk)
+mclSize mzkpGroth16SerializeVk(void *buf, mclSize maxBufSize, const mzkpGroth16Vk *vk)
 {
 	if (buf == 0) return 0;
 	return guard<mclSize>(0, [&]() { return vk->vk.serialize(buf, maxBufSize); });
 }
 
-mzkpGroth16VerifyingKey *mzkpGroth16VerifyingKeyDeserialize(const void *buf, mclSize bufSize)
+mzkpGroth16Vk *mzkpGroth16DeserializeVk(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
-	return create<mzkpGroth16VerifyingKey>([&](mzkpGroth16VerifyingKey& p) { return p.vk.deserialize(buf, bufSize) != 0; });
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.deserialize(buf, bufSize) != 0; });
 }
 
 mclSize mzkpGroth16LoadWtns(mclBnFr *z, mclSize maxN, const char *path)
@@ -187,7 +198,7 @@ mclSize mzkpGroth16LoadWtnsBuf(mclBnFr *z, mclSize maxN, const void *buf, mclSiz
 	return guard<mclSize>(0, [&]() { return loadWtns(z, maxN, buf, bufSize); });
 }
 
-int mzkpGroth16Prove(mzkpGroth16Proof *proof, const mzkpGroth16ProvingKey *pk, const mclBnFr *z, mclSize n)
+int mzkpGroth16Prove(mzkpGroth16Proof *proof, const mzkpGroth16Pk *pk, const mclBnFr *z, mclSize n)
 {
 	return guard<int>(0, [&]() {
 		mzkp::Groth16Proof p;
@@ -197,23 +208,23 @@ int mzkpGroth16Prove(mzkpGroth16Proof *proof, const mzkpGroth16ProvingKey *pk, c
 	});
 }
 
-int mzkpGroth16Verify(const mzkpGroth16VerifyingKey *vk, const mzkpGroth16Proof *proof, const mclBnFr *X, mclSize n)
+int mzkpGroth16Verify(const mzkpGroth16Vk *vk, const mzkpGroth16Proof *proof, const mclBnFr *X, mclSize n)
 {
 	return guard<int>(0, [&]() { return vk->vk.verify(*cast(proof), cast(X), n) ? 1 : 0; });
 }
 
-mclSize mzkpGroth16ProofGetSerializedByteSize(void)
+mclSize mzkpGroth16GetProofSerializedByteSize(void)
 {
 	return mzkp::Groth16Proof::getSerializedSize();
 }
 
-mclSize mzkpGroth16ProofSerialize(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof)
+mclSize mzkpGroth16SerializeProof(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof)
 {
 	if (buf == 0) return 0;
 	return guard<mclSize>(0, [&]() { return cast(proof)->serialize(buf, maxBufSize); });
 }
 
-mclSize mzkpGroth16ProofDeserialize(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize)
+mclSize mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize)
 {
 	return guard<mclSize>(0, [&]() -> mclSize {
 		mzkp::Groth16Proof p;
@@ -224,12 +235,12 @@ mclSize mzkpGroth16ProofDeserialize(mzkpGroth16Proof *proof, const void *buf, mc
 	});
 }
 
-mclSize mzkpGroth16ProofGetJson(char *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof)
+mclSize mzkpGroth16GetProofJson(char *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof)
 {
 	return guard<mclSize>(0, [&]() { return copyStr(buf, maxBufSize, cast(proof)->getJson()); });
 }
 
-int mzkpGroth16ProofSetJson(mzkpGroth16Proof *proof, const char *str, mclSize size)
+int mzkpGroth16SetProofJson(mzkpGroth16Proof *proof, const char *str, mclSize size)
 {
 	return guard<int>(0, [&]() {
 		mzkp::Groth16Proof p;
