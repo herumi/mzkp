@@ -67,6 +67,7 @@ make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 
 - The engine is `BnEngine` (the name is kept): the circuits are over the 255-bit scalar field `Fr` (32 bytes, `FIELD_BYTE`) and the points of G1 have 381-bit coordinates (48 bytes, `BASE_BYTE`).
 - The generators of the commitment keys are derived by hash_to_curve of RFC 9380 (`BLS12381G1_XMD:SHA-256_SSWU_RO_`) because the cofactor of G1 is not 1. mcl checks the order of the points of G1 and G2 when they are deserialized.
+- `mzkp::init` sets the serialization of Ethereum. `Fr`, `Fp`, G1 and G2 are serialized as big endian, and `hashAndMapToG1` / `hashAndMapToG2` without a DST are hash_to_curve of RFC 9380.
 - `ROScalar` (the random oracle which absorbs the coordinates of a point in the scalar field, for the IVC) is not available.
 - `bbs.hpp` is still the prototype of mzkp. It is not the ciphersuite of the IETF drafts (the generators, the domain and the map from the messages to the scalars are different).
 - `bin/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.

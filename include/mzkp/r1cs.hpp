@@ -132,6 +132,17 @@ inline void init(bool *pb)
 	mcl::initPairing(pb, mcl::BN382);
 #else
 	mcl::initPairing(pb, mcl::BLS12_381);
+	if (!*pb) return;
+	/*
+		The serialized form of Fr, Fp, G1 and G2 is that of Ethereum (big endian) and
+		hashAndMapToG1/G2 without a DST are hash_to_curve of RFC 9380.
+	*/
+	mcl::Fp::setETHserialization(true);
+	mcl::Fr::setETHserialization(true);
+	*pb = mcl::setMapToMode(MCL_MAP_TO_MODE_HASH_TO_CURVE);
+	if (!*pb) return;
+	mcl::verifyOrderG1(true);
+	mcl::verifyOrderG2(true);
 #endif
 	if (!*pb) return;
 	registerMclParallelFor();
