@@ -142,6 +142,8 @@ MCL_DLL_API int mzkpProveStep(mzkpRecursiveSNARK *s, const mzkpPublicParams *pp,
 */
 MCL_DLL_API int mzkpVerify(mclBnFr *zOut, const mzkpRecursiveSNARK *s, const mzkpPublicParams *pp, uint64_t numSteps, const mclBnFr *z0);
 MCL_DLL_API uint64_t mzkpGetNumSteps(const mzkpRecursiveSNARK *s);
+// the arity of the proof (the number of the elements which mzkpGetOutputs writes). It is that of the serialized data for a deserialized proof.
+MCL_DLL_API uint32_t mzkpRecursiveSNARKGetArity(const mzkpRecursiveSNARK *s);
 // the current z_i (arity elements, not verified)
 MCL_DLL_API void mzkpGetOutputs(mclBnFr *zi, const mzkpRecursiveSNARK *s);
 /*

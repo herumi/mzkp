@@ -97,6 +97,7 @@ CYBOZU_TEST_AUTO(cubic)
 	mzkpRecursiveSNARK *s = mzkpRecursiveSNARKCreate(pp, step, &z0);
 	CYBOZU_TEST_ASSERT(s != 0);
 	CYBOZU_TEST_EQUAL(mzkpGetNumSteps(s), 0u);
+	CYBOZU_TEST_EQUAL(mzkpRecursiveSNARKGetArity(s), 1u);
 	expect = z0;
 	const uint64_t numSteps = 3;
 	for (uint64_t i = 0; i < numSteps; i++) {
@@ -147,6 +148,7 @@ CYBOZU_TEST_AUTO(cubic)
 		CYBOZU_TEST_EQUAL(mzkpRecursiveSNARKSerialize(sbuf.data(), m, s), m);
 		mzkpRecursiveSNARK *s2 = mzkpRecursiveSNARKDeserialize(sbuf.data(), m);
 		CYBOZU_TEST_ASSERT(s2 != 0);
+		CYBOZU_TEST_EQUAL(mzkpRecursiveSNARKGetArity(s2), 1u);
 		CYBOZU_TEST_EQUAL(mzkpGetNumSteps(s2), numSteps);
 		CYBOZU_TEST_EQUAL(mzkpVerify(&zOut, s2, pp2, numSteps, &z0), 1);
 		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));

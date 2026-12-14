@@ -348,6 +348,11 @@ uint64_t mzkpGetNumSteps(const mzkpRecursiveSNARK *s)
 	return s->s.numSteps();
 }
 
+uint32_t mzkpRecursiveSNARKGetArity(const mzkpRecursiveSNARK *s)
+{
+	return uint32_t(s->s.zi.size());
+}
+
 void mzkpGetOutputs(mclBnFr *zi, const mzkpRecursiveSNARK *s)
 {
 	for (size_t k = 0; k < s->s.zi.size(); k++) cast(zi)[k] = s->s.zi[k];
