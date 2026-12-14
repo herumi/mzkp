@@ -175,7 +175,8 @@ CYBOZU_TEST_AUTO(step)
 	// the shape of the default secret (the verifier) is the same, and it is not satisfied
 	{
 		Secret zero;
-		std::vector<F> z(Pbkdf2::ARITY), zNext;
+		// F() does not clear the value
+		std::vector<F> z(Pbkdf2::ARITY, F(0)), zNext;
 		CYBOZU_TEST_ASSERT(!runStep(zNext, zero, z, &S));
 	}
 	Secret secret;
