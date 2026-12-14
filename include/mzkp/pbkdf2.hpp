@@ -102,10 +102,10 @@ inline void sha256WordsToBytes(uint8_t *out, const uint32_t *w, size_t n)
 	I, O : the states after the blocks (key xor ipad), (key xor opad)
 */
 struct HmacSha256State {
-	static const size_t BLOCK_BYTE = 64;
-	static const size_t DIGEST_BYTE = 32;
+	static constexpr size_t BLOCK_BYTE = 64;
+	static constexpr size_t DIGEST_BYTE = 32;
 	// the longest message such that the inner hash is two blocks (the key block and one block)
-	static const size_t MAX_MSG_BYTE = BLOCK_BYTE - 1 - 8;
+	static constexpr size_t MAX_MSG_BYTE = BLOCK_BYTE - 1 - 8;
 	uint32_t I[8], O[8];
 	HmacSha256State() { clear(); }
 	void clear()
@@ -199,8 +199,8 @@ struct Pbkdf2Sha256 {
 	typedef Sha256Gadget<F> Gadget;
 	typedef typename Gadget::Word Word;
 	typedef typename Gadget::T T;
-	static const size_t ARITY = 8;
-	static const size_t MAX_SALT_BYTE = HmacSha256State::MAX_MSG_BYTE - 4;
+	static constexpr size_t ARITY = 8;
+	static constexpr size_t MAX_SALT_BYTE = HmacSha256State::MAX_MSG_BYTE - 4;
 	enum {
 		Z_BLOCK = 0, // 4 elements
 		Z_T = 4, // 2 elements

@@ -176,7 +176,7 @@ struct AesGadget {
 	typedef Lin<F> L;
 	typedef Sha256Gadget<F> Gadget;
 	typedef typename Gadget::T T;
-	static const size_t BLOCK_BYTE = 16;
+	static constexpr size_t BLOCK_BYTE = 16;
 
 	// the value of a byte (the bits must be boolean)
 	static uint8_t getByte(const T *b)

@@ -581,7 +581,7 @@ public:
 		D[k] are tables of size 2^tau.size() and they are consumed. evals[k] = D[k](r).
 		The verifier checks e = eq~(tau, r) prod_k evals[k] for e of verify with degreeBound = D.size() + 1.
 	*/
-	static const size_t MaxProd = 6;
+	static constexpr size_t MaxProd = 6;
 	bool proveProdWithEq(std::vector<F>& r, std::vector<F>& evals, const F& claim, const std::vector<F>& tau, std::vector<std::vector<F> >& D, Transcript<F>& T)
 	{
 		const size_t n = tau.size();

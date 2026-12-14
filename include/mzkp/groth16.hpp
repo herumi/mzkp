@@ -267,7 +267,7 @@ inline void putJsonG2(JsonWriter& w, const mcl::G2& Q)
 	10: the contributions
 */
 struct ZkeyHeader {
-	static const uint32_t maxSec = 11;
+	static constexpr uint32_t maxSec = 11;
 	BinSection sec[maxSec];
 	MontConv mont;
 	uint32_t numVars; // the number of the wires (including the wire 0)

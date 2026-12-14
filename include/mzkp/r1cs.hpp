@@ -638,7 +638,7 @@ struct CommitmentKey {
 		A trial fails with probability about 1/2 (negligible for BLS12-381), so the limit is reached with probability about 2^-256:
 		it does not change the generators, it only makes derive halt for every label.
 	*/
-	static const uint32_t DERIVE_MAX_TRY = 256;
+	static constexpr uint32_t DERIVE_MAX_TRY = 256;
 	/*
 		P = the point whose x is the first valid value of H(label || "mzkp.ck" || i || ctr) for ctr = 0, 1, ..., maxTry - 1
 		return false (P is zero) if no trial gives a valid point

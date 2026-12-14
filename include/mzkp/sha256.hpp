@@ -24,8 +24,8 @@ template<class F>
 struct Sha256Gadget {
 	typedef ConstraintSystem<F> CS;
 	typedef Lin<F> L;
-	static const size_t BLOCK_BYTE = 64;
-	static const size_t DIGEST_BYTE = 32;
+	static constexpr size_t BLOCK_BYTE = 64;
+	static constexpr size_t DIGEST_BYTE = 32;
 
 	static const uint32_t *getK()
 	{

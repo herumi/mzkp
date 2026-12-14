@@ -73,16 +73,16 @@ struct ZKCNNArgumentT {
 	typedef typename EE::VerifierKey VerifierKey;
 	typedef std::vector<F> Vec;
 	typedef std::vector<int64_t> IntVec;
-	static const size_t MaxMsgLen = 64; // the maximum number of the elements of a message
-	static const size_t MaxSkel = size_t(1) << 22;
+	static constexpr size_t MaxMsgLen = 64; // the maximum number of the elements of a message
+	static constexpr size_t MaxSkel = size_t(1) << 22;
 
 	/*
 		the tables of the fixed bases for the commitments of the messages :
 		the first NumBase generators and h of the commitment key (a prover commits several hundreds of short messages one by one)
 	*/
 	struct FixedBase {
-		static const size_t NumBase = 8;
-		static const size_t WinSize = 8;
+		static constexpr size_t NumBase = 8;
+		static constexpr size_t WinSize = 8;
 		mcl::fp::WindowMethod<G> win[NumBase + 1]; // win[NumBase] is for h
 		size_t n;
 		FixedBase() : n(0) {}

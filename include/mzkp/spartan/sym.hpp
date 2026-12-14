@@ -169,7 +169,7 @@ struct SymCtx {
 		OpMul,
 		OpInv
 	};
-	static const size_t MaxVars = size_t(1) << 22;
+	static constexpr size_t MaxVars = size_t(1) << 22;
 	/*
 		index[id] of the variable id :
 		>= 0 : the index of the message variable, -1 : a variable which is not absorbed yet, <= -2 : the auxiliary variable -2 - index[id]

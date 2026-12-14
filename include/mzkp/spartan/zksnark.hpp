@@ -70,9 +70,9 @@ struct ZkR1CSSNARK {
 		size_t rowBits;
 		VerifierKey() : rowBits(0) {}
 	};
-	static const size_t OuterLen = 3; // the compressed cubic
-	static const size_t InnerLen = 2; // the compressed quadratic
-	static const size_t ClaimLen = 3; // Az, Bz, Cz at r_x
+	static constexpr size_t OuterLen = 3; // the compressed cubic
+	static constexpr size_t InnerLen = 2; // the compressed quadratic
+	static constexpr size_t ClaimLen = 3; // Az, Bz, Cz at r_x
 
 	struct Proof {
 		std::vector<G> seg; // the commitments of the messages : nx rounds of the outer, the claims, ny rounds of the inner, v

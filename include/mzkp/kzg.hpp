@@ -23,7 +23,7 @@ struct KZGSRS {
 	mcl::G2 tauG2;
 	mcl::G2 tau2G2;
 	mcl::G2 tau3G2;
-	static const size_t G2_NUM = 4;
+	static constexpr size_t G2_NUM = 4;
 
 	size_t size() const { return tauG1.size(); }
 	// H || tau H || tau^2 H || tau^3 H (compressed) for CommitmentKey::kzgG2

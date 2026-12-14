@@ -59,12 +59,12 @@ struct Poly1305Gadget {
 	typedef Lin<F> L;
 	typedef BigNumGadget<F> Big;
 	typedef typename Big::Int Int;
-	static const size_t W = 32; // the bits of a limb
-	static const size_t H_BIT = 130;
-	static const size_t R_BIT = 124;
-	static const size_t KEY_BYTE = 32;
-	static const size_t BLOCK_BYTE = 16;
-	static const size_t TAG_BYTE = 16;
+	static constexpr size_t W = 32; // the bits of a limb
+	static constexpr size_t H_BIT = 130;
+	static constexpr size_t R_BIT = 124;
+	static constexpr size_t KEY_BYTE = 32;
+	static constexpr size_t BLOCK_BYTE = 16;
+	static constexpr size_t TAG_BYTE = 16;
 
 	static BigUint getP() { return BigUint::pow2(130) - BigUint(5); }
 	// true if the i-th bit of r is cleared by the clamp
