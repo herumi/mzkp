@@ -3,7 +3,7 @@ include $(MCL_DIR)/common.mk
 
 # the cycle of the curves : 1 = BN254 and Grumpkin, 2 = BN382 and Grumpkin382 (see include/mzkp/config.hpp)
 # 0 = no cycle (only one pairing curve : BN254, BN382 if MCL_FP_BIT=384, BLS12-381 if MCL_FP_BIT=384 MCL_FR_BIT=256). The IVC and its C API (mzkp.h) are not built. The C API of Groth16 (groth16.h) is built except for BN382.
-# (to switch it, run make clean mcl_clean first or give another LIB_DIR / OBJ_DIR / EXE_DIR and MCL_LIB)
+# Each configuration has its own library and directories, so they can be built side by side (make all_libs).
 MCL_USE_GRUMPKIN?=1
 ifeq ($(MCL_USE_GRUMPKIN),2)
   MCL_FP_BIT=384
@@ -15,18 +15,28 @@ else
   MCL_FP_BIT=256
   MCL_FR_BIT=256
 endif
-# libmcl.a also contains the C API (mclBn_*) of MCL_FP_BIT
-MCL_LIB?=$(MCL_DIR)/lib/libmcl.a
-# bbs.hpp (BLS12-381 only) needs the BBS signature of mcl
-MCL_BBS_LIB?=$(MCL_DIR)/lib/libmclbbs384_256.a
-MCL_LIBS=$(MCL_LIB)
-ifeq ($(MCL_FP_BIT)_$(MCL_FR_BIT),384_256)
-  MCL_LIBS=$(MCL_BBS_LIB) $(MCL_LIB)
+# the name of the configuration: 256 (BN254 / Grumpkin), 384_256 (BLS12-381), 384 (BN382 / Grumpkin382)
+# 256_g0 and 384_g0 are BN254 and BN382 without the partner curve
+ifeq ($(MCL_FP_BIT),$(MCL_FR_BIT))
+  MZKP_SUF=$(MCL_FP_BIT)
+else
+  MZKP_SUF=$(MCL_FP_BIT)_$(MCL_FR_BIT)
+endif
+ifeq ($(MCL_USE_GRUMPKIN)_$(MCL_FP_BIT)_$(MCL_FR_BIT),0_384_256)
+  MZKP_BLS12=1
+else ifeq ($(MCL_USE_GRUMPKIN),0)
+  MZKP_SUF:=$(MZKP_SUF)_g0
+endif
+# the objects and the executable files of the default configuration (256) are in obj/ and bin/, the others in obj$(MZKP_SUF)/ and bin$(MZKP_SUF)/
+ifeq ($(MZKP_SUF),256)
+  MZKP_DIR_SUF=
+else
+  MZKP_DIR_SUF=$(MZKP_SUF)
 endif
 
 LIB_DIR=lib
-OBJ_DIR=obj
-EXE_DIR=bin
+OBJ_DIR=obj$(MZKP_DIR_SUF)
+EXE_DIR=bin$(MZKP_DIR_SUF)
 
 CFLAGS+=-std=c++17
 CFLAGS+=-DMCL_FP_BIT=$(MCL_FP_BIT) -DMCL_FR_BIT=$(MCL_FR_BIT) -DMCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
@@ -34,14 +44,30 @@ CFLAGS+=-I ./include -I $(MCL_DIR)/include
 CFLAGS+=$(CFLAGS_OPT_USER)
 LDFLAGS+=-lpthread
 
-# libmzkp.a is the C API: mzkp.h (the IVC, needs the 2-cycle) and groth16.h (Groth16, BN254 and BLS12-381)
-MZKP_LIB=$(LIB_DIR)/libmzkp.a
+# libmcl.a is built by mcl/Makefile in a directory for each configuration (see mcl/use_mcl.mk)
+MCL_BUILD_DIR=$(OBJ_DIR)/mcl
+MCL_MAKE_OPT=MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
+# these are in CFLAGS
+MCL_DEFS_EXCLUDE=-DMCL_FP_BIT=% -DMCL_FR_BIT=% -DMCL_USE_GRUMPKIN=%
+# MCL_LIB is $(MCL_BUILD_DIR)/libmcl.a and MCL_DEFS is $(MCL_BUILD_DIR)/defs.txt
+include $(MCL_DIR)/use_mcl.mk
+# the directory to extract the objects of libmcl.a
+MCL_EXT_DIR=$(MCL_BUILD_DIR)/ext
+
+# libmzkp$(MZKP_SUF).a is the only library to link. It contains
+# - libmcl.a (with the C API mclBn_* of MCL_FP_BIT)
+# - the C API of mzkp: mzkp.h (the IVC, needs the 2-cycle) and groth16.h (Groth16, BN254 and BLS12-381)
+# - the BBS signature of mcl (mcl/bbs.h) for bbs.hpp (BLS12-381 only)
+MZKP_LIB=$(LIB_DIR)/libmzkp$(MZKP_SUF).a
 MZKP_OBJ=
 ifneq ($(MCL_USE_GRUMPKIN),0)
   MZKP_OBJ+=$(OBJ_DIR)/mzkp.o
 endif
 ifneq ($(MCL_FR_BIT),384)
   MZKP_OBJ+=$(OBJ_DIR)/mzkp_groth16.o
+endif
+ifeq ($(MZKP_BLS12),1)
+  MZKP_OBJ+=$(OBJ_DIR)/bbs.o
 endif
 
 TEST_SRC=r1cs_test.cpp poseidon_test.cpp nifs_test.cpp cs_test.cpp gadget_test.cpp nova_test.cpp mzkp_c_test.cpp spartan_test.cpp compressed_test.cpp hyperkzg_test.cpp ppsnark_test.cpp direct_test.cpp circom_test.cpp sha256_test.cpp logup_test.cpp matmul_test.cpp dense_test.cpp mlp_test.cpp cnn_test.cpp zkcnn_test.cpp pbkdf2_test.cpp chacha20_test.cpp bignum_test.cpp poly1305_test.cpp chacha20poly1305_test.cpp aes_test.cpp jpki_test.cpp hidden_test.cpp zksnark_test.cpp groth16_test.cpp groth16_c_test.cpp
@@ -62,58 +88,55 @@ endif
 TEST_EXE=$(addprefix $(EXE_DIR)/,$(TEST_SRC:.cpp=.exe))
 SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 
-ifeq ($(MZKP_OBJ),)
-all:
-	@echo "MCL_USE_GRUMPKIN=0 with BN382: header only (no C API)"
-else
 all: $(MZKP_LIB)
-endif
 
-$(MCL_LIB):
-	$(MAKE) -C $(MCL_DIR) lib/libmcl.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
+# the libraries of the three configurations: libmzkp256.a, libmzkp384_256.a, libmzkp384.a
+all_libs:
+	$(MAKE) all MCL_USE_GRUMPKIN=1 MCL_FP_BIT=256 MCL_FR_BIT=256
+	$(MAKE) all MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
+	$(MAKE) all MCL_USE_GRUMPKIN=2 MCL_FP_BIT=384 MCL_FR_BIT=384
 
-$(MCL_BBS_LIB):
-	$(MAKE) -C $(MCL_DIR) lib/libmclbbs384_256.a MCL_FP_BIT=$(MCL_FP_BIT) MCL_FR_BIT=$(MCL_FR_BIT) MCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN)
+# A static library can't contain another one, then extract the objects of libmcl.a.
+$(MZKP_LIB): $(MZKP_OBJ) $(MCL_LIB)
+	@$(MKDIR) $(LIB_DIR)
+	$(RM) $(MCL_EXT_DIR) $@
+	$(MKDIR) $(MCL_EXT_DIR)
+	cd $(MCL_EXT_DIR) && $(AR) x $(abspath $(MCL_LIB))
+	$(AR) $(ARFLAGS) $@ $(MZKP_OBJ) $(MCL_EXT_DIR)/*.o
 
-$(MZKP_LIB): $(MZKP_OBJ)
-	$(MKDIR) $(LIB_DIR)
-	$(AR) $(ARFLAGS) $@ $(MZKP_OBJ)
-
-$(OBJ_DIR)/%.o: src/%.cpp
+# The sources are compiled with the same -D options as libmcl.a.
+$(OBJ_DIR)/%.o: src/%.cpp $(MCL_DEFS)
 	@$(MKDIR) $(OBJ_DIR)
-	$(CXX) -c $< -o $@ $(CFLAGS) -MMD -MP -MF $(@:.o=.d)
+	$(CXX) -c $< -o $@ $(CFLAGS) `cat $(MCL_DEFS)` -MMD -MP -MF $(@:.o=.d)
 
-$(OBJ_DIR)/%.o: test/%.cpp
+$(OBJ_DIR)/%.o: test/%.cpp $(MCL_DEFS)
 	@$(MKDIR) $(OBJ_DIR)
-	$(CXX) -c $< -o $@ $(CFLAGS) -MMD -MP -MF $(@:.o=.d)
+	$(CXX) -c $< -o $@ $(CFLAGS) `cat $(MCL_DEFS)` -MMD -MP -MF $(@:.o=.d)
 
-$(OBJ_DIR)/%.o: sample/%.cpp
+$(OBJ_DIR)/%.o: sample/%.cpp $(MCL_DEFS)
 	@$(MKDIR) $(OBJ_DIR)
-	$(CXX) -c $< -o $@ $(CFLAGS) -MMD -MP -MF $(@:.o=.d)
+	$(CXX) -c $< -o $@ $(CFLAGS) `cat $(MCL_DEFS)` -MMD -MP -MF $(@:.o=.d)
 
-$(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MCL_LIBS)
-	@$(MKDIR) $(EXE_DIR)
-	$(CXX) $< -o $@ $(MCL_LIBS) $(LDFLAGS)
+$(OBJ_DIR)/bbs.o: $(MCL_DIR)/src/bbs.cpp $(MCL_DEFS)
+	@$(MKDIR) $(OBJ_DIR)
+	$(CXX) -c $< -o $@ $(CFLAGS) `cat $(MCL_DEFS)` -MMD -MP -MF $(@:.o=.d)
 
-$(EXE_DIR)/mzkp_c_test.exe: $(OBJ_DIR)/mzkp_c_test.o $(MZKP_LIB) $(MCL_LIB)
+$(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MZKP_LIB)
 	@$(MKDIR) $(EXE_DIR)
-	$(CXX) $< -o $@ $(MZKP_LIB) $(MCL_LIB) $(LDFLAGS)
-
-$(EXE_DIR)/groth16_c_test.exe: $(OBJ_DIR)/groth16_c_test.o $(MZKP_LIB) $(MCL_LIB)
-	@$(MKDIR) $(EXE_DIR)
-	$(CXX) $< -o $@ $(MZKP_LIB) $(MCL_LIB) $(LDFLAGS)
+	$(CXX) $< -o $@ $(MZKP_LIB) $(LDFLAGS)
 
 sample: $(SAMPLE_EXE)
 
 test: $(TEST_EXE)
 	@sh -ec 'for i in $(TEST_EXE); do echo $$i; $$i | grep "ctest:name"; done'
 
+# remove the files of all the configurations (libmcl.a is in obj*/mcl)
 clean:
-	$(RM) $(OBJ_DIR) $(LIB_DIR) $(EXE_DIR)
-
-mcl_clean:
-	$(MAKE) -C $(MCL_DIR) clean
+	$(RM) obj obj256_g0 obj384_256 obj384 obj384_g0 bin bin256_g0 bin384_256 bin384 bin384_g0 $(LIB_DIR)
 
 -include $(wildcard $(OBJ_DIR)/*.d)
 
-.PHONY: all test sample clean mcl_clean
+.PHONY: all all_libs test sample clean
+
+# don't remove the objects of the tests and the samples automatically
+.SECONDARY:

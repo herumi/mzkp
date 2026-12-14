@@ -7,7 +7,7 @@
 	http://opensource.org/licenses/BSD-3-Clause
 
 	This is a thin layer on mcl/bbs.h (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256).
-	Link libmclbbs384_256.a of mcl. The other curves are not supported.
+	libmzkp384_256.a contains it (src/bbs.cpp of mcl). The other curves are not supported.
 
 	The messages of a signature are (m[0], ..., m[L-1], s) : L messages of the application and the blinding factor s of the holder,
 	which is the last message of BBS and is never disclosed. The header of BBS is not used.

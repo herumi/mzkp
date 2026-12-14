@@ -22,9 +22,9 @@ make -j
 make test
 ```
 
-`src/mcl` is a git submodule and is built with `MCL_FP_BIT=256 MCL_USE_GRUMPKIN=1`. The library is header only except the C API (`lib/libmzkp.a`). It needs C++17 and is built with the exceptions of C++ enabled (the C API does not throw them).
+`src/mcl` is a git submodule and is built with `MCL_FP_BIT=256 MCL_USE_GRUMPKIN=1`. The library is header only except the C API. `lib/libmzkp256.a` contains it and mcl, so it is the only library to link. It needs C++17 and is built with the exceptions of C++ enabled (the C API does not throw them).
 
-The default is the BN254 / Grumpkin cycle. `make MCL_USE_GRUMPKIN=2` uses the BN382 / Grumpkin382 cycle, and `make MCL_USE_GRUMPKIN=0` uses one curve (BN254, BN382 or BLS12-381) without the IVC. See [Build configurations](api.md#build-configurations).
+The default is the BN254 / Grumpkin cycle. `make MCL_USE_GRUMPKIN=2` uses the BN382 / Grumpkin382 cycle, and `make MCL_USE_GRUMPKIN=0` uses one curve (BN254, BN382 or BLS12-381) without the IVC. `make all_libs` builds the libraries of the three configurations (`lib/libmzkp256.a`, `lib/libmzkp384_256.a` for BLS12-381 and `lib/libmzkp384.a`). See [Build configurations](api.md#build-configurations).
 
 ## IVC
 

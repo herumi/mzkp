@@ -15,15 +15,17 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 
 ## Build configurations
 
-| command | curve | `MZKP_CURVE` | IVC |
-|---|---|---|---|
-| `make` | BN254 / Grumpkin | 1 | yes |
-| `make MCL_USE_GRUMPKIN=2` | BN382 / Grumpkin382 | 2 | yes |
-| `make MCL_USE_GRUMPKIN=0` | BN254 | 1 | no |
-| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384` | BN382 | 2 | no |
-| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` | BLS12-381 | 3 | no |
+| command | curve | `MZKP_CURVE` | IVC | library | directories |
+|---|---|---|---|---|---|
+| `make` | BN254 / Grumpkin | 1 | yes | `lib/libmzkp256.a` | `obj/`, `bin/` |
+| `make MCL_USE_GRUMPKIN=2` | BN382 / Grumpkin382 | 2 | yes | `lib/libmzkp384.a` | `obj384/`, `bin384/` |
+| `make MCL_USE_GRUMPKIN=0` | BN254 | 1 | no | `lib/libmzkp256_g0.a` | `obj256_g0/`, `bin256_g0/` |
+| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384` | BN382 | 2 | no | `lib/libmzkp384_g0.a` | `obj384_g0/`, `bin384_g0/` |
+| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` | BLS12-381 | 3 | no | `lib/libmzkp384_256.a` | `obj384_256/`, `bin384_256/` |
 
-The configuration is fixed at compile time (`include/mzkp/config.hpp`). Run `make clean mcl_clean` before changing it.
+The configuration is fixed at compile time (`include/mzkp/config.hpp`). Each configuration has its own library and directories, so they can be built side by side. `make all_libs` builds `libmzkp256.a`, `libmzkp384_256.a` and `libmzkp384.a`.
+
+`libmzkp<suffix>.a` is the only library to link: it contains the C API of mzkp, mcl (built by `mcl/Makefile` in `obj<suffix>/mcl/`, see `mcl/use_mcl.mk`) and, for BLS12-381, the BBS signature of mcl (`src/bbs.cpp`). The libraries of different configurations can't be linked into one program.
 
 ### The BN382 / Grumpkin382 cycle
 
@@ -37,7 +39,6 @@ BN382: $y^2=x^3+2$/$F_p$ and the order of the group is $r$ and Grumpkin382 is $y
 `make MCL_USE_GRUMPKIN=2` builds mzkp on the cycle of BN382 and Grumpkin382 (382-bit fields, `MCL_FP_BIT=384`) instead of BN254 and Grumpkin. It needs mcl with `MCL_USE_GRUMPKIN=2`.
 
 ```
-make clean mcl_clean
 make -j MCL_USE_GRUMPKIN=2
 make test MCL_USE_GRUMPKIN=2
 ```
@@ -45,7 +46,7 @@ make test MCL_USE_GRUMPKIN=2
 - A field element is 48 bytes, and a value of the other field is 6 limbs / 3 chunks in the circuits, so the circuits are larger and the MSM is 2.2 to 2.8 times slower than those of BN254.
 - The proofs and the public parameters of the two cycles are not compatible.
 - circom (`mzkp/circom.hpp`) is not supported because circom has no prime of this cycle.
-- There is no ceremony for BN382. `bin/gen_ptau.exe power` (`sample/gen_ptau.cpp`) writes an INSECURE `.ptau` file (`ptau382_insecure_<power>.ptau`, tau is known to whoever ran it) which `-ptau` of the samples and `KZGSRS::loadPtau` read. Replace it with the result of a ceremony for a real use.
+- There is no ceremony for BN382. `bin384/gen_ptau.exe power` (`sample/gen_ptau.cpp`) writes an INSECURE `.ptau` file (`ptau382_insecure_<power>.ptau`, tau is known to whoever ran it) which `-ptau` of the samples and `KZGSRS::loadPtau` read. Replace it with the result of a ceremony for a real use.
 
 ### Without the cycle
 
@@ -57,7 +58,7 @@ make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384
 make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 ```
 
-- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API of the IVC (`mzkp/mzkp.h`) are not available. `lib/libmzkp.a` has only the C API of [Groth16](#groth16-c-api) (nothing for BN382). `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
+- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API of the IVC (`mzkp/mzkp.h`) are not available. The library has only the C API of [Groth16](#groth16-c-api) (BN382: only mcl). `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
 - `MZKP_CURVE` (1: BN254, 2: BN382, 3: BLS12-381) of `include/mzkp/config.hpp` tells the curve.
 - The proofs of `DirectSNARK` are compatible with those of the cycle of the same BN curve (the generator, the commitment keys and the transcripts are the same).
 
@@ -69,8 +70,8 @@ make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 - The generators of the commitment keys are derived by hash_to_curve of RFC 9380 (`BLS12381G1_XMD:SHA-256_SSWU_RO_`) because the cofactor of G1 is not 1. mcl checks the order of the points of G1 and G2 when they are deserialized.
 - `mzkp::init` sets the serialization of Ethereum. `Fr`, `Fp`, G1 and G2 are serialized as big endian, and `hashAndMapToG1` / `hashAndMapToG2` without a DST are hash_to_curve of RFC 9380.
 - `ROScalar` (the random oracle which absorbs the coordinates of a point in the scalar field, for the IVC) is not available.
-- `bbs.hpp` (only for BLS12-381) is a thin layer on `mcl/bbs.h` (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256). Link `libmclbbs384_256.a` of mcl before `libmcl.a` (`MCL_BBS_LIB` of the Makefile). The messages of a signature are the scalars (m[0], ..., m[L-1], s) where s is the blinding factor of the holder, the header is empty and the nonce of the verifier is the presentation header. `Proof::data` made by `prove` is a proof of the draft. That of `proveWithCommitment` is an extension of mcl (`bbsProofGenCom`).
-- `bin/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
+- `bbs.hpp` (only for BLS12-381) is a thin layer on `mcl/bbs.h` (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256). `lib/libmzkp384_256.a` contains the BBS signature of mcl. The messages of a signature are the scalars (m[0], ..., m[L-1], s) where s is the blinding factor of the holder, the header is empty and the nonce of the verifier is the presentation header. `Proof::data` made by `prove` is a proof of the draft. That of `proveWithCommitment` is an extension of mcl (`bbsProofGenCom`).
+- `bin384_256/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
 
 ## IVC
 
@@ -289,7 +290,7 @@ The synthesis of the circuits at prove time computes only the values (the linear
 
 ## C API
 
-`include/mzkp/mzkp.h` (`lib/libmzkp.a`). See `test/mzkp_c_test.cpp`.
+`include/mzkp/mzkp.h` (`lib/libmzkp256.a` or `lib/libmzkp384.a`). See `test/mzkp_c_test.cpp`.
 
 - `mzkpInit`, `mzkpSetNumThreads(n)` (0: the default)
 - `mzkpStepCircuitCreate` (from `mzkpStepCircuitR1CS`: matrices and a witness callback)
@@ -302,7 +303,7 @@ The synthesis of the circuits at prove time computes only the values (the linear
 
 ### Groth16 (C API)
 
-`include/mzkp/groth16.h` (`lib/libmzkp.a`) is the C API of Groth16 of `mzkp/groth16.hpp`: the prover and the verifier for the files of snarkjs / rapidsnark. See `test/groth16_c_test.cpp`.
+`include/mzkp/groth16.h` (`lib/libmzkp256.a` or `lib/libmzkp384_256.a`) is the C API of Groth16 of `mzkp/groth16.hpp`: the prover and the verifier for the files of snarkjs / rapidsnark. See `test/groth16_c_test.cpp`.
 
 - The curve is fixed at the build: BN254 (bn128 of Circom) or BLS12-381 (`MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`). BN382 is not supported.
 - The header does not depend on `mzkp/mzkp.h`, which needs the 2-cycle. In the build of the cycle of BN254, `mzkpGroth16Init` calls `mzkpInit`, so both APIs can be used.
@@ -369,7 +370,7 @@ if (mzkpGroth16SetupFromR1cs(&pk, &vk, "circuit.r1cs")) {
 
 ## Samples
 
-`make sample` builds them in `bin/`.
+`make sample` builds them in `bin/` (`bin384/` etc. for the other configurations).
 
 ### hashchain
 
