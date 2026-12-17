@@ -66,7 +66,7 @@ make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 
 ## IVC
 
-The IVC is built with [CycleFold](https://eprint.iacr.org/2023/1192): the bn254 side circuit runs the step and folds its own instances natively, and the two point operations of the folding are delegated to a small Grumpkin side circuit whose instances are folded by the bn254 side circuit. The Grumpkin side circuit has about 1.6k constraints.
+The IVC is built with [CycleFold](https://eprint.iacr.org/2023/1192): the bn254 side circuit runs the step and folds its own instances natively, and the two point operations of the folding are delegated to a small Grumpkin side circuit whose instances are folded by the bn254 side circuit. The Grumpkin side circuit has about 1.6K constraints.
 
 See [readme.md](readme.md#ivc) for an example.
 
@@ -90,7 +90,7 @@ The Grumpkin side is always Spartan + IPA.
 
 ### `CompressedSNARK`
 
-A proof by Spartan and IPA, as the CompressedSNARK of microsoft/Nova. The size is about 11 KB for bn254 and 16 KB for bn382 with a small step circuit. It does not depend on the number of steps and grows logarithmically with the size of the step circuit.
+A proof by Spartan and IPA, as the CompressedSNARK of microsoft/Nova. The size is about 10.3 KiB for bn254 and 15.5 KiB for bn382 with a small step circuit. It does not depend on the number of steps and grows logarithmically with the size of the step circuit.
 
 The functions are `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)` and `cs.verify(zOut, vk, pp, numSteps, z0)`. The other classes have the same functions.
 
@@ -317,13 +317,13 @@ bool ok = CNN::verify(proof, vk, ck, model, commModel, input, output);
 
 | header | gadget | constraints |
 |---|---|---|
-| `mzkp/sha256.hpp` | SHA-256 | about 26k per block |
-| `mzkp/pbkdf2.hpp` | one iteration of PBKDF2-HMAC-SHA256 (a step circuit) | about 54k |
-| `mzkp/chacha20.hpp` | ChaCha20 | 21,328 per 64 bytes |
-| `mzkp/bignum.hpp` | multi-precision integers | about 5.3k per multiplication of 2048 bits (about 95k for the verification of RSA-2048) |
+| `mzkp/sha256.hpp` | SHA-256 | about 26K per block |
+| `mzkp/pbkdf2.hpp` | one iteration of PBKDF2-HMAC-SHA256 (a step circuit) | about 54K |
+| `mzkp/chacha20.hpp` | ChaCha20 | about 21K per 64 bytes |
+| `mzkp/bignum.hpp` | multi-precision integers | about 5.3K per multiplication of 2048 bits (about 95K for the verification of RSA-2048) |
 | `mzkp/poly1305.hpp` | Poly1305 | 315 per block of 16 bytes |
-| `mzkp/chacha20poly1305.hpp` | ChaCha20-Poly1305 | about 416k for 1 KB |
-| `mzkp/aes.hpp` | AES-128 / 192 / 256, CTR | 14,464 per block of AES-128 |
+| `mzkp/chacha20poly1305.hpp` | ChaCha20-Poly1305 | about 416K for 1 KiB |
+| `mzkp/aes.hpp` | AES-128 / 192 / 256, CTR | about 14K per block of AES-128 |
 
 ### `mzkp/sha256.hpp`
 
@@ -340,7 +340,7 @@ The proof of PBKDF2-HMAC-SHA256 of a secret password consists of two parts, whic
 
 The salt is at most 51 bytes and the DK is one block (32 bytes).
 
-`bin/pbkdf2.exe prove -p password -s salt -c 1000 [-kzg]` writes the two proofs (about 19 KB) and `bin/pbkdf2.exe verify -dk <DK in hex> -s salt -c 1000 [-kzg]` verifies them (`sample/pbkdf2.cpp`).
+`bin/pbkdf2.exe prove -p password -s salt -c 1000 [-kzg]` writes the two proofs (about 16.6 KiB, or 18.6 KiB with `-kzg`) and `bin/pbkdf2.exe verify -dk <DK in hex> -s salt -c 1000 [-kzg]` verifies them (`sample/pbkdf2.cpp`).
 
 ### `mzkp/chacha20.hpp`
 
@@ -504,28 +504,31 @@ See [readme.md](readme.md#demo) for the commands. `prove` writes the IVC proof (
 
 ## Timing
 
-Xeon w9-3495X, bn254 / Grumpkin, 1 thread / 64 threads.
+bn254, 1 thread / all the cores. See [bench.md](bench.md) for the comparison with other implementations.
 
-hashchain with 100 hashes per step (66k constraints):
+- Xeon: Xeon w9-3495X, 56 threads
+- M4 Pro: Apple M4 Pro, 14 threads
 
-| | 1 thread | 64 threads |
-|---|---|---|
-| proveStep | 143 ms | 37 ms |
-| compressed proof (IPA) | 2.3 s | 0.37 s |
-| compressed proof (`-pp -kzg`) | 16.9 s | 1.7 s |
-| verification of the IVC proof | 180 ms | 24 ms |
+A hash chain of 143K constraints per step (`bin/hashchain.exe prove -n 10 -k 290 [-kzg]`). The verification of `proveStep` is that of the IVC proof.
 
-CompressedSNARK of the cubic step:
+| | prove, Xeon | prove, M4 Pro | verify, Xeon | verify, M4 Pro | proof |
+|---|--:|--:|--:|--:|--:|
+| `proveStep` | 418 / 61.3 ms | 457 / 83.7 ms | 597 / 45.8 ms | 666 / 94.8 ms | - |
+| `CompressedSNARK` | 3.77 s / 245 ms | 3.63 s / 466 ms | 404 / 47.5 ms | 427 / 58.6 ms | 11.2 KiB |
+| `CompressedSNARKKZG` | 1.48 s / 159 ms | 1.58 s / 240 ms | 83.6 / 17.9 ms | 59.3 / 11.5 ms | 12.3 KiB |
 
-| | 1 thread | 64 threads |
-|---|---|---|
-| IPA | 0.66 s | 0.16 s |
-| HyperKZG | 0.29 s | 0.13 s |
-| preprocessing | 3.9 s | 0.57 s |
+A Circom circuit of 128K constraints.
 
-DirectSNARK of a Poseidon preimage circuit (IPA / HyperKZG / preprocessing):
+| | prove, Xeon | prove, M4 Pro | verify, Xeon | verify, M4 Pro | proof |
+|---|--:|--:|--:|--:|--:|
+| `DirectSNARK` | 2.21 s / 135 ms | 2.16 s / 289 ms | 185 / 19.8 ms | 211 / 31.3 ms | 5.8 KiB |
+| `DirectSNARKKZG` | 1.08 s / 84.2 ms | 1.25 s / 180 ms | 28.9 / 3.48 ms | 20.9 / 3.62 ms | 6.8 KiB |
+| `DirectSNARKPP` | 19.52 / 1.40 s | 17.42 / 2.29 s | 1.06 / 1.01 ms | 0.73 / 0.78 ms | 7.5 KiB |
+| Groth16 | 903 / 45.6 ms | 1.06 s / 137 ms | 0.60 / 0.60 ms | 0.40 / 0.43 ms | 128 bytes |
 
-| constraints | prove, 1 thread | prove, 64 threads | verify |
-|---|---|---|---|
-| 6.5k | 165 / 77 / 1917 ms | 67 / 35 / 311 ms | 11.4 / 2.8 / 0.9 ms |
-| 20k | 593 / 218 / 7800 ms | 107 / 73 / 904 ms | 38 / 7.9 / 0.9 ms |
+The inference of a CNN for CIFAR-10 of 62K parameters (two convolutions, two max poolings and three fully connected layers) with HyperKZG.
+
+| | prove, Xeon | prove, M4 Pro | verify, Xeon | verify, M4 Pro | proof |
+|---|--:|--:|--:|--:|--:|
+| `ZKCNNArgumentT` | 616 / 113 ms | 699 / 126 ms | 8.12 / 9.31 ms | 6.37 / 5.34 ms | 22.4 KiB |
+| `CNNArgumentT` (not ZK) | 321 / 60.6 ms | 334 / 65.1 ms | 1.82 / 2.23 ms | 1.33 / 1.37 ms | 38.2 KiB |
