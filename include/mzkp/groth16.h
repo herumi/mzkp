@@ -9,7 +9,7 @@
 	See "Groth16 (C API)" of api.md for the details of the functions.
 */
 #if defined(MCL_FR_BIT) && MCL_FR_BIT == 384
-	#error "Groth16 of mzkp does not support BN382"
+	#error "Groth16 of mzkp does not support bn382"
 #endif
 #if defined(MCL_FP_BIT) && MCL_FP_BIT == 384
 #include <mcl/bn_c384_256.h>

@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief C API of mzkp : Nova IVC on the BN254 / Grumpkin cycle (or the BN382 / Grumpkin382 cycle if MCL_USE_GRUMPKIN=2)
+	@brief C API of mzkp : Nova IVC on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle if MCL_USE_GRUMPKIN=2)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -81,14 +81,14 @@ MCL_DLL_API uint32_t mzkpStepCircuitGetArity(const mzkpStepCircuit *c);
 */
 MCL_DLL_API mzkpPublicParams *mzkpPublicParamsCreate(const mzkpStepCircuit *c);
 /*
-	public parameters whose BN254 commitment key is the KZG SRS (powers of tau), so that the compressed SNARK uses HyperKZG on the BN254 side
+	public parameters whose bn254 commitment key is the KZG SRS (powers of tau), so that the compressed SNARK uses HyperKZG on the bn254 side
 	ptauFile : a snarkjs .ptau file (e.g. powersOfTau28_hez_final_XX.ptau with 2^XX >= the padded size of the primary circuit)
 	           NULL : an INSECURE random SRS generated here (for tests only ; the prover knows tau)
 	return NULL if it fails
 */
 MCL_DLL_API mzkpPublicParams *mzkpPublicParamsCreateKZG(const mzkpStepCircuit *c, const char *ptauFile);
 /*
-	the same with preprocessing = 1 : the BN254 key has sparkSize (about 2^18 for a small step circuit) generators and the compressed SNARK
+	the same with preprocessing = 1 : the bn254 key has sparkSize (about 2^18 for a small step circuit) generators and the compressed SNARK
 	is the preprocessing one (MicroSpartan + HyperKZG ; the verifier does not touch the R1CS matrices). The ptau must have 2^XX >= sparkSize.
 */
 MCL_DLL_API mzkpPublicParams *mzkpPublicParamsCreateKZGEx(const mzkpStepCircuit *c, const char *ptauFile, int preprocessing);
@@ -111,7 +111,7 @@ MCL_DLL_API int mzkpPublicParamsIsKZG(const mzkpPublicParams *pp);
 MCL_DLL_API int mzkpPublicParamsIsPreprocessing(const mzkpPublicParams *pp);
 MCL_DLL_API void mzkpPublicParamsDestroy(mzkpPublicParams *pp);
 MCL_DLL_API uint32_t mzkpPublicParamsGetArity(const mzkpPublicParams *pp);
-// the number of constraints of the primary (BN254 side, primary = 1) or the EC (Grumpkin side, primary = 0) circuit
+// the number of constraints of the primary (bn254 side, primary = 1) or the EC (Grumpkin side, primary = 0) circuit
 MCL_DLL_API uint32_t mzkpPublicParamsGetNumCons(const mzkpPublicParams *pp, int primary);
 MCL_DLL_API uint32_t mzkpPublicParamsGetNumVars(const mzkpPublicParams *pp, int primary);
 // the digest (253 bits) as an element of Fr
@@ -157,7 +157,7 @@ MCL_DLL_API mzkpRecursiveSNARK *mzkpRecursiveSNARKDeserialize(const void *buf, m
 
 /*
 	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
-	Spartan + HyperKZG on the BN254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
+	Spartan + HyperKZG on the bn254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
 	The kind is decided by pp and recorded in the first byte of the serialized proof
 	(0 : IPA, 3 : HyperKZG, 4 : preprocessing + HyperKZG, 1 and 2 : 3 and 4 with mzkpPublicParamsSetKZGOpening(pp, 2)).
 	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).

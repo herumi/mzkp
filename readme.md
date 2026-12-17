@@ -2,10 +2,12 @@
 
 mzkp is a C++ library of zero-knowledge proofs built on [mcl](https://github.com/herumi/mcl).
 
-- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the BN254 / Grumpkin cycle (or the BN382 / Grumpkin382 cycle), and its compressed zero-knowledge proof (about 10 KB).
-- DirectSNARK: a zero-knowledge SNARK of one R1CS circuit (Spartan with IPA or HyperKZG) on BN254, BN382 or BLS12-381.
-- Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on BN254 or BLS12-381.
+- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed zero-knowledge proof (about 10 KB).
+- DirectSNARK: a zero-knowledge SNARK of one R1CS circuit (Spartan with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
+- Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on bn254 or BLS12-381.
 - Gadgets: Poseidon, SHA-256, PBKDF2, ChaCha20-Poly1305, AES, multi-precision integers, and a loader of Circom / snarkjs files.
+
+bn254 is the curve also called alt_bn128 (`MCL_BN_SNARK1` of mcl), not `MCL_BN254`.
 
 The API follows [microsoft/Nova](https://github.com/microsoft/Nova) (StepCircuit / PublicParams / RecursiveSNARK / CompressedSNARK), but the Poseidon parameters and the circuits are not compatible with it.
 
@@ -24,7 +26,7 @@ make test
 
 `src/mcl` is a git submodule and is built with `MCL_FP_BIT=256 MCL_USE_GRUMPKIN=1`. The library is header only except the C API. `lib/libmzkp256.a` contains it and mcl, so it is the only library to link. It needs C++17 and is built with the exceptions of C++ enabled (the C API does not throw them).
 
-The default is the BN254 / Grumpkin cycle. `make MCL_USE_GRUMPKIN=2` uses the BN382 / Grumpkin382 cycle, and `make MCL_USE_GRUMPKIN=0` uses one curve (BN254, BN382 or BLS12-381) without the IVC. `make all_libs` builds the libraries of the three configurations (`lib/libmzkp256.a`, `lib/libmzkp384_256.a` for BLS12-381 and `lib/libmzkp384.a`). See [Build configurations](api.md#build-configurations).
+The default is the bn254 / Grumpkin cycle. `make MCL_USE_GRUMPKIN=2` uses the bn382 / Grumpkin382 cycle, and `make MCL_USE_GRUMPKIN=0` uses one curve (bn254, bn382 or BLS12-381) without the IVC. `make all_libs` builds the libraries of the three configurations (`lib/libmzkp256.a`, `lib/libmzkp384_256.a` for BLS12-381 and `lib/libmzkp384.a`). See [Build configurations](api.md#build-configurations).
 
 ## IVC
 
@@ -93,7 +95,7 @@ bool ok = ds.verify(vk, pp, X);
 
 ## Groth16
 
-`mzkp/groth16.hpp` reads the files of Circom / snarkjs and makes a proof which snarkjs and rapidsnark verify (and verifies theirs). The curve is that of the build: BN254 (bn128 of Circom), or BLS12-381 with `MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`.
+`mzkp/groth16.hpp` reads the files of Circom / snarkjs and makes a proof which snarkjs and rapidsnark verify (and verifies theirs). The curve is that of the build: bn254 (bn128 of Circom), or BLS12-381 with `MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`.
 
 ```cpp
 #include <mzkp/mzkp.hpp>
