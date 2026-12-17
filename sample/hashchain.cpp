@@ -11,7 +11,7 @@
 	-pp (with -kzg or -ptau) uses the preprocessing SNARK (MicroSpartan) : the SRS needs sparkSize points (2^18 for k = 1, more for a larger k).
 	-c2 (with -kzg or -ptau) uses HyperKZGc2 : the evaluation argument is opened by two commitments instead of one (the default, HyperKZGc1)
 	(the proof is 32 bytes shorter and the prover is faster ; the verifier computes three pairings instead of two).
-	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct (about 10 KB) and zero-knowledge.
+	Note : the IVC proof contains the witnesses (not zero-knowledge) ; the compressed proof is succinct and zero-knowledge.
 */
 #include <mzkp/mzkp.hpp>
 #include <cybozu/option.hpp>

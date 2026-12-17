@@ -156,7 +156,7 @@ MCL_DLL_API mclSize mzkpRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, c
 MCL_DLL_API mzkpRecursiveSNARK *mzkpRecursiveSNARKDeserialize(const void *buf, mclSize bufSize);
 
 /*
-	compressed SNARK : a succinct (about 10 KB) zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
+	compressed SNARK : a succinct zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
 	Spartan + HyperKZG on the bn254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
 	The kind is decided by pp and recorded in the first byte of the serialized proof
 	(0 : IPA, 3 : HyperKZG, 4 : preprocessing + HyperKZG, 1 and 2 : 3 and 4 with mzkpPublicParamsSetKZGOpening(pp, 2)).

@@ -2,9 +2,10 @@
 
 mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://github.com/herumi/mcl).
 
-- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed ZK proof (about 10 KB).
+- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed ZK proof.
 - DirectSNARK: a zkSNARK of one R1CS circuit (Spartan, [Setty 2019](https://eprint.iacr.org/2019/550), with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
 - Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on bn254 or BLS12-381.
+- Lookup and CNN: a lookup argument ([LogUp](https://eprint.iacr.org/2022/1530) with GKR) and a ZK argument for the inference of a quantized CNN, without an R1CS circuit of it. See [Lookup and CNN arguments](api.md#lookup-and-cnn-arguments).
 - Gadgets: Poseidon, SHA-256, PBKDF2, ChaCha20-Poly1305, AES, multi-precision integers, and a loader of Circom / snarkjs files.
 
 bn254 is the curve also called alt_bn128 (`MCL_BN_SNARK1` of mcl), not `MCL_BN254`.
@@ -125,7 +126,7 @@ bool ok = vk.verify(proof, X);
 
 ## Demo
 
-`sample/hashchain.cpp` proves a hash chain z_{i+1} = Poseidon^k(z_i) by the IVC and verifies it in a time independent of the number of steps.
+`sample/hashchain.cpp` proves a hash chain $z_{i+1} = \mathrm{Poseidon}^k(z_i)$ by the IVC and verifies it in a time independent of the number of steps.
 
 ```
 make sample

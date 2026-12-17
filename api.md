@@ -6,12 +6,16 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 - [IVC](#ivc)
 - [Compressed SNARK](#compressed-snark)
 - [DirectSNARK](#directsnark)
+- [HiddenInputSNARK](#hiddeninputsnark)
 - [Groth16](#groth16)
+- [Lookup and CNN arguments](#lookup-and-cnn-arguments)
 - [Gadgets](#gadgets)
 - [Multithreading](#multithreading)
 - [C API](#c-api)
 - [Samples](#samples)
 - [Timing](#timing)
+
+`mzkp/mzkp.hpp` includes the IVC, the compressed SNARK and DirectSNARK. Include the other headers explicitly.
 
 ## Build configurations
 
@@ -34,7 +38,7 @@ Let
 - p = 0x240026400f3d82b2e42de125b00158405b710818ac00000840046200950400000000001380052e000000000000000013
 - r = 0x240026400f3d82b2e42de125b00158405b710818ac000007e0042f008e3e00000000001080046200000000000000000d
 
-bn382: $y^2=x^3+2$/$F_p$ and the order of the group is $r$ and Grumpkin382 is $y^2=x^3+2$/$F_r$ and the order of the group is $p$.
+bn382 is $y^2 = x^3 + 2$ over $F_p$ and its order is $r$. Grumpkin382 is $y^2 = x^3 + 2$ over $F_r$ and its order is $p$.
 
 `make MCL_USE_GRUMPKIN=2` builds mzkp on the cycle of bn382 and Grumpkin382 (382-bit fields, `MCL_FP_BIT=384`) instead of bn254 and Grumpkin. It needs mcl with `MCL_USE_GRUMPKIN=2`.
 
@@ -56,7 +60,7 @@ make -j MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 ```
 
-- The available parts are `DirectSNARK`, `HiddenInputSNARK`, Groth16 (and its [C API](#groth16-c-api)), the Spartan / IPA / HyperKZG arguments, the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, ...) and the BBS signature ([`bbs.hpp`](#mzkpbbshpp)).
+- The available parts are `DirectSNARK`, [`HiddenInputSNARK`](#hiddeninputsnark), Groth16 (and its [C API](#groth16-c-api)), the Spartan / IPA / HyperKZG arguments, the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, ...) and the BBS signature ([`bbs.hpp`](#mzkpbbshpp)).
 - This configuration is compatible with Ethereum. See [Curve Parameters](https://github.com/herumi/mcl/blob/master/api.md#curve-parameters) of mcl for BLS12-381.
 - `bin384_256/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
 
@@ -74,7 +78,7 @@ See [readme.md](readme.md#ivc) for an example.
 
 ## Compressed SNARK
 
-A succinct zero-knowledge proof made from a `RecursiveSNARK` (`mzkp/compressed.hpp`).
+A succinct zero-knowledge (ZK) proof made from a `RecursiveSNARK` (`mzkp/compressed.hpp`).
 
 | class | bn254 side | setup of `PublicParams` | verifier |
 |---|---|---|---|
@@ -86,27 +90,36 @@ The Grumpkin side is always Spartan + IPA.
 
 ### `CompressedSNARK`
 
-A proof of about 10 KB by Spartan (without preprocessing, for relaxed R1CS) and the inner product argument on both curves, as the CompressedSNARK of microsoft/Nova. `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)`, `cs.verify(zOut, vk, pp, numSteps, z0)`. The verifier is O(|F|) (no preprocessing) but the proof is O(log |F|).
+A proof by Spartan and IPA, as the CompressedSNARK of microsoft/Nova. The size is about 11 KB for bn254 and 16 KB for bn382 with a small step circuit. It does not depend on the number of steps and grows logarithmically with the size of the step circuit.
+
+The functions are `CompressedSNARK::setup(pk, vk, pp)`, `cs.prove(pp, pk, snark)` and `cs.verify(zOut, vk, pp, numSteps, z0)`. The other classes have the same functions.
 
 ### `CompressedSNARKKZG`
 
-The same with HyperKZG on the bn254 side (the evaluation argument is verified by pairings instead of an O(n) MSM). It needs public parameters made by `PublicParams::setupKZG(step, srs)` with a `KZGSRS` (`mzkp/kzg.hpp`: powers of tau, loaded from a snarkjs `.ptau` file by `loadPtau`, or an insecure random one by `setupInsecure` for tests). The Spartan verifier still evaluates the R1CS matrices in O(|F|) (no preprocessing).
+It needs the powers of tau `KZGSRS` (`mzkp/kzg.hpp`): `loadPtau` loads a snarkjs `.ptau` file, and `setupInsecure` makes an insecure one for tests.
 
 ### `CompressedSNARKPP`
 
-The preprocessing SNARK (MicroSpartan, `mzkp/spartan/ppsnark.hpp`, as the ppsnark of microsoft/Nova) with HyperKZG on the bn254 side. The sparse matrices are committed in the setup and their evaluations are proved by a LogUp style memory check, so the verifier of the bn254 side does O(log N) field work, a 15-point MSM and one HyperKZG verification (about 0.6 ms). It needs `PublicParams::setupKZG(step, srs, true)` whose bn254 key has `sparkSize()` = pow2(max(nnz, 2 numVars, numCons)) generators (2^18 for a small step circuit). The Grumpkin side (the EC circuit, 2048 after padding) stays Spartan + IPA (about 3.7 ms, mostly the 2048-point MSM of the IPA with the AVX-512 IFMA kernel of mcl for `GG`), which still dominates the verification (about 5.6 ms in total).
+The preprocessing SNARK (MicroSpartan), as the ppsnark of microsoft/Nova. The R1CS matrices are committed in the setup and their evaluations are proved by a [LogUp](https://eprint.iacr.org/2022/1530) style memory check, so the verifier does not evaluate them, but the prover is slower. The SRS must have `pp.primaryKeySizeForPreprocessing()` points ($2^{18}$ for a small step circuit; call `pp.setup(step)` before it).
 
 ### `HyperKZGc1` / `HyperKZGc2`
 
-`c1` / `c2` is the number of the commitments of the opening of HyperKZG.
+`c1` / `c2` is the number of the commitments of the opening of HyperKZG (the two schemes of [Shplonk](https://eprint.iacr.org/2020/081)).
 
-- `HyperKZG`, `CompressedSNARKKZG`, `CompressedSNARKPP`, `DirectSNARKKZG`, `DirectSNARKPP` are the aliases of the `c1` versions (the default): the three points are opened by one commitment (scheme 1 of Shplonk, the batch opening of KZG) and the verifier computes three Miller loops (no scalar multiplication of G2). It uses tau^2 H, tau^3 H of the SRS, which `KZGSRS` always holds.
-- `CompressedSNARKKZGc2` / `CompressedSNARKPPc2` / `DirectSNARKKZGc2` / `DirectSNARKPPc2` use `HyperKZGc2`, which opens by two commitments (scheme 2 of Shplonk): the proof is 32 bytes longer and the prover has one more MSM of the size of the circuit (`c1` is about 8% faster for 128k constraints); the verifier computes two Miller loops instead of three (about 0.1 ms less).
-- The keys of one are converted to the other by `convertKeys` without the preprocessing.
+| | advantage | disadvantage |
+|---|---|---|
+| `HyperKZGc1` (default) | The prover is faster (one MSM fewer) and the proof is 32 bytes shorter. | The verifier computes three Miller loops and needs $\tau^2 H$ and $\tau^3 H$ in G2. |
+| `HyperKZGc2` | The verifier computes two Miller loops and needs only $\tau H$ in G2. | The prover is slower and the proof is 32 bytes longer. |
+
+The difference of the verification time is small.
+
+- `CompressedSNARKKZG`, `CompressedSNARKPP`, `DirectSNARKKZG` and `DirectSNARKPP` use `HyperKZGc1`.
+- `CompressedSNARKKZGc2`, `CompressedSNARKPPc2`, `DirectSNARKKZGc2` and `DirectSNARKPPc2` use `HyperKZGc2`.
+- `convertKeys` converts the keys of one to those of the other.
 
 ## DirectSNARK
 
-`mzkp/direct.hpp` proves one R1CS circuit directly, as the DirectSNARK of microsoft/Nova: the witness is committed with a random blinding factor, a uniformly random relaxed pair is folded into it (zero knowledge), and the folded pair is proved by Spartan. The public inputs are allocated by `cs.allocInput` / `cs.allocInputLin` and the private witness by `cs.alloc` / `cs.allocLin`.
+`mzkp/direct.hpp` proves one R1CS circuit directly, as the DirectSNARK of microsoft/Nova. The public inputs are allocated by `cs.allocInput` / `cs.allocInputLin` and the private witness by `cs.alloc` / `cs.allocLin`.
 
 See [readme.md](readme.md#directsnark) for an example.
 
@@ -114,9 +127,9 @@ See [readme.md](readme.md#directsnark) for an example.
 |---|---|---|---|
 | `DirectSNARK` | Pedersen + IPA (no trusted setup) | `pp.setup(c)` | O(\|F\|) |
 | `DirectSNARKKZG` | HyperKZG | `pp.setupKZG(c, srs)` | O(\|F\|) |
-| `DirectSNARKPP` | HyperKZG, preprocessing | `pp.setupKZG(c, srs, true)` (the key has `sparkSize()` points) | O(log \|F\|) + 2 pairings |
+| `DirectSNARKPP` | HyperKZG, preprocessing | `pp.setupKZG(c, srs, true)` | O(log \|F\|) + 2 pairings |
 
-`DirectSNARKT<GrumpkinEngine>` works on the Grumpkin side (Pedersen + IPA only).
+The SRS must have `pp.keySize(preprocessing)` points (call `pp.setup(c)` before it). `DirectSNARKT<GrumpkinEngine>` works on the Grumpkin side (Pedersen + IPA only).
 
 References:
 
@@ -129,20 +142,22 @@ References:
 
 A circuit made outside is given as an R1CS shape and a witness: `pp.setup(shape)` / `pp.setupKZG(shape, srs)` and `ds.prove(pp, pk, W, X)` (it returns false if `(W, X)` does not satisfy the shape).
 
-`mzkp/circom.hpp` (not included by `mzkp.hpp`) loads the files of Circom / snarkjs (bn254, or BLS12-381 of `circom --prime bls12381`; the field of the files must be `Fr` of the build).
+`mzkp/circom.hpp` loads the files of Circom / snarkjs (bn254, or BLS12-381 of `circom --prime bls12381`; the field of the files must be `Fr` of the build).
 
 ```cpp
+#include <mzkp/circom.hpp>
+
 CircomR1CS r1cs;
 r1cs.load("circuit.r1cs");
 pp.setup(r1cs.shape);
 r1cs.loadWitness(W, X, "witness.wtns");
 ```
 
-The public signals of Circom (the outputs, then the public inputs) become `X`. `MZKP_CIRCOM_R1CS=circuit.r1cs MZKP_CIRCOM_WTNS=witness.wtns bin/circom_test.exe` proves and verifies such a pair.
+The public signals of Circom (the outputs, then the public inputs) become `X`.
 
 ### Precomputation
 
-The random relaxed pair of the zero-knowledge folding (two MSMs of the size of the circuit) does not depend on the witness, so it can be made in advance.
+A part of the proof does not depend on the witness, so it can be made in advance.
 
 ```cpp
 DirectSNARK::Precomputed pre;
@@ -151,43 +166,60 @@ DirectSNARK::precompute(pre, pp);
 ds.prove(pp, pk, W, X, &pre); // or ds.prove(pp, pk, c, &X, &pre)
 ```
 
-It removes about 22% of the proving time of the HyperKZG version. A pair is used only once: prove clears `pre`, and a prove with a used `pre` samples a new pair by itself. `CompressedSNARK::precompute(pre, pp)` and `cs.prove(pp, pk, snark, &pre)` do the same for the two curves.
+`pre` is used only once: `prove` clears it. `CompressedSNARK::precompute(pre, pp)` and `cs.prove(pp, pk, snark, &pre)` do the same.
 
 ### Serialization
 
-`DirectPublicParams` and the proof have `serialize` / `deserialize`. The proof is Com(W), the random instance, the cross term, two blinding factors and the Spartan proof (about 5 KB for a 6k constraint circuit).
+`DirectPublicParams` and the proof have `serialize` / `deserialize`.
+
+## HiddenInputSNARK
+
+`mzkp/hidden.hpp` is DirectSNARK whose last k public inputs are hidden (commit-and-prove). The verifier gets their Pedersen commitment `commX` instead of their values.
+
+The same `commX` can be used by another protocol, so it connects a circuit to a signature: e.g. the BBS signature shows that the issuer signed the committed date of birth ([`mzkp/bbs.hpp`](#mzkpbbshpp)), and HiddenInputSNARK shows that it is in a range.
+
+The following example proves $\mathrm{lo} \le x \le \mathrm{hi}$ for the hidden x by `RangeCircuit` of `mzkp/hidden.hpp`, whose public inputs are (lo, hi, x).
+
+```cpp
+#include <mzkp/mzkp.hpp>
+#include <mzkp/hidden.hpp>
+
+const size_t bits = 32; // lo, hi, x < 2^bits
+DirectPublicParams pp;
+pp.setup(RangeCircuit(bits));
+HiddenInputSNARK::ProverKey pk;
+HiddenInputSNARK::VerifierKey vk;
+HiddenInputSNARK::setup(pk, vk, pp);
+CommitmentKey<mcl::G1> hk; // the key of commX
+hk.setup("my application", 1); // k = 1
+
+// the prover
+mcl::Fr rX;
+rX.setByCSPRNG(); // the blinding factor of commX
+HiddenInputSNARK proof;
+mcl::G1 commX;
+proof.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, x), rX, 0, &commX);
+
+// the verifier
+std::vector<mcl::Fr> Xpub; // the public inputs which are not hidden
+RangeCircuit::makeX(Xpub, lo, hi);
+bool ok = proof.verify(vk, pp, hk, Xpub, commX);
+```
+
+- k is the size of `hk`. Nobody may know a linear relation among the generators of `hk` (`setup` derives them from a label).
+- `rX` must be uniformly random.
+- `HiddenInputSNARKKZG` uses HyperKZG (`pp.setupKZG(c, srs)`). `hk` is still a Pedersen key.
 
 ## Groth16
 
-`mzkp/groth16.hpp` (not included by `mzkp.hpp`) is Groth16 [Groth, EUROCRYPT 2016] for the R1CS of Circom, compatible with snarkjs / rapidsnark: the keys of a `.zkey` file, the prover, the verifier and a setup for tests. See [C API](#groth16-c-api) for `mzkp/groth16.h`.
+`mzkp/groth16.hpp` is [Groth16](https://eprint.iacr.org/2016/260) compatible with snarkjs / rapidsnark for bn254 (bn128 of Circom) or BLS12-381 (bls12381), the curve of the build. See [C API](#groth16-c-api) for `mzkp/groth16.h`.
 
-- The `.zkey` file (version 1, protocol 1 = groth16) of snarkjs is supported for bn254 (bn128 of Circom) and BLS12-381 (bls12381), the curve of the build (`MZKP_CURVE`). The files of the other curve are rejected. bn382 is not supported.
+See [readme.md](readme.md#groth16) for an example of the prover and the verifier.
 
-The prover:
-
-```cpp
-groth16::ProvingKey pk;
-pk.loadZkey("circuit.zkey");
-std::vector<Fr> z;
-groth16::loadWitness(z, "witness.wtns");
-groth16::Proof proof;
-proof.prove(pk, z);
-std::string proofJson = proof.getJson(), publicJson = groth16::getPublicJson(z.data() + 1, pk.numPublic);
-```
-
-The verifier:
-
-```cpp
-groth16::VerifyingKey vk;
-vk.loadZkey("circuit.zkey");
-groth16::Proof proof;
-proof.setJson(proofJson); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
-std::vector<Fr> X;
-groth16::setPublicJson(X, publicJson); // public.json
-bool ok = vk.verify(proof, X);
-```
-
-The verifying key is also read from the text of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`) by `vk.setJson(str)`. These functions take `std::string_view` or a pair of a pointer and a size. `vk.getJson()` returns the same text as snarkjs, so the key of `groth16::setup` can be given to snarkjs without a `.zkey` file. `vk_alphabeta_12` of the file is not read (it is computed from `vk_alpha_1` and `vk_beta_2`), and a file of the other curve is rejected. `vk.serialize` / `vk.deserialize` are the compact binary form of mzkp.
+- `proof.prove(pk, z)` does not check that the wires z satisfy the R1CS. The proof is not valid if they do not.
+- The public signals are z[1], ..., z[numPublic] (the public outputs and then the public inputs of Circom).
+- `setJson` / `getJson` of `VerifyingKey` and `Proof`, and `setPublicJson` / `getPublicJson` are for verification_key.json, proof.json and public.json of snarkjs. The set functions take `std::string_view` or a pair of a pointer and a size.
+- `serialize` / `deserialize` of `VerifyingKey` and `Proof` are the compact binary form of mzkp.
 
 The setup with a random trapdoor (for tests and benchmarks, see `groth16::Toxic`: there is no MPC ceremony):
 
@@ -200,76 +232,135 @@ groth16::setup(pk, vk, r1cs.shape);
 groth16::saveZkey("circuit.zkey", pk, vk); // for snarkjs / rapidsnark
 ```
 
-### The proof and the verifier
+## Lookup and CNN arguments
 
-The proof is (A, C in G1, B in G2) and the verifier checks
+These arguments prove a lookup or the inference of a neural network directly by the sum-check, without an R1CS circuit of it.
 
+| class | header | statement | ZK |
+|---|---|---|---|
+| `LookupArgumentT` | `mzkp/spartan/logup.hpp` | all the rows of the committed columns are in a public table | no |
+| `CNNArgumentT` | `mzkp/spartan/cnn.hpp` | output = model(input) for the committed weights and the public input and output | no |
+| `ZKCNNArgumentT` | `mzkp/spartan/zkcnn.hpp` | the same as `CNNArgumentT` | yes (the weights and the hidden layers are hidden) |
+
+The template parameters are the engine and the evaluation argument: `<BnEngine>` uses IPA and `<BnEngine, HyperKZG<BnEngine>>` (`mzkp/spartan/hyperkzg.hpp`) uses HyperKZG with a key made by `CommitmentKey::setupFromSRS`.
+
+### `LookupArgumentT`
+
+[LogUp](https://eprint.iacr.org/2022/1530) with the fractional sum-check by [GKR](https://eprint.iacr.org/2023/1284). The following example proves that all the elements of w are in the table { 0, ..., 255 }.
+
+```cpp
+#include <mzkp/mzkp.hpp>
+#include <mzkp/spartan/logup.hpp>
+
+typedef LookupArgumentT<BnEngine> Lookup;
+Lookup::Cols t(1), w(1); // one column
+for (int i = 0; i < 256; i++) t[0].push_back(i);
+for (int i = 0; i < 1000; i++) w[0].push_back(i % 256);
+
+CommitmentKey<mcl::G1> ck;
+ck.setup("my application", 1024); // >= the numbers of the rows of w and t rounded up to a power of two
+Lookup::ProverKey pk;
+Lookup::VerifierKey vk;
+Lookup::setup(pk, vk, ck);
+
+std::vector<mcl::G1> commW(1); // the commitment of each column of w
+Lookup::commit(commW[0], ck, w[0]);
+Lookup::Proof proof;
+Lookup::prove(proof, ck, pk, commW, w, t);
+bool ok = Lookup::verify(proof, vk, ck, commW, w[0].size(), t);
 ```
-e(A, B) = e(alpha1, beta2) e(L, gamma2) e(C, delta2), L = IC[0] + sum_{i < numPublic} X[i] IC[i + 1]
+
+### `CNNArgumentT` / `ZKCNNArgumentT`
+
+A model is a chain of the following layers on the integers of `bits` bits (the range is $[-2^{\mathrm{bits}-1}, 2^{\mathrm{bits}-1})$).
+
+- `addConv(numOut, kh, kw, shift, relu)`: the convolution (stride 1, no padding)
+- `addPool()`: the 2 x 2 max pooling
+- `addDense(numOut, shift, relu)`: the fully connected layer
+
+The output of `addConv` and `addDense` is $q = \lfloor z / 2^{\mathrm{shift}} \rfloor$ for the weighted sum $z$ with the bias, and $\max(q, 0)$ if `relu`.
+
+```cpp
+#include <mzkp/mzkp.hpp>
+#include <mzkp/spartan/zkcnn.hpp>
+
+typedef ZKCNNArgumentT<BnEngine> CNN; // or CNNArgumentT<BnEngine>
+CNNModel<mcl::Fr> model;
+model.setInput(1, 8, 8, 12); // channels, height, width, bits
+model.addConv(2, 3, 3, 8, true); // 2 x 6 x 6
+model.addPool(); // 2 x 3 x 3
+model.addDense(4, 8, false);
+model.finalize();
+CNNWeights weights; // weights.W[l] and weights.bias[l] of the layer l (empty for the pooling)
+weights.W = { conv, {}, dense }; // numOut x channels x kh x kw and numOut x numIn
+weights.bias = { convBias, {}, denseBias }; // numOut
+
+CommitmentKey<mcl::G1> ck;
+ck.setup("my application", model.keySize());
+CNN::ProverKey pk;
+CNN::VerifierKey vk;
+CNN::setup(pk, vk, ck);
+CNN::ProverModel pm;
+CNN::setupModel(pm, ck, model, weights); // commit the weights
+const mcl::G1 commModel = pm.comm; // given to the verifier
+
+// input and output are std::vector<int64_t>
+CNN::Proof proof;
+CNN::prove(proof, output, ck, pk, model, pm, input);
+bool ok = CNN::verify(proof, vk, ck, model, commModel, input, output);
 ```
 
-where X is the public signals (the public outputs and then the public inputs of Circom: public.json of snarkjs).
-
-### The prover
-
-The prover follows snarkjs (groth16 prove): for the wires z (z[0] = 1, the `.wtns` file) and the domain H = { w^i } of domainSize N,
-
-```
-a[i] = (A z)[i], b[i] = (B z)[i], c[i] = a[i] b[i] (the values on H of the polynomials a, b, c of degree < N),
-h[i] = a(g w^i) b(g w^i) - c(g w^i) for g = the primitive 2N-th root of unity (three inverse NTTs and three NTTs),
-A = alpha1 + sum z[i] pA[i] + r delta1, B = beta2 + sum z[i] pB2[i] + s delta2 (B1: the same in G1),
-C = sum_{i > numPublic} z[i] pC[i] + sum h[i] pH[i] + s A + r B1 - r s delta1
-```
-
-where r and s are random (five MSMs). The matrices A, B and the points are those of the `.zkey` file. C z is not used: the proof is not valid if z does not satisfy the R1CS (`prove` does not check it).
+- `prove` returns false if a value of a layer is out of the range of `bits`.
+- The commitment of the model must be made by a party the verifier trusts, because `verify` does not check that the committed weights are small integers and fit the sizes of the layers.
 
 ## Gadgets
-
-These headers are not included by `mzkp.hpp`.
 
 | header | gadget | constraints |
 |---|---|---|
 | `mzkp/sha256.hpp` | SHA-256 | about 26k per block |
 | `mzkp/pbkdf2.hpp` | one iteration of PBKDF2-HMAC-SHA256 (a step circuit) | about 54k |
 | `mzkp/chacha20.hpp` | ChaCha20 | 21,328 per 64 bytes |
-| `mzkp/bignum.hpp` | multi-precision integers | about 5.3k per multiplication of 2048 bits |
+| `mzkp/bignum.hpp` | multi-precision integers | about 5.3k per multiplication of 2048 bits (about 95k for the verification of RSA-2048) |
 | `mzkp/poly1305.hpp` | Poly1305 | 315 per block of 16 bytes |
 | `mzkp/chacha20poly1305.hpp` | ChaCha20-Poly1305 | about 416k for 1 KB |
 | `mzkp/aes.hpp` | AES-128 / 192 / 256, CTR | 14,464 per block of AES-128 |
 
 ### `mzkp/sha256.hpp`
 
-`Sha256Gadget<F>` (the compression function and the hash of a message of a fixed length as constraints, about 26k constraints per block) and `Sha256PreimageCircuit`, the circuit of "I know m such that h = SHA-256(m)" (the length of m is public, the padding is a constant of the circuit, `X` is h packed into two elements by `Sha256Gadget::digestToX`).
+`Sha256Gadget<F>` and `Sha256PreimageCircuit`, the circuit of "I know m such that h = SHA-256(m)" (the length of m is public).
 
 `bin/sha256.exe prove -m abc [-kzg [-c2]]` writes a proof and `bin/sha256.exe verify -d <h in hex> -len 3` verifies it without m (`sample/sha256.cpp`).
 
 ### `mzkp/pbkdf2.hpp`
 
-`Pbkdf2Sha256StepCircuit`, the step circuit of one iteration of PBKDF2-HMAC-SHA256 for the IVC (two SHA-256 compressions, about 54k constraints; the primary circuit of the IVC has about 81k). The proof of c steps shows "I know the HMAC states of a password whose PBKDF2 with the salt and c iterations is DK": the states after the ipad / opad blocks are the witness of each step and the state z carries their Poseidon commitment, the next block (masked after the first step because z_n is public) and the xor of U_j. The salt is at most 51 bytes and the DK is one block (32 bytes).
+The proof of PBKDF2-HMAC-SHA256 of a secret password consists of two parts, which share a commitment:
 
-That the states are made from a password is proved by `Pbkdf2Sha256KeyCircuit` (DirectSNARK, two compressions, about 53k constraints, a proof of about 6 KB) for the same commitment: "I know the key block of HMAC (the password padded with zeros) whose states are committed".
+- `Pbkdf2Sha256StepCircuit` (IVC, one iteration per step): "I know the HMAC states of a password whose PBKDF2 with the salt and c iterations is DK".
+- `Pbkdf2Sha256KeyCircuit` (DirectSNARK): "I know the key block of HMAC (the password padded with zeros) whose states are committed".
 
-`bin/pbkdf2.exe prove -p password -s salt -c 1000 [-kzg]` writes the two proofs (about 19 KB) and `bin/pbkdf2.exe verify -dk <DK in hex> -s salt -c 1000 [-kzg]` verifies them (`sample/pbkdf2.cpp`). 1000 iterations take about 41 s (41 ms per iteration, Xeon w9-3495X) with about 0.5 GB of memory; the verification takes about 20 ms.
+The salt is at most 51 bytes and the DK is one block (32 bytes).
+
+`bin/pbkdf2.exe prove -p password -s salt -c 1000 [-kzg]` writes the two proofs (about 19 KB) and `bin/pbkdf2.exe verify -dk <DK in hex> -s salt -c 1000 [-kzg]` verifies them (`sample/pbkdf2.cpp`).
 
 ### `mzkp/chacha20.hpp`
 
-`ChaCha20Gadget`, the block function of ChaCha20 (RFC 8439) on the words of `Sha256Gadget` (`quarterRound`: 260 constraints, `block`: 21,328 constraints for 64 bytes of the key stream, `xorKeyStream`), and the native `chacha20Block` / `chacha20Xor`. It is a part for circuits on encrypted data (no step circuit yet).
+`ChaCha20Gadget` (RFC 8439: `block`, `xorKeyStream`) and the native `chacha20Block` / `chacha20Xor`.
 
 ### `mzkp/bignum.hpp`
 
-`BigNumGadget`, multi-precision integers in a circuit for a modulus which is not that of the field (`mulMod`, `assertMulMod`, `assertPowMod`, `assertLess`, the sum without the reduction by `add`), and `BigUint` (an unsigned integer of any size for the witness). A multiplication of 2048 bits is about 5.3k constraints, so the verification of RSA-2048 (e = 65537) is about 95k constraints, and one block of Poly1305 is about 440 constraints. It is a part (no circuit of RSA signatures yet; it is written in `test/bignum_test.cpp`).
+`BigNumGadget`, multi-precision integers in a circuit for a modulus which is not that of the field (`mulMod`, `assertMulMod`, `assertPowMod`, `assertLess`, `add`), and `BigUint`, an unsigned integer of any size for the witness. See `test/bignum_test.cpp` for the verification of an RSA signature.
 
 ### `mzkp/poly1305.hpp`
 
-`Poly1305Gadget` on `BigNumGadget` (`setR` with the clamp, `update`: 315 constraints for a block of 16 bytes, `final`: the canonical reduction and the addition of s, 301 constraints; `toElem` / `fromElem` for a state of the IVC), and the native `poly1305`. The tag of 1 KB is about 29k constraints with the message as public inputs.
+`Poly1305Gadget` (`setR`, `update`, `final`; `toElem` / `fromElem` for a state of the IVC) and the native `poly1305`.
 
 ### `mzkp/chacha20poly1305.hpp`
 
-`ChaCha20Poly1305Gadget`, the AEAD of RFC 8439 made of the two gadgets (`polyKey`, `xorStream`, `updatePad`, `updateLen`, `tag`, `encrypt`; the parts can be called separately), and the native `chacha20Poly1305Encrypt` / `chacha20Poly1305Decrypt`. About 22k constraints per 64 bytes and one more block for the key of Poly1305: the encryption of 1 KB is about 416k constraints with the ciphertext as public inputs.
+`ChaCha20Poly1305Gadget`, the AEAD of RFC 8439 (`encrypt`, or its parts `polyKey`, `xorStream`, `updatePad`, `updateLen`, `tag`), and the native `chacha20Poly1305Encrypt` / `chacha20Poly1305Decrypt`.
 
 ### `mzkp/aes.hpp`
 
-`AesGadget`, AES-128 / 192 / 256 (FIPS 197) and the CTR mode without lookup tables (`sboxInv`: the inverse of GF(2^8) by a witness, 52 constraints; `parity` for the GF(2)-linear part; `keyExpand`, `encryptBlock`, `ctrXor`), and the native `aesKeyExpand` / `aesEncryptBlock` / `aesCtr`. A block of AES-128 is 14,464 constraints (about 910 per byte) and the key schedule is 4,000: the encryption of 1 KB by AES-128-CTR is about 946k constraints.
+`AesGadget`, AES-128 / 192 / 256 (FIPS 197) and the CTR mode (`keyExpand`, `encryptBlock`, `ctrXor`), and the native `aesKeyExpand` / `aesEncryptBlock` / `aesCtr`.
 
 ### `mzkp/bbs.hpp`
 
@@ -302,7 +393,7 @@ proof.prove(params, pub, sig, m, L, s, disc, discN, nonce, nonceSize);
 bool ok = proof.verify(params, pub, discMsg, disc, discN, nonce, nonceSize);
 ```
 
-- The issuer must verify that the holder knows the opening of C before `blindSign` (e.g. by `HiddenInputSNARK`).
+- The issuer must verify that the holder knows the opening of C before `blindSign` (e.g. by [`HiddenInputSNARK`](#hiddeninputsnark)).
 - The messages of BBS are the scalars (m[0], ..., m[L-1], s). s is the blinding factor of the holder and is never disclosed. The header is empty and the nonce is the presentation header.
 - `Proof::data` made by `prove` is a proof of the draft.
 - `proveWithCommitment` also makes a commitment of some hidden messages, which is given to `HiddenInputSNARK` to prove a statement on them (e.g. the range of the date of birth). This proof is an extension of mcl (`bbsProofGenCom`), not of the draft.
@@ -311,11 +402,9 @@ bool ok = proof.verify(params, pub, discMsg, disc, discN, nonce, nonceSize);
 
 The number of threads is the hardware concurrency, the environment variable `MZKP_NUM_THREADS`, or `setNumThreads(n)`. The results do not depend on the number of threads.
 
-The prover uses `parallelFor` of `mzkp/parallel.hpp` (no OpenMP) for the sparse matrix products, the sum-check rounds, the IPA / HyperKZG folds and the preprocessing oracles. It runs on the thread pool of mcl (`mcl::ec::parallelForThreadN`), so mzkp has no thread of its own. The parallel-for of mzkp is also registered to mcl (`mcl::ec::setParallelFor`, done by `init` / `initAll` and `setNumThreads`), so the MSMs (`mulVec` of mcl) run their windows and point chunks on the same pool with the same number of threads.
+mzkp and the MSM of mcl share the thread pool of mcl.
 
-A small circuit uses fewer threads on a CPU of many cores: if the number of threads is more than `MZKP_PAR_MANY_THREADS` (16), `prove` and `verify` of `DirectSNARK*` and `HiddenInputSNARK*` use at most max(`MZKP_PAR_MIN_THREADS`, numCons / `MZKP_PAR_MIN_CONS`) threads (the macros are 4 threads and 32 constraints per thread; define `MZKP_PAR_MIN_CONS` as 0 to disable the limit), so a circuit of less than 160 constraints runs on at most 4 threads. A small circuit is mostly sequential, and waking many cores for it costs more than it gains. With 16 threads or less the limit is not used, because a small circuit is the fastest with all of them. `ThreadLimit` of `mzkp/parallel.hpp` is the guard which lowers the number of threads in its scope; `getActiveNumThreads()` returns the number in effect. The IVC (`RecursiveSNARK`, `CompressedSNARK`) is not limited.
-
-The synthesis of the circuits at prove time computes only the values (the linear combinations are merged only at setup), which made the prover of a Poseidon heavy step circuit 3 times faster even with one thread.
+If the number of threads is more than 16, `prove` and `verify` of `DirectSNARK*` and `HiddenInputSNARK*` use fewer threads for a small circuit, because waking many cores costs more than it gains. Define the macro `MZKP_PAR_MIN_CONS` as 0 to disable it. `ThreadLimit` of `mzkp/parallel.hpp` is a guard which lowers the number of threads in its scope.
 
 ## C API
 
@@ -328,15 +417,11 @@ The synthesis of the circuits at prove time computes only the values (the linear
 - `mzkpCompressedSNARK{Prove,Verify,Serialize,Deserialize}`
 - `mzkpPublicParamsCreateKZG(circuit, ptauFile)`: HyperKZG public parameters (`ptauFile = NULL` gives an insecure test SRS)
 - `mzkpPublicParamsCreateKZGEx(circuit, ptauFile, preprocessing)`: the preprocessing SNARK
-- `mzkpPublicParamsSetKZGOpening(pp, 2)`: the KZG parameters use HyperKZGc1 by default, and this switches them to HyperKZGc2 (both the prover and the verifier)
+- `mzkpPublicParamsSetKZGOpening(pp, 2)`: use [HyperKZGc2](#hyperkzgc1--hyperkzgc2) instead of HyperKZGc1. The prover and the verifier must choose the same one.
 
 ### Groth16 (C API)
 
 `include/mzkp/groth16.h` (`lib/libmzkp256.a` or `lib/libmzkp384_256.a`) is the C API of Groth16 of `mzkp/groth16.hpp`: the prover and the verifier for the files of snarkjs / rapidsnark. See `test/groth16_c_test.cpp`.
-
-- The curve is fixed at the build: bn254 (bn128 of Circom) or BLS12-381 (`MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`). bn382 is not supported.
-- The header does not depend on `mzkp/mzkp.h`, which needs the 2-cycle. In the build of the cycle of bn254, `mzkpGroth16Init` calls `mzkpInit`, so both APIs can be used.
-- The functions do not throw an exception: an error (including a failure of the memory allocation) is reported by the return value.
 
 ```c
 mzkpGroth16Init(MCLBN_COMPILED_TIME_VAR);
@@ -360,18 +445,18 @@ int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16GetVkNumPublicSignals(v
 
 `mzkpGroth16Pk` (the proving key) and `mzkpGroth16Vk` (the verifying key) are opaque handles. They are made by the Load / Create / Deserialize / Setup functions and destroyed by `mzkpGroth16DestroyPk` / `mzkpGroth16DestroyVk` (NULL is ignored).
 
-- `mzkpGroth16LoadPkFromZkey(path)`, `mzkpGroth16LoadPkFromZkeyBuf(buf, bufSize)`: the proving key of a `.zkey` file of snarkjs (version 1, groth16). The first one maps the file (it is not kept after the function returns), the second one reads the data of the file in a buffer. They return NULL if the file can not be read, is not a `.zkey` of the curve of the build or has an invalid point.
+- `mzkpGroth16LoadPkFromZkey(path)`, `mzkpGroth16LoadPkFromZkeyBuf(buf, bufSize)`: the proving key of a `.zkey` file of snarkjs (version 1, groth16). The second one reads the data of the file in a buffer. They return NULL if the file can not be read, is not a `.zkey` of the curve of the build or has an invalid point.
 - `mzkpGroth16GetPkNumWires(pk)`: the number of the wires including the wire 0 (the constant 1), which is the size of `z` of `mzkpGroth16Prove`.
 - `mzkpGroth16GetPkNumPublicSignals(pk)`, `mzkpGroth16GetVkNumPublicSignals(vk)`: the number of the public signals (the wires 1 .. numPublic), which is the size of `X` of `mzkpGroth16Verify`.
 - `mzkpGroth16GetPkDomainSize(pk)`: a power of two.
-- `mzkpGroth16LoadVkFromZkey(path)`, `mzkpGroth16LoadVkFromZkeyBuf(buf, bufSize)`: the verifying key of a `.zkey` file. They read only the header and the points of the public signals. They return NULL if error.
+- `mzkpGroth16LoadVkFromZkey(path)`, `mzkpGroth16LoadVkFromZkeyBuf(buf, bufSize)`: the verifying key of a `.zkey` file. They return NULL if error.
 - `mzkpGroth16CreateVkFromJson(str, size)`: the verifying key of the text `str[0 .. size)` of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`). It returns NULL if the text is not such a file of the curve of the build or a point is not valid.
 - `mzkpGroth16GetVkJson(buf, maxBufSize, vk)`: write the same text as snarkjs. See the rule of `mzkpGroth16GetProofJson`.
-- `mzkpGroth16GetVkSerializedByteSize(vk)`, `mzkpGroth16SerializeVk(buf, maxBufSize, vk)`, `mzkpGroth16DeserializeVk(buf, bufSize)`: the serialization of mcl (alpha1, beta2, gamma2, delta2, the number of IC, IC), which is not a format of snarkjs. Serialize returns the written size if success else 0. Deserialize returns NULL if the data is broken.
+- `mzkpGroth16GetVkSerializedByteSize(vk)`, `mzkpGroth16SerializeVk(buf, maxBufSize, vk)`, `mzkpGroth16DeserializeVk(buf, bufSize)`: the compact binary form of mzkp, which is not a format of snarkjs. Serialize returns the written size if success else 0. Deserialize returns NULL if the data is broken.
 
 #### Setup
 
-- `int mzkpGroth16SetupFromR1cs(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const char *path)`, `mzkpGroth16SetupFromR1csBuf(pk, vk, buf, bufSize)`: make the keys from a `.r1cs` file of Circom (version 1) with a random trapdoor, which is thrown away. This is for tests, benchmarks or a verifier who makes the keys for itself: there is no MPC ceremony, so the one who calls this function could have made a false proof if the trapdoor were kept. They return 1 if success, then `*pk` and `*vk` are the new keys (destroy them by the Destroy functions). They return 0 if the file is not a `.r1cs` of the scalar field of the build or it is broken (`*pk` and `*vk` are not changed).
+- `int mzkpGroth16SetupFromR1cs(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const char *path)`, `mzkpGroth16SetupFromR1csBuf(pk, vk, buf, bufSize)`: make the keys from a `.r1cs` file of Circom (version 1) with a random trapdoor, which is thrown away. This is for tests and benchmarks (there is no MPC ceremony) or a verifier who makes the keys for itself. They return 1 if success, then `*pk` and `*vk` are the new keys (destroy them by the Destroy functions). They return 0 if the file is not a `.r1cs` of the scalar field of the build or it is broken (`*pk` and `*vk` are not changed).
 - `int mzkpGroth16SaveZkey(path, pk, vk)`: write the keys as a `.zkey` file of snarkjs (no contribution), which snarkjs and rapidsnark can read. `vk` must be the verifying key of `pk`. It returns 1 if success.
 
 ```c
@@ -392,7 +477,7 @@ if (mzkpGroth16SetupFromR1cs(&pk, &vk, "circuit.r1cs")) {
 
 `mzkpGroth16Proof` is a struct of `mclBnG1 A`, `mclBnG2 B`, `mclBnG1 C` (pi_a, pi_b, pi_c of snarkjs).
 
-- `mzkpGroth16GetProofSerializedByteSize()`, `mzkpGroth16SerializeProof(buf, maxBufSize, proof)`, `mzkpGroth16DeserializeProof(proof, buf, bufSize)`: A, B, C by the serialization of mcl, 128 bytes for bn254 (32 + 64 + 32) and 192 bytes for BLS12-381 (48 + 96 + 48). Serialize returns the written size if success else 0. Deserialize returns the read size if success else 0 (the points are valid and not zero if it succeeds).
+- `mzkpGroth16GetProofSerializedByteSize()`, `mzkpGroth16SerializeProof(buf, maxBufSize, proof)`, `mzkpGroth16DeserializeProof(proof, buf, bufSize)`: A, B, C by the serialization of mcl, 128 bytes for bn254 and 192 bytes for BLS12-381. Serialize returns the written size if success else 0. Deserialize returns the read size if success else 0 (the points are valid and not zero if it succeeds).
 - `mzkpGroth16GetProofJson(buf, maxBufSize, proof)`: proof.json of snarkjs / rapidsnark. It writes the text with the terminating NUL and returns its length (without the NUL). It returns 0 if `maxBufSize` <= the length. If `buf` is NULL, it only returns the length. `mzkpGroth16GetVkJson` and `mzkpGroth16GetPublicJson` follow the same rule.
 - `mzkpGroth16SetProofJson(proof, str, size)`: it returns 1 if success, 0 if `str[0 .. size)` is not the form of proof.json or a point is not valid.
 - `mzkpGroth16GetPublicJson(buf, maxBufSize, X, n)`, `mzkpGroth16SetPublicJson(X, n, str, size)`: public.json of snarkjs, an array of the decimal strings of the public signals such as `["35", "5"]`. Set reads the n values to `X` and returns 1 if success, 0 if the text is not such an array of n values.
@@ -403,15 +488,9 @@ if (mzkpGroth16SetupFromR1cs(&pk, &vk, "circuit.r1cs")) {
 
 ### hashchain
 
-`sample/hashchain.cpp` proves a hash chain z_{i+1} = Poseidon^k(z_i) by the IVC and verifies it in a time independent of the number of steps.
+`sample/hashchain.cpp` proves a hash chain $z_{i+1} = \mathrm{Poseidon}^k(z_i)$ by the IVC and verifies it in a time independent of the number of steps.
 
-```
-bin/hashchain.exe prove  -n 1000 -k 100 -x 123 -o proof.bin   # 1000 steps, 100 hashes per step
-bin/hashchain.exe verify -n 1000 -k 100 -x 123 -o proof.bin
-bin/hashchain.exe -h
-```
-
-`prove` writes the IVC proof (`proof.bin`, contains the witnesses, not zero-knowledge) and the compressed proof (`proof.bin.z`, about 10 KB, zero-knowledge). `verify` checks both. With k = 100 the primary circuit has about 66k constraints, a step takes about 0.13 s with one thread (37 ms with 64 threads) and the IVC proof is 6.5 MB.
+See [readme.md](readme.md#demo) for the commands. `prove` writes the IVC proof (`proof.bin`, not ZK because it contains the witnesses) and the compressed ZK proof (`proof.bin.z`), and `verify` checks both.
 
 - `-kzg` (an insecure fixed SRS) or `-ptau file.ptau` (a snarkjs powers of tau file) switches the bn254 side to HyperKZG.
 - `-pp` (with one of them) switches to the preprocessing SNARK.
@@ -431,12 +510,10 @@ hashchain with 100 hashes per step (66k constraints):
 
 | | 1 thread | 64 threads |
 |---|---|---|
-| proveStep | 143 ms (was 446 ms before the value-only synthesis) | 37 ms |
+| proveStep | 143 ms | 37 ms |
 | compressed proof (IPA) | 2.3 s | 0.37 s |
 | compressed proof (`-pp -kzg`) | 16.9 s | 1.7 s |
 | verification of the IVC proof | 180 ms | 24 ms |
-
-The verification of the IVC proof (the satisfiability checks) also uses the threads.
 
 CompressedSNARK of the cubic step:
 
@@ -452,7 +529,3 @@ DirectSNARK of a Poseidon preimage circuit (IPA / HyperKZG / preprocessing):
 |---|---|---|---|
 | 6.5k | 165 / 77 / 1917 ms | 67 / 35 / 311 ms | 11.4 / 2.8 / 0.9 ms |
 | 20k | 593 / 218 / 7800 ms | 107 / 73 / 904 ms | 38 / 7.9 / 0.9 ms |
-
-The preprocessing prover commits the memory oracles of size N = pow2(nnz) (2^20 for the 20k circuit because the MDS of Poseidon is dense), so it is slower.
-
-The window split of the MSM in mcl (instead of splitting the points in mzkp) made the IPA proofs 1.8-2.2 times faster with 64 threads.
