@@ -127,8 +127,31 @@ $(EXE_DIR)/%.exe: $(OBJ_DIR)/%.o $(MZKP_LIB)
 
 sample: $(SAMPLE_EXE)
 
-test: $(TEST_EXE)
-	@sh -ec 'for i in $(TEST_EXE); do echo $$i; $$i | grep "ctest:name"; done'
+# Run all the tests (in parallel with make -j) even if some of them fail, then show the output of the failed ones and list them.
+# The output of each test is in $(OBJ_DIR)/*_test.log and the exit code is in $(OBJ_DIR)/*_test.ret.
+# The failed tests are also shown as annotations on GitHub Actions.
+TEST_NAME=$(basename $(notdir $(TEST_EXE)))
+RUN_TEST=$(addprefix run_,$(TEST_NAME))
+$(RUN_TEST): run_%: $(EXE_DIR)/%.exe
+	@echo "start $<"; \
+	log=$(OBJ_DIR)/$*.log; \
+	$< > $$log 2>&1; ret=$$?; \
+	grep "ctest:name" $$log || { echo "$<: no result"; [ $$ret -ne 0 ] || ret=1; }; \
+	echo $$ret > $(OBJ_DIR)/$*.ret
+
+test: $(RUN_TEST)
+	@fail=""; \
+	for i in $(TEST_NAME); do \
+		ret=`cat $(OBJ_DIR)/$$i.ret`; \
+		if [ "$$ret" = 0 ]; then continue; fi; \
+		echo "---- output of $$i (exit code $$ret)"; \
+		cat $(OBJ_DIR)/$$i.log; \
+		echo "---- end of $$i"; \
+		if [ -n "$$GITHUB_ACTIONS" ]; then echo "::error title=test failed::$$i (exit code $$ret)"; fi; \
+		fail="$$fail $$i"; \
+	done; \
+	if [ -n "$$fail" ]; then echo "FAILED:$$fail"; exit 1; fi; \
+	echo "all tests passed"
 
 # remove the files of all the configurations (libmcl.a is in obj*/mcl)
 clean:
@@ -136,7 +159,7 @@ clean:
 
 -include $(wildcard $(OBJ_DIR)/*.d)
 
-.PHONY: all all_libs test sample clean
+.PHONY: all all_libs test sample clean $(RUN_TEST)
 
 # don't remove the objects of the tests and the samples automatically
 .SECONDARY:
