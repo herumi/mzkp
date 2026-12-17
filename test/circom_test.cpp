@@ -304,7 +304,7 @@ void testDirect(const char *name, const DirectPublicParams& pp, const CubicFiles
 		std::vector<uint8_t> buf(ds.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(ds.serialize(buf.data(), buf.size()), buf.size());
 		DS ds2;
-		CYBOZU_TEST_EQUAL(ds2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(ds2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(ds2 == ds);
 		CYBOZU_TEST_ASSERT(ds2.verify(vk, pp, X));
 	}
@@ -327,7 +327,7 @@ CYBOZU_TEST_AUTO(direct)
 		std::vector<uint8_t> buf(pp.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(pp.serialize(buf.data(), buf.size()), buf.size());
 		DirectPublicParams pp2;
-		CYBOZU_TEST_EQUAL(pp2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(pp2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(pp2 == pp);
 	}
 	{

@@ -296,7 +296,7 @@ mzkpPublicParams *mzkpPublicParamsDeserialize(const void *buf, mclSize bufSize)
 	if (buf == 0) return 0;
 	mzkpPublicParams *p = new(std::nothrow) mzkpPublicParams();
 	if (p == 0) return 0;
-	if (p->pp.deserialize(buf, bufSize) == 0) {
+	if (!p->pp.deserialize(buf, bufSize)) {
 		delete p;
 		return 0;
 	}
@@ -374,7 +374,7 @@ mzkpRecursiveSNARK *mzkpRecursiveSNARKDeserialize(const void *buf, mclSize bufSi
 	if (buf == 0) return 0;
 	mzkpRecursiveSNARK *p = new(std::nothrow) mzkpRecursiveSNARK();
 	if (p == 0) return 0;
-	if (p->s.deserialize(buf, bufSize) == 0) {
+	if (!p->s.deserialize(buf, bufSize)) {
 		delete p;
 		return 0;
 	}
@@ -466,16 +466,16 @@ mzkpCompressedSNARK *mzkpCompressedSNARKDeserialize(const void *buf, mclSize buf
 	mzkpCompressedSNARK *p = new(std::nothrow) mzkpCompressedSNARK();
 	if (p == 0) return 0;
 	p->kind = q[0];
-	mclSize n = 0;
+	bool ok = false;
 	switch (p->kind) {
-	case KIND_IPA: n = p->c.deserialize(q + 1, bufSize - 1); break;
-	case KIND_KZG: n = p->cKZG.deserialize(q + 1, bufSize - 1); break;
-	case KIND_PP: n = p->cPP.deserialize(q + 1, bufSize - 1); break;
-	case KIND_KZGC1: n = p->cKZGc1.deserialize(q + 1, bufSize - 1); break;
-	case KIND_PPC1: n = p->cPPc1.deserialize(q + 1, bufSize - 1); break;
+	case KIND_IPA: ok = p->c.deserialize(q + 1, bufSize - 1); break;
+	case KIND_KZG: ok = p->cKZG.deserialize(q + 1, bufSize - 1); break;
+	case KIND_PP: ok = p->cPP.deserialize(q + 1, bufSize - 1); break;
+	case KIND_KZGC1: ok = p->cKZGc1.deserialize(q + 1, bufSize - 1); break;
+	case KIND_PPC1: ok = p->cPPc1.deserialize(q + 1, bufSize - 1); break;
 	default: break;
 	}
-	if (n == 0) {
+	if (!ok) {
 		delete p;
 		return 0;
 	}

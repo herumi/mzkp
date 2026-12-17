@@ -154,7 +154,7 @@ bool verifyKey(const DirectPublicParams& kpp, const uint8_t *buf, size_t size, c
 		return false;
 	}
 	S snark;
-	if (snark.deserialize(buf, size) != size) {
+	if (!snark.deserialize(buf, size)) {
 		fprintf(stderr, "deserialize failed (broken key proof)\n");
 		return false;
 	}
@@ -199,7 +199,7 @@ bool verifyCompressed(std::vector<F>& zOut, const PublicParams& pp, const uint8_
 		return false;
 	}
 	CS cs;
-	if (cs.deserialize(buf, size) != size) {
+	if (!cs.deserialize(buf, size)) {
 		fprintf(stderr, "deserialize failed (broken proof)\n");
 		return false;
 	}

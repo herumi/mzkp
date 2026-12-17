@@ -663,15 +663,15 @@ struct Proof {
 		w.writeElem(C);
 		return w.ok ? w.pos: 0;
 	}
-	// return the read size, 0 if error (the points are valid if it succeeds)
-	size_t deserialize(const void *buf, size_t bufSize)
+	// return true if success (the points are valid). All of buf[0, bufSize) must be used.
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		local::Reader r(buf, bufSize);
 		r.readElem(A);
 		r.readElem(B);
 		r.readElem(C);
-		if (!r.ok || !isValid()) return 0;
-		return r.pos;
+		if (!r.isEnd() || !isValid()) return false;
+		return true;
 	}
 	/*
 		make the proof of the wires z[n] (n = pk.numVars, z[0] = 1, the order of the .wtns file) with random r and s
@@ -887,8 +887,8 @@ struct VerifyingKey {
 		return w.ok ? w.pos: 0;
 	}
 	size_t getSerializedSize() const { return serialize(0, 0); }
-	// return the read size, 0 if error
-	size_t deserialize(const void *buf, size_t bufSize)
+	// return true if success. All of buf[0, bufSize) must be used.
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		local::Reader r(buf, bufSize);
 		G1 a;
@@ -899,12 +899,12 @@ struct VerifyingKey {
 		r.readElem(g);
 		r.readElem(d);
 		r.readVec(ic);
-		if (!r.ok || ic.empty()) return 0;
-		if (a.isZero() || b.isZero() || g.isZero() || d.isZero()) return 0;
-		if (!a.isValid() || !b.isValid() || !g.isValid() || !d.isValid()) return 0;
-		if (!b.isValidOrder() || !g.isValidOrder() || !d.isValidOrder()) return 0;
+		if (!r.isEnd() || ic.empty()) return false;
+		if (a.isZero() || b.isZero() || g.isZero() || d.isZero()) return false;
+		if (!a.isValid() || !b.isValid() || !g.isValid() || !d.isValid()) return false;
+		if (!b.isValidOrder() || !g.isValidOrder() || !d.isValidOrder()) return false;
 		for (size_t i = 0; i < ic.size(); i++) {
-			if (!ic[i].isValid()) return 0;
+			if (!ic[i].isValid()) return false;
 		}
 		alpha1 = a;
 		beta2 = b;
@@ -912,7 +912,7 @@ struct VerifyingKey {
 		delta2 = d;
 		IC.swap(ic);
 		update();
-		return r.pos;
+		return true;
 	}
 	/*
 		verification_key.json of snarkjs (snarkjs zkey export verificationkey):

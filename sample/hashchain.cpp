@@ -144,7 +144,7 @@ bool verifyCompressed(std::vector<F>& zOut2, const PublicParams& pp, const uint8
 		return false;
 	}
 	CS cs;
-	if (cs.deserialize(cbuf, csize) != csize) {
+	if (!cs.deserialize(cbuf, csize)) {
 		fprintf(stderr, "deserialize failed (broken compressed proof)\n");
 		return false;
 	}
@@ -236,7 +236,7 @@ int verify(uint64_t numSteps, size_t k, const F& x0, const char *file, const cha
 	const uint8_t *buf = reinterpret_cast<const uint8_t*>(m.get());
 	const size_t size = size_t(m.size());
 	RecursiveSNARK snark;
-	if (snark.deserialize(buf, size) != size) {
+	if (!snark.deserialize(buf, size)) {
 		fprintf(stderr, "deserialize failed (broken proof)\n");
 		return 1;
 	}

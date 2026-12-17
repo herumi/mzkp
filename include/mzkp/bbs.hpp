@@ -376,20 +376,21 @@ public:
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
 	// The points and the scalars of data are checked by verify. commX is checked here.
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		Proof t;
 		mzkp::local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		const size_t n = r.readLen(1);
-		if (!r.ok) return 0;
+		if (!r.ok) return false;
 		t.data.resize(n);
-		if (n > 0 && !r.read(t.data.data(), n)) return 0;
-		if (t.numHidden() == size_t(-1)) return 0;
-		if (t.hasCommit() && !bbsGetProofComCommitment(local::cast(&t.commX), t.data.data(), t.data.size())) return 0;
+		if (n > 0) r.read(t.data.data(), n);
+		if (!r.isEnd()) return false;
+		if (t.numHidden() == size_t(-1)) return false;
+		if (t.hasCommit() && !bbsGetProofComCommitment(local::cast(&t.commX), t.data.data(), t.data.size())) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 

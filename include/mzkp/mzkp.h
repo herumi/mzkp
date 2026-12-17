@@ -118,7 +118,7 @@ MCL_DLL_API uint32_t mzkpPublicParamsGetNumVars(const mzkpPublicParams *pp, int 
 MCL_DLL_API void mzkpPublicParamsGetDigest(mclBnFr *digest, const mzkpPublicParams *pp);
 /*
 	serialize : return the written size if success else 0
-	deserialize : return NULL if the data is broken (the digest is recomputed and compared)
+	deserialize : return NULL if the data is broken or longer than the parameters (the digest is recomputed and compared)
 */
 MCL_DLL_API mclSize mzkpPublicParamsGetSerializedByteSize(const mzkpPublicParams *pp);
 MCL_DLL_API mclSize mzkpPublicParamsSerialize(void *buf, mclSize maxBufSize, const mzkpPublicParams *pp);
@@ -149,7 +149,7 @@ MCL_DLL_API void mzkpGetOutputs(mclBnFr *zi, const mzkpRecursiveSNARK *s);
 /*
 	serialize the IVC proof (the whole state : it can be deserialized and continued by mzkpProveStep)
 	serialize : return the written size if success else 0
-	deserialize : return NULL if the data is broken. The proof is not verified ; call mzkpVerify.
+	deserialize : return NULL if the data is broken or longer than the proof. The proof is not verified ; call mzkpVerify.
 */
 MCL_DLL_API mclSize mzkpRecursiveSNARKGetSerializedByteSize(const mzkpRecursiveSNARK *s);
 MCL_DLL_API mclSize mzkpRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, const mzkpRecursiveSNARK *s);

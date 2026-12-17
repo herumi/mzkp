@@ -186,15 +186,21 @@ void testCubic()
 	std::vector<uint8_t> buf(ds.getSerializedByteSize());
 	CYBOZU_TEST_EQUAL(ds.serialize(buf.data(), buf.size()), buf.size());
 	DS ds4;
-	CYBOZU_TEST_EQUAL(ds4.deserialize(buf.data(), buf.size()), buf.size());
+	CYBOZU_TEST_ASSERT(ds4.deserialize(buf.data(), buf.size()));
 	CYBOZU_TEST_ASSERT(ds4 == ds);
 	CYBOZU_TEST_ASSERT(ds4.verify(vk, pp, X));
-	CYBOZU_TEST_EQUAL(ds4.deserialize(buf.data(), buf.size() - 1), 0u);
+	CYBOZU_TEST_ASSERT(!ds4.deserialize(buf.data(), buf.size() - 1));
+	{
+		// an extra byte is rejected
+		std::vector<uint8_t> b = buf;
+		b.push_back(0);
+		CYBOZU_TEST_ASSERT(!ds4.deserialize(b.data(), b.size()));
+	}
 	// pp serialize
 	std::vector<uint8_t> pbuf(pp.getSerializedByteSize());
 	CYBOZU_TEST_EQUAL(pp.serialize(pbuf.data(), pbuf.size()), pbuf.size());
 	PP pp2;
-	CYBOZU_TEST_EQUAL(pp2.deserialize(pbuf.data(), pbuf.size()), pbuf.size());
+	CYBOZU_TEST_ASSERT(pp2.deserialize(pbuf.data(), pbuf.size()));
 	CYBOZU_TEST_ASSERT(pp2 == pp);
 	CYBOZU_TEST_ASSERT(ds.verify(vk, pp2, X));
 	printf("cubic proof %zu bytes pp %zu bytes\n", buf.size(), pbuf.size());
@@ -377,7 +383,7 @@ void testPreimage(const char *name, const DirectPublicParams& pp, const Preimage
 		std::vector<uint8_t> b = buf;
 		b[pos] ^= 1;
 		DS ds2;
-		if (ds2.deserialize(b.data(), b.size()) == 0) continue; // an invalid point
+		if (!ds2.deserialize(b.data(), b.size())) continue; // an invalid point
 		CYBOZU_TEST_ASSERT(!ds2.verify(vk, pp, X));
 	}
 }

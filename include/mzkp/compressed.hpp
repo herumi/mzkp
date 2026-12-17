@@ -226,12 +226,12 @@ struct CompressedSNARKT {
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		CompressedSNARKT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		t.rU1.load(r);
 		t.lu1.load(r);
 		r.readElem(t.T1);
@@ -247,9 +247,9 @@ struct CompressedSNARKT {
 		t.snark1.load(r);
 		t.snark2.load(r);
 		r.readVec(t.zn);
-		if (!r.ok) return 0;
+		if (!r.isEnd()) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 

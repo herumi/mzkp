@@ -508,16 +508,16 @@ public:
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
 	/*
-		deserialize : return the read size if success else 0
+		deserialize : return true if success. All of buf[0, bufSize) must be used.
 		The digest is recomputed and compared with the stored one.
 	*/
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		// load into a temporary so that *this is unchanged on failure
 		PublicParamsT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		uint64_t a = r.readU64();
 		t.shape1.load(r);
 		t.shape2.load(r);
@@ -525,14 +525,14 @@ public:
 		t.ck2.load(r);
 		uint8_t d[32];
 		r.read(d, 32);
-		if (!r.ok) return 0;
-		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != Circuit2::NUM_IO) return 0;
-		if (t.ck1.size() < local::nextPow2((std::max)(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2((std::max)(t.shape2.numVars, t.shape2.numCons))) return 0;
+		if (!r.isEnd()) return false;
+		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != Circuit2::NUM_IO) return false;
+		if (t.ck1.size() < local::nextPow2((std::max)(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2((std::max)(t.shape2.numVars, t.shape2.numCons))) return false;
 		t.arity = size_t(a);
 		t.computeDigest();
-		if (memcmp(d, t.digest, 32) != 0) return 0;
+		if (memcmp(d, t.digest, 32) != 0) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 
@@ -607,14 +607,14 @@ struct RecursiveSNARKT {
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	// deserialize : return the read size if success else 0 (the proof is not verified ; call verify)
-	size_t deserialize(const void *buf, size_t bufSize)
+	// deserialize : return true if success. All of buf[0, bufSize) must be used (the proof is not verified ; call verify)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		// load into a temporary so that *this is unchanged on failure
 		RecursiveSNARKT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		t.i = r.readU64();
 		r.readVec(t.z0);
 		r.readVec(t.zi);
@@ -624,10 +624,10 @@ struct RecursiveSNARKT {
 		t.lw1.load(r);
 		t.rU2.load(r);
 		t.rW2.load(r);
-		if (!r.ok) return 0;
-		if (t.z0.size() != t.zi.size()) return 0;
+		if (!r.isEnd()) return false;
+		if (t.z0.size() != t.zi.size()) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 private:
 	// make the strict pair (u, w) from the synthesized constraint system

@@ -182,15 +182,16 @@ CYBOZU_TEST_AUTO(serialize)
 		CYBOZU_TEST_EQUAL(n, BASE_BYTE * 4);
 		CYBOZU_TEST_EQUAL(c.proof.serialize(buf, n - 1), 0u);
 		groth16::Proof p;
-		CYBOZU_TEST_EQUAL(p.deserialize(buf, n), n);
+		CYBOZU_TEST_ASSERT(p.deserialize(buf, n));
 		CYBOZU_TEST_ASSERT(p.A == c.proof.A && p.B == c.proof.B && p.C == c.proof.C);
 		CYBOZU_TEST_ASSERT(c.vk.verify(p, c.X));
 		for (size_t i = 0; i < n; i++) {
-			CYBOZU_TEST_EQUAL(p.deserialize(buf, i), 0u);
+			CYBOZU_TEST_ASSERT(!p.deserialize(buf, i));
 		}
+		CYBOZU_TEST_ASSERT(!p.deserialize(buf, n + 1));
 		// the zero points are rejected
 		memset(buf, 0, sizeof(buf));
-		CYBOZU_TEST_EQUAL(p.deserialize(buf, n), 0u);
+		CYBOZU_TEST_ASSERT(!p.deserialize(buf, n));
 	}
 	// JSON
 	{
@@ -267,15 +268,18 @@ CYBOZU_TEST_AUTO(serialize)
 		CYBOZU_TEST_EQUAL(vk.serialize(buf.data(), buf.size()), buf.size());
 		CYBOZU_TEST_EQUAL(vk.serialize(buf.data(), buf.size() - 1), 0u);
 		groth16::VerifyingKey vk2;
-		CYBOZU_TEST_EQUAL(vk2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(vk2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(vk2.alpha1 == vk.alpha1 && vk2.beta2 == vk.beta2 && vk2.gamma2 == vk.gamma2 && vk2.delta2 == vk.delta2);
 		CYBOZU_TEST_ASSERT(vk2.IC == vk.IC);
 		CYBOZU_TEST_ASSERT(vk2.alphaBeta == vk.alphaBeta);
 		CYBOZU_TEST_ASSERT(vk2.verify(c.proof, c.X));
 		for (size_t i = 0; i < buf.size(); i++) {
 			groth16::VerifyingKey vk3;
-			CYBOZU_TEST_EQUAL(vk3.deserialize(buf.data(), i), 0u);
+			CYBOZU_TEST_ASSERT(!vk3.deserialize(buf.data(), i));
 		}
+		buf.push_back(0);
+		CYBOZU_TEST_ASSERT(!vk2.deserialize(buf.data(), buf.size()));
+		buf.pop_back();
 	}
 }
 
@@ -551,7 +555,7 @@ CYBOZU_TEST_AUTO(prove)
 		const size_t n = p2.serialize(buf, sizeof(buf));
 		CYBOZU_TEST_ASSERT(n > 0);
 		groth16::Proof q2;
-		CYBOZU_TEST_EQUAL(q2.deserialize(buf, n), n);
+		CYBOZU_TEST_ASSERT(q2.deserialize(buf, n));
 		CYBOZU_TEST_ASSERT(c.vk.verify(q2, X));
 	}
 	// another witness : x = 4, c = 7, y = 75

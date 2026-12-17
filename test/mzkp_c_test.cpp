@@ -143,6 +143,9 @@ CYBOZU_TEST_AUTO(cubic)
 		mzkpPublicParamsGetDigest(&d2, pp2);
 		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&digest, &d2));
 		CYBOZU_TEST_ASSERT(mzkpPublicParamsDeserialize(buf.data(), n - 1) == 0);
+		buf.push_back(0); // an extra byte is rejected
+		CYBOZU_TEST_ASSERT(mzkpPublicParamsDeserialize(buf.data(), buf.size()) == 0);
+		buf.pop_back();
 		mclSize m = mzkpRecursiveSNARKGetSerializedByteSize(s);
 		std::vector<uint8_t> sbuf(m);
 		CYBOZU_TEST_EQUAL(mzkpRecursiveSNARKSerialize(sbuf.data(), m, s), m);
@@ -158,6 +161,9 @@ CYBOZU_TEST_AUTO(cubic)
 		CYBOZU_TEST_EQUAL(mzkpVerify(&zOut, s2, pp, numSteps + 1, &z0), 1);
 		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&zOut, &expect));
 		CYBOZU_TEST_ASSERT(mzkpRecursiveSNARKDeserialize(sbuf.data(), m - 1) == 0);
+		sbuf.push_back(0); // an extra byte is rejected
+		CYBOZU_TEST_ASSERT(mzkpRecursiveSNARKDeserialize(sbuf.data(), sbuf.size()) == 0);
+		sbuf.pop_back();
 		mzkpRecursiveSNARKDestroy(s2);
 		mzkpPublicParamsDestroy(pp2);
 	}
@@ -179,6 +185,9 @@ CYBOZU_TEST_AUTO(cubic)
 		CYBOZU_TEST_ASSERT(c2 != 0);
 		CYBOZU_TEST_EQUAL(mzkpCompressedSNARKVerify(&z, c2, pp, numSteps, &z0), 1);
 		CYBOZU_TEST_ASSERT(mzkpCompressedSNARKDeserialize(buf.data(), n - 1) == 0);
+		buf.push_back(0); // an extra byte is rejected
+		CYBOZU_TEST_ASSERT(mzkpCompressedSNARKDeserialize(buf.data(), buf.size()) == 0);
+		buf.pop_back();
 		mzkpCompressedSNARKDestroy(c2);
 		mzkpCompressedSNARKDestroy(c);
 	}

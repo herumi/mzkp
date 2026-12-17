@@ -300,7 +300,7 @@ void testCompressed(const char *name, const PublicParams& pp, const RecursiveSNA
 		std::vector<uint8_t> buf(cs.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(cs.serialize(buf.data(), buf.size()), buf.size());
 		CS cs2;
-		CYBOZU_TEST_EQUAL(cs2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(cs2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(cs2.verify(zOut, vk2, vpp, numSteps, z0));
 		CYBOZU_TEST_ASSERT(zOut == zIVC);
 	}
@@ -433,7 +433,7 @@ void testKey(const char *name, const KZGSRS *srs)
 		std::vector<uint8_t> buf(snark.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(snark.serialize(buf.data(), buf.size()), buf.size());
 		S s2;
-		CYBOZU_TEST_EQUAL(s2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(s2.deserialize(buf.data(), buf.size()));
 		cybozu::CpuClock vclk;
 		vclk.begin();
 		CYBOZU_TEST_ASSERT(s2.verify(vk, vpp, X));

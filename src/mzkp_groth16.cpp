@@ -204,7 +204,7 @@ mclSize mzkpGroth16SerializeVk(void *buf, mclSize maxBufSize, const mzkpGroth16V
 mzkpGroth16Vk *mzkpGroth16DeserializeVk(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
-	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.deserialize(buf, bufSize) != 0; });
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.deserialize(buf, bufSize); });
 }
 
 int mzkpGroth16SetupFromR1cs(mzkpGroth16Pk **pk, mzkpGroth16Vk **vk, const char *path)
@@ -271,14 +271,13 @@ mclSize mzkpGroth16SerializeProof(void *buf, mclSize maxBufSize, const mzkpGroth
 	return guard<mclSize>(0, [&]() { return cast(proof)->serialize(buf, maxBufSize); });
 }
 
-mclSize mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize)
+int mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize)
 {
-	return guard<mclSize>(0, [&]() -> mclSize {
+	return guard<int>(0, [&]() -> int {
 		mzkp::groth16::Proof p;
-		const size_t n = p.deserialize(buf, bufSize);
-		if (n == 0) return 0;
+		if (!p.deserialize(buf, bufSize)) return 0;
 		*cast(proof) = p;
-		return n;
+		return 1;
 	});
 }
 

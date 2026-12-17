@@ -111,7 +111,7 @@ static bool verifyT(const DirectPublicParams& pp, const uint8_t *buf, size_t siz
 	typename DS::VerifierKey vk;
 	if (!DS::setup(pk, vk, pp)) return false;
 	DS ds;
-	if (ds.deserialize(buf, size) != size) {
+	if (!ds.deserialize(buf, size)) {
 		fprintf(stderr, "deserialize failed (a broken proof or another kind of proof)\n");
 		return false;
 	}

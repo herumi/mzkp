@@ -1189,7 +1189,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 		CYBOZU_TEST_EQUAL(snark.serialize(buf.data(), buf.size()), buf.size());
 		// the issuer rejects: another commitment, another serial number, another expiration date (the proof is bound to it), another message
 		S proof;
-		CYBOZU_TEST_EQUAL(proof.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(proof.deserialize(buf.data(), buf.size()));
 		bbs::Signature sig;
 		{
 			std::vector<F> m2(m, m + NUM_HIDDEN);

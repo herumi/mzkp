@@ -231,12 +231,12 @@ public:
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		HiddenInputSNARKT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		r.readElem(t.commW);
 		r.readElem(t.Ur.commW);
 		r.readElem(t.Ur.commE);
@@ -248,9 +248,9 @@ public:
 		r.readVec(t.Xh);
 		r.readElem(t.rXh);
 		t.snark.load(r);
-		if (!r.ok) return 0;
+		if (!r.isEnd()) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 
@@ -397,17 +397,17 @@ struct HiddenInputSNARKZT {
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		HiddenInputSNARKZT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		r.readVec(t.commW);
 		t.snark.load(r);
-		if (!r.ok) return 0;
+		if (!r.isEnd()) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 

@@ -73,10 +73,12 @@ MCL_DLL_API mclSize mzkpGroth16LoadWtnsBuf(mclBnFr *z, mclSize maxN, const void 
 MCL_DLL_API int mzkpGroth16Prove(mzkpGroth16Proof *proof, const mzkpGroth16Pk *pk, const mclBnFr *z, mclSize n);
 MCL_DLL_API int mzkpGroth16Verify(const mzkpGroth16Vk *vk, const mzkpGroth16Proof *proof, const mclBnFr *X, mclSize n);
 
-// A, B, C by the serialization of mcl (BLS12-381: the standard format of Zcash / Ethereum). return the size if success else 0
+// A, B, C by the serialization of mcl (BLS12-381: the standard format of Zcash / Ethereum)
+// serialize: return the written size if success else 0
+// deserialize: return 1 if success else 0 (bufSize must be the size of the proof)
 MCL_DLL_API mclSize mzkpGroth16GetProofSerializedByteSize(void);
 MCL_DLL_API mclSize mzkpGroth16SerializeProof(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof);
-MCL_DLL_API mclSize mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize);
+MCL_DLL_API int mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize);
 
 // proof.json and public.json of snarkjs. Get: return the length if success else 0. Set: return 1 if success
 MCL_DLL_API mclSize mzkpGroth16GetProofJson(char *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof);

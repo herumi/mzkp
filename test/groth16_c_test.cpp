@@ -198,14 +198,15 @@ CYBOZU_TEST_AUTO(snarkjs)
 		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProof(buf.data(), size - 1, &proof), 0u);
 		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProof(buf.data(), size, &proof), size);
 		mzkpGroth16Proof p;
-		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), size + 1), size);
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), size + 1), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), size), 1);
 		CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &p, X, NUM_PUBLIC), 1);
 		for (mclSize n = 0; n < size; n++) {
-			CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), n), 0u);
+			CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), n), 0);
 		}
 		// all zero is not a valid proof (the point at infinity for BN254, no flag of the compressed form for BLS12-381)
 		memset(buf.data(), 0, size);
-		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), size), 0u);
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), size), 0);
 		CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &p, X, NUM_PUBLIC), 1); // p is not changed
 	}
 	// the serialization of the verifying key
@@ -223,6 +224,8 @@ CYBOZU_TEST_AUTO(snarkjs)
 		for (mclSize n = 0; n < size; n++) {
 			CYBOZU_TEST_ASSERT(mzkpGroth16DeserializeVk(buf.data(), n) == 0);
 		}
+		buf.push_back(0);
+		CYBOZU_TEST_ASSERT(mzkpGroth16DeserializeVk(buf.data(), buf.size()) == 0);
 		CYBOZU_TEST_ASSERT(mzkpGroth16DeserializeVk(0, 0) == 0);
 	}
 	// verification_key.json of snarkjs

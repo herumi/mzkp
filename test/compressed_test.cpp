@@ -134,14 +134,20 @@ CYBOZU_TEST_AUTO(compressed)
 		std::vector<uint8_t> buf(cs.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(cs.serialize(buf.data(), buf.size()), buf.size());
 		CompressedSNARK cs3;
-		CYBOZU_TEST_EQUAL(cs3.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(cs3.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(cs3 == cs);
 		CYBOZU_TEST_ASSERT(cs3.verify(zOut, vk, pp, numSteps, z0));
-		CYBOZU_TEST_EQUAL(cs3.deserialize(buf.data(), buf.size() - 1), 0u);
+		CYBOZU_TEST_ASSERT(!cs3.deserialize(buf.data(), buf.size() - 1));
+		{
+			// an extra byte is rejected
+			std::vector<uint8_t> b = buf;
+			b.push_back(0);
+			CYBOZU_TEST_ASSERT(!cs3.deserialize(b.data(), b.size()));
+		}
 		std::vector<uint8_t> bad = buf;
 		bad[buf.size() / 2] ^= 1;
 		CompressedSNARK cs4;
-		if (cs4.deserialize(bad.data(), bad.size()) != 0) {
+		if (cs4.deserialize(bad.data(), bad.size())) {
 			CYBOZU_TEST_ASSERT(!cs4.verify(zOut, vk, pp, numSteps, z0));
 		}
 	}
@@ -253,12 +259,12 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		std::vector<uint8_t> buf(cs.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(cs.serialize(buf.data(), buf.size()), buf.size());
 		CompressedSNARKKZGc2 cs2;
-		CYBOZU_TEST_EQUAL(cs2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(cs2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(cs2 == cs);
 		std::vector<uint8_t> pbuf(pp.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(pp.serialize(pbuf.data(), pbuf.size()), pbuf.size());
 		PublicParams pp2;
-		CYBOZU_TEST_EQUAL(pp2.deserialize(pbuf.data(), pbuf.size()), pbuf.size());
+		CYBOZU_TEST_ASSERT(pp2.deserialize(pbuf.data(), pbuf.size()));
 		CYBOZU_TEST_ASSERT(pp2.isKZG());
 		CompressedSNARKKZGc2::ProverKey pk2;
 		CompressedSNARKKZGc2::VerifierKey vk2;
@@ -297,7 +303,7 @@ CYBOZU_TEST_AUTO(compressedKZG)
 		std::vector<uint8_t> buf(c1.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(c1.serialize(buf.data(), buf.size()), buf.size());
 		CompressedSNARKKZGc1 c2;
-		CYBOZU_TEST_EQUAL(c2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(c2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(c2 == c1);
 		// the keys converted from those of two commitments
 		CompressedSNARKKZGc2::ProverKey pkTmp;
@@ -420,7 +426,7 @@ CYBOZU_TEST_AUTO(compressedPP)
 		std::vector<uint8_t> buf(cs.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(cs.serialize(buf.data(), buf.size()), buf.size());
 		CompressedSNARKPPc2 cs2;
-		CYBOZU_TEST_EQUAL(cs2.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(cs2.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(cs2 == cs);
 		CYBOZU_TEST_ASSERT(cs2.verify(zOut, vk, pp, numSteps, z0));
 	}

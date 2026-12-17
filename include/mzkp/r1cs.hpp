@@ -252,6 +252,8 @@ struct Reader {
 	Reader(const void *_buf, size_t _size) : buf(static_cast<const uint8_t*>(_buf)), size(_size), pos(0), ok(true) {}
 	size_t remain() const { return size - pos; }
 	void fail() { ok = false; }
+	// all the bytes are read without an error
+	bool isEnd() const { return ok && pos == size; }
 	bool read(void *p, size_t n)
 	{
 		if (!ok) return false;

@@ -182,7 +182,7 @@ struct ZKCNNArgumentT {
 			r.readVec(dotZ);
 			r.readElem(dotZr);
 			n = r.readLen(1);
-			if (!r.ok || snark.deserialize(r.buf + r.pos, n) != n) {
+			if (!r.ok || !snark.deserialize(r.buf + r.pos, n)) {
 				r.fail();
 				return;
 			}

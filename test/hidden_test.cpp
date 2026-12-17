@@ -167,10 +167,16 @@ void testSnark(const char *name, const KZGSRS *srs, size_t k)
 		std::vector<uint8_t> buf(snark.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(snark.serialize(buf.data(), buf.size()), buf.size());
 		S t;
-		CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(t.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(t == snark);
 		CYBOZU_TEST_ASSERT(t.verify(vk, pp, hk, Xpub, commX));
-		CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size() - 1), 0u);
+		CYBOZU_TEST_ASSERT(!t.deserialize(buf.data(), buf.size() - 1));
+		{
+			// an extra byte is rejected
+			std::vector<uint8_t> b = buf;
+			b.push_back(0);
+			CYBOZU_TEST_ASSERT(!t.deserialize(b.data(), b.size()));
+		}
 	}
 	// another proof of the same statement and the same commitment
 	{
@@ -476,10 +482,16 @@ CYBOZU_TEST_AUTO(bbsProof)
 				std::vector<uint8_t> buf(prf.getSerializedByteSize());
 				CYBOZU_TEST_EQUAL(prf.serialize(buf.data(), buf.size()), buf.size());
 				bbs::Proof t;
-				CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size()), buf.size());
+				CYBOZU_TEST_ASSERT(t.deserialize(buf.data(), buf.size()));
 				CYBOZU_TEST_ASSERT(t == prf);
 				CYBOZU_TEST_ASSERT(t.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
-				CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size() - 1), 0u);
+				CYBOZU_TEST_ASSERT(!t.deserialize(buf.data(), buf.size() - 1));
+				{
+					// an extra byte is rejected
+					std::vector<uint8_t> b = buf;
+					b.push_back(0);
+					CYBOZU_TEST_ASSERT(!t.deserialize(b.data(), b.size()));
+				}
 			}
 			// two proofs of the same signature share nothing
 			{
@@ -710,7 +722,7 @@ CYBOZU_TEST_AUTO(bbsCommit)
 				std::vector<uint8_t> buf(prf.getSerializedByteSize());
 				CYBOZU_TEST_EQUAL(prf.serialize(buf.data(), buf.size()), buf.size());
 				bbs::Proof t2;
-				CYBOZU_TEST_EQUAL(t2.deserialize(buf.data(), buf.size()), buf.size());
+				CYBOZU_TEST_ASSERT(t2.deserialize(buf.data(), buf.size()));
 				CYBOZU_TEST_ASSERT(t2 == prf);
 				CYBOZU_TEST_ASSERT(t2.verifyWithCommitment(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize, hk, com.data(), cn));
 			}

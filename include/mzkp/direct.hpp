@@ -190,23 +190,23 @@ public:
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		DirectPublicParamsT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		t.shape.load(r);
 		t.ck.load(r);
 		uint8_t d[32];
 		r.read(d, 32);
-		if (!r.ok) return 0;
-		if (t.shape.numIO + 1 > local::nextPow2(t.shape.numVars)) return 0;
-		if (t.ck.size() < t.keySize(false)) return 0;
+		if (!r.isEnd()) return false;
+		if (t.shape.numIO + 1 > local::nextPow2(t.shape.numVars)) return false;
+		if (t.ck.size() < t.keySize(false)) return false;
 		t.computeDigest();
-		if (memcmp(d, t.digest, 32) != 0) return 0;
+		if (memcmp(d, t.digest, 32) != 0) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 
@@ -400,12 +400,12 @@ public:
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		DirectSNARKT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		r.readElem(t.commW);
 		r.readElem(t.Ur.commW);
 		r.readElem(t.Ur.commE);
@@ -414,9 +414,9 @@ public:
 		r.readElem(t.blindW);
 		r.readElem(t.blindE);
 		t.snark.load(r);
-		if (!r.ok) return 0;
+		if (!r.isEnd()) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 
@@ -517,17 +517,17 @@ public:
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	size_t deserialize(const void *buf, size_t bufSize)
+	bool deserialize(const void *buf, size_t bufSize)
 	{
 		DirectSNARKZT t;
 		local::Reader r(buf, bufSize);
-		if (r.readU32() != MAGIC) return 0;
-		if (r.readU32() != VERSION) return 0;
+		if (r.readU32() != MAGIC) return false;
+		if (r.readU32() != VERSION) return false;
 		r.readVec(t.commW);
 		t.snark.load(r);
-		if (!r.ok) return 0;
+		if (!r.isEnd()) return false;
 		*this = std::move(t);
-		return r.pos;
+		return true;
 	}
 };
 

@@ -74,7 +74,7 @@ See [readme.md](readme.md#ivc) for an example.
 - `R1CSStepCircuit<F>` (`mzkp/step_r1cs.hpp`): a step circuit given as R1CS matrices and a witness callback (for Circom etc.).
 - `PublicParams`: the shapes of the primary (bn254) circuit and the EC (Grumpkin) circuit, the Pedersen commitment keys and the digest.
 - `RecursiveSNARK`: the IVC proof. `init`, `proveStep` (the first call only sets the number of steps to 1 as in microsoft/Nova), `verify`.
-- `PublicParams` and `RecursiveSNARK` have `serialize(buf, maxBufSize)` / `getSerializedByteSize()` / `deserialize(buf, bufSize)` (the return value is the size if success else 0). A deserialized proof can be verified and continued.
+- `PublicParams` and `RecursiveSNARK` have `serialize(buf, maxBufSize)` / `getSerializedByteSize()` / `deserialize(buf, bufSize)` (`serialize` returns the written size if success else 0. `deserialize` returns true if success). A deserialized proof can be verified and continued.
 
 ## Compressed SNARK
 
@@ -477,7 +477,7 @@ if (mzkpGroth16SetupFromR1cs(&pk, &vk, "circuit.r1cs")) {
 
 `mzkpGroth16Proof` is a struct of `mclBnG1 A`, `mclBnG2 B`, `mclBnG1 C` (pi_a, pi_b, pi_c of snarkjs).
 
-- `mzkpGroth16GetProofSerializedByteSize()`, `mzkpGroth16SerializeProof(buf, maxBufSize, proof)`, `mzkpGroth16DeserializeProof(proof, buf, bufSize)`: A, B, C by the serialization of mcl, 128 bytes for bn254 and 192 bytes for BLS12-381. Serialize returns the written size if success else 0. Deserialize returns the read size if success else 0 (the points are valid and not zero if it succeeds).
+- `mzkpGroth16GetProofSerializedByteSize()`, `mzkpGroth16SerializeProof(buf, maxBufSize, proof)`, `mzkpGroth16DeserializeProof(proof, buf, bufSize)`: A, B, C by the serialization of mcl, 128 bytes for bn254 and 192 bytes for BLS12-381. Serialize returns the written size if success else 0. Deserialize returns 1 if success else 0 (the points are valid and not zero if it succeeds).
 - `mzkpGroth16GetProofJson(buf, maxBufSize, proof)`: proof.json of snarkjs / rapidsnark. It writes the text with the terminating NUL and returns its length (without the NUL). It returns 0 if `maxBufSize` <= the length. If `buf` is NULL, it only returns the length. `mzkpGroth16GetVkJson` and `mzkpGroth16GetPublicJson` follow the same rule.
 - `mzkpGroth16SetProofJson(proof, str, size)`: it returns 1 if success, 0 if `str[0 .. size)` is not the form of proof.json or a point is not valid.
 - `mzkpGroth16GetPublicJson(buf, maxBufSize, X, n)`, `mzkpGroth16SetPublicJson(X, n, str, size)`: public.json of snarkjs, an array of the decimal strings of the public signals such as `["35", "5"]`. Set reads the n values to `X` and returns 1 if success, 0 if the text is not such an array of n values.

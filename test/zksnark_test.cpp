@@ -172,12 +172,18 @@ void testTamper(const DS& ds, const typename DS::VerifierKey& vk, const PP& pp, 
 		CYBOZU_TEST_EQUAL(ds.serialize(buf.data(), size), size);
 		CYBOZU_TEST_EQUAL(ds.serialize(buf.data(), size - 1), 0u);
 		DS d2;
-		CYBOZU_TEST_EQUAL(d2.deserialize(buf.data(), size), size);
+		CYBOZU_TEST_ASSERT(d2.deserialize(buf.data(), size));
 		CYBOZU_TEST_ASSERT(d2 == ds);
 		CYBOZU_TEST_ASSERT(d2.verify(vk, pp, X));
-		CYBOZU_TEST_EQUAL(d2.deserialize(buf.data(), size - 1), 0u);
+		CYBOZU_TEST_ASSERT(!d2.deserialize(buf.data(), size - 1));
+		{
+			// an extra byte is rejected
+			std::vector<uint8_t> b = buf;
+			b.push_back(0);
+			CYBOZU_TEST_ASSERT(!d2.deserialize(b.data(), b.size()));
+		}
 		buf[0] ^= 1;
-		CYBOZU_TEST_EQUAL(d2.deserialize(buf.data(), size), 0u);
+		CYBOZU_TEST_ASSERT(!d2.deserialize(buf.data(), size));
 	}
 }
 
@@ -442,14 +448,14 @@ CYBOZU_TEST_AUTO(linear)
 		std::vector<uint8_t> buf(di.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(di.serialize(buf.data(), buf.size()), buf.size());
 		DS t;
-		CYBOZU_TEST_ASSERT(t.deserialize(buf.data(), buf.size()) == 0 || !t.verify(vk, ppR, X));
+		CYBOZU_TEST_ASSERT(!t.deserialize(buf.data(), buf.size()) || !t.verify(vk, ppR, X));
 	}
 	// the serialization
 	{
 		std::vector<uint8_t> buf(ds.getSerializedByteSize());
 		CYBOZU_TEST_EQUAL(ds.serialize(buf.data(), buf.size()), buf.size());
 		DS t;
-		CYBOZU_TEST_EQUAL(t.deserialize(buf.data(), buf.size()), buf.size());
+		CYBOZU_TEST_ASSERT(t.deserialize(buf.data(), buf.size()));
 		CYBOZU_TEST_ASSERT(t == ds);
 		CYBOZU_TEST_ASSERT(t.verify(vk, ppR, X));
 	}
@@ -619,10 +625,16 @@ void testHiddenT(const C& c, const std::vector<F>& hidden, size_t rowBits, const
 		std::vector<uint8_t> buf(size);
 		CYBOZU_TEST_EQUAL(hs.serialize(buf.data(), size), size);
 		HS h2;
-		CYBOZU_TEST_EQUAL(h2.deserialize(buf.data(), size), size);
+		CYBOZU_TEST_ASSERT(h2.deserialize(buf.data(), size));
 		CYBOZU_TEST_ASSERT(h2 == hs);
 		CYBOZU_TEST_ASSERT(h2.verify(vk, pp, hk, Xpub, commX));
-		CYBOZU_TEST_EQUAL(h2.deserialize(buf.data(), size - 1), 0u);
+		CYBOZU_TEST_ASSERT(!h2.deserialize(buf.data(), size - 1));
+		{
+			// an extra byte is rejected
+			std::vector<uint8_t> b = buf;
+			b.push_back(0);
+			CYBOZU_TEST_ASSERT(!h2.deserialize(b.data(), b.size()));
+		}
 	}
 	// the number of the hidden inputs must be at most that of the public inputs
 	{

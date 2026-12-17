@@ -142,15 +142,21 @@ CYBOZU_TEST_AUTO(serialize)
 	CYBOZU_TEST_EQUAL(pp.serialize(buf.data(), buf.size() - 1), 0u); // too small
 	printf("PublicParams serialized size=%zu\n", buf.size());
 	PublicParams pp2;
-	CYBOZU_TEST_EQUAL(pp2.deserialize(buf.data(), buf.size()), buf.size());
+	CYBOZU_TEST_ASSERT(pp2.deserialize(buf.data(), buf.size()));
 	CYBOZU_TEST_ASSERT(pp == pp2);
 	CYBOZU_TEST_EQUAL(pp2.digest1, pp.digest1);
 	// truncated / tampered
-	CYBOZU_TEST_EQUAL(pp2.deserialize(buf.data(), buf.size() - 1), 0u);
+	CYBOZU_TEST_ASSERT(!pp2.deserialize(buf.data(), buf.size() - 1));
+	{
+		// an extra byte is rejected
+		std::vector<uint8_t> b = buf;
+		b.push_back(0);
+		CYBOZU_TEST_ASSERT(!pp2.deserialize(b.data(), b.size()));
+	}
 	{
 		std::vector<uint8_t> bad = buf;
 		bad[100] ^= 1;
-		CYBOZU_TEST_EQUAL(pp2.deserialize(bad.data(), bad.size()), 0u);
+		CYBOZU_TEST_ASSERT(!pp2.deserialize(bad.data(), bad.size()));
 	}
 	// RecursiveSNARK : save after 2 steps, continue from the loaded one
 	std::vector<F> z0(1);
@@ -163,7 +169,7 @@ CYBOZU_TEST_AUTO(serialize)
 	CYBOZU_TEST_EQUAL(snark.serialize(sbuf.data(), sbuf.size()), sbuf.size());
 	printf("RecursiveSNARK serialized size=%zu\n", sbuf.size());
 	RecursiveSNARK snark2;
-	CYBOZU_TEST_EQUAL(snark2.deserialize(sbuf.data(), sbuf.size()), sbuf.size());
+	CYBOZU_TEST_ASSERT(snark2.deserialize(sbuf.data(), sbuf.size()));
 	CYBOZU_TEST_ASSERT(snark == snark2);
 	std::vector<F> zOut, zOut2;
 	CYBOZU_TEST_ASSERT(snark2.verify(zOut, pp2, 2, z0));
@@ -175,12 +181,18 @@ CYBOZU_TEST_AUTO(serialize)
 	CYBOZU_TEST_EQUAL(zOut[0], zOut2[0]);
 	CYBOZU_TEST_ASSERT(snark == snark2);
 	// broken proof data
-	CYBOZU_TEST_EQUAL(snark2.deserialize(sbuf.data(), sbuf.size() - 1), 0u);
+	CYBOZU_TEST_ASSERT(!snark2.deserialize(sbuf.data(), sbuf.size() - 1));
+	{
+		// an extra byte is rejected
+		std::vector<uint8_t> b = sbuf;
+		b.push_back(0);
+		CYBOZU_TEST_ASSERT(!snark2.deserialize(b.data(), b.size()));
+	}
 	{
 		std::vector<uint8_t> bad = sbuf;
 		bad[8] ^= 1; // i
 		RecursiveSNARK s3;
-		if (s3.deserialize(bad.data(), bad.size()) != 0) {
+		if (s3.deserialize(bad.data(), bad.size())) {
 			CYBOZU_TEST_ASSERT(!s3.verify(zOut, pp, 2, z0));
 		}
 	}
