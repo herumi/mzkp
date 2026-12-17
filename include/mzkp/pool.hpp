@@ -10,7 +10,7 @@
 	The heap of Windows returns the pages of such a block to the OS by free and pages them in again by the next malloc
 	(about 180 MB of page faults per proof after the slots of mulVec of mcl), and glibc does the same unless mallopt is set.
 	So the large buffers are kept in a pool (one per element type) and reused (the pool holds 24 buffers, 132 MiB, for 128k constraints ;
-	the page faults of a proof become zero, the time changes little on Windows : see memo.md 2026-11-16) :
+	the page faults of a proof become zero, the time changes little on Windows):
 	poolTake(v, n) gives v a buffer of the capacity n or more from the pool (the contents of v are lost), and
 	poolGive(v) returns the buffer of v to the pool. The structs which hold such vectors (R1CSProducts, the witnesses,
 	MultilinearPoly) return their buffers by the destructor, and the local vectors of the provers by PoolGuard.

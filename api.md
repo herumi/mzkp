@@ -207,6 +207,7 @@ bool ok = proof.verify(vk, pp, hk, Xpub, commX);
 ```
 
 - k is the size of `hk`. Nobody may know a linear relation among the generators of `hk` (`setup` derives them from a label).
+- The verifier must derive `hk` by itself (or use a key it trusts) and must not accept `hk` from the prover. `verify` can't detect a malicious `hk`, with which a false statement can be proved.
 - `rX` must be uniformly random.
 - `HiddenInputSNARKKZG` uses HyperKZG (`pp.setupKZG(c, srs)`). `hk` is still a Pedersen key.
 

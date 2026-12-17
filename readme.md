@@ -16,7 +16,9 @@ The API follows [microsoft/Nova](https://github.com/microsoft/Nova) (StepCircuit
 
 This library is experimental and has not yet been reviewed by a third party. The API is not fixed yet and may change without backward compatibility.
 
-See [api.md](api.md) for the details.
+The prover is not constant-time: its running time and memory accesses depend on the secret values (the witness). Do not use it where an attacker can observe them.
+
+See [api.md](api.md) for the details and [bench.md](bench.md) for the comparison with microsoft/Nova, gnark and rapidsnark.
 
 ## Build
 
@@ -157,5 +159,5 @@ See [Samples](api.md#samples) for the options and the other samples, and [Timing
 
 ## License
 
-modified new BSD License
+modified new BSD License ([LICENSE](LICENSE))
 http://opensource.org/licenses/BSD-3-Clause
