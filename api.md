@@ -15,17 +15,17 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 
 ## Build configurations
 
-| command | curve | `MZKP_CURVE` | IVC | library | executables |
-|---|---|---|---|---|---|
-| `make` | bn254 / Grumpkin | 1 | yes | `lib/libmzkp256.a` | `bin/` |
-| `make MCL_USE_GRUMPKIN=2` | bn382 / Grumpkin382 | 2 | yes | `lib/libmzkp384.a` | `bin384/` |
-| `make MCL_USE_GRUMPKIN=0` | bn254 | 1 | no | `lib/libmzkp256_g0.a` | `bin256_g0/` |
-| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384` | bn382 | 2 | no | `lib/libmzkp384_g0.a` | `bin384_g0/` |
-| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` | BLS12-381 | 3 | no | `lib/libmzkp384_256.a` | `bin384_256/` |
+| command | curve | `MZKP_CURVE` | IVC | library | executables | compile options |
+|---|---|---|---|---|---|---|
+| `make` | bn254 / Grumpkin | 1 | yes | `lib/libmzkp256.a` | `bin/` | `-DMCL_FP_BIT=256 -DMCL_FR_BIT=256 -DMCL_USE_GRUMPKIN=1` |
+| `make MCL_USE_GRUMPKIN=2` | bn382 / Grumpkin382 | 2 | yes | `lib/libmzkp384.a` | `bin384/` | `-DMCL_FP_BIT=384 -DMCL_FR_BIT=384 -DMCL_USE_GRUMPKIN=2` |
+| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` | BLS12-381 | 3 | no | `lib/libmzkp384_256.a` | `bin384_256/` | `-DMCL_FP_BIT=384 -DMCL_FR_BIT=256 -DMCL_USE_GRUMPKIN=0` |
 
 The configuration is fixed at compile time (`include/mzkp/config.hpp`). Each configuration has its own library and directories, so they can be built side by side. `make all_libs` builds `libmzkp256.a`, `libmzkp384_256.a` and `libmzkp384.a`.
 
 `libmzkp<suffix>.a` is the only library to link: it contains the C API of mzkp, mcl and, for BLS12-381, the BBS signature of mcl (`src/bbs.cpp`). The libraries of different configurations can't be linked into one program.
+
+Compile your C++ code with the compile options of the table, the same as those of the library. The default of mcl without them is BLS12-381, which does not match the other libraries.
 
 ### The bn382 / Grumpkin382 cycle
 
@@ -48,24 +48,17 @@ make test MCL_USE_GRUMPKIN=2
 - circom (`mzkp/circom.hpp`) is not supported because circom has no prime of this cycle.
 - There is no ceremony for bn382. `bin384/gen_ptau.exe power` (`sample/gen_ptau.cpp`) writes an INSECURE `.ptau` file (`ptau382_insecure_<power>.ptau`, tau is known to whoever ran it) which `-ptau` of the samples and `KZGSRS::loadPtau` read. Replace it with the result of a ceremony for a real use.
 
-### Without the cycle
+### BLS12-381
 
-`make MCL_USE_GRUMPKIN=0` uses only one pairing curve (bn254, bn382 with `MCL_FP_BIT=384`, or BLS12-381 with `MCL_FP_BIT=384 MCL_FR_BIT=256`) and mcl without the class `GG`. The parts which do not need the partner curve are available: `DirectSNARK`, `HiddenInputSNARK`, the Spartan / IPA / HyperKZG arguments and the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, ...). `bbs.hpp` is only for BLS12-381.
+`make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` (the default configuration of mcl) uses only BLS12-381, which has no partner curve, and mcl without the class `GG`.
 
 ```
-make test MCL_USE_GRUMPKIN=0
-make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384
+make -j MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 ```
 
-- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API of the IVC (`mzkp/mzkp.h`) are not available. The library has only the C API of [Groth16](#groth16-c-api) (bn382: only mcl). `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
-- `MZKP_CURVE` (1: bn254, 2: bn382, 3: BLS12-381) of `include/mzkp/config.hpp` tells the curve.
-- The proofs of `DirectSNARK` are compatible with those of the cycle of the same BN curve (the generator, the commitment keys and the transcripts are the same).
-
-### BLS12-381
-
-`MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` (the default configuration of mcl).
-
+- The parts which do not need the partner curve are available: `DirectSNARK`, `HiddenInputSNARK`, Groth16, the Spartan / IPA / HyperKZG arguments and the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, ...).
+- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API of the IVC (`mzkp/mzkp.h`) are not available. The library has only the C API of [Groth16](#groth16-c-api). `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
 - The engine is `BnEngine` (the name is kept): the circuits are over the 255-bit scalar field `Fr` (32 bytes, `FIELD_BYTE`) and the points of G1 have 381-bit coordinates (48 bytes, `BASE_BYTE`).
 - The generators of the commitment keys are derived by hash_to_curve of RFC 9380 (`BLS12381G1_XMD:SHA-256_SSWU_RO_`) because the cofactor of G1 is not 1. mcl checks the order of the points of G1 and G2 when they are deserialized.
 - This configuration is compatible with Ethereum.
@@ -131,6 +124,13 @@ See [readme.md](readme.md#directsnark) for an example.
 
 `DirectSNARKT<GrumpkinEngine>` works on the Grumpkin side (Pedersen + IPA only).
 
+References:
+
+- Spartan: [Setty, CRYPTO 2020](https://eprint.iacr.org/2019/550)
+- The folding with a random relaxed pair for zero knowledge: NovaBlindFold, Section 7 of HyperNova [Kothapalli, Setty, CRYPTO 2024](https://eprint.iacr.org/2023/573). The public inputs of the random pair are zero in mzkp.
+- IPA: Bulletproofs [Bünz et al., IEEE S&P 2018](https://eprint.iacr.org/2017/1066)
+- HyperKZG and the preprocessing version (MicroSpartan): MicroNova [Zhao, Setty, Cui, Zaverucha, IEEE S&P 2025](https://eprint.iacr.org/2024/2099). The folding of the polynomial is from Gemini [Bootle et al., EUROCRYPT 2022](https://eprint.iacr.org/2022/420), and the three points are opened by Shplonk [Boneh, Drake, Fisch, Gabizon 2020](https://eprint.iacr.org/2020/081).
+
 ### A circuit made outside (Circom)
 
 A circuit made outside is given as an R1CS shape and a witness: `pp.setup(shape)` / `pp.setupKZG(shape, srs)` and `ds.prove(pp, pk, W, X)` (it returns false if `(W, X)` does not satisfy the shape).
@@ -167,7 +167,6 @@ It removes about 22% of the proving time of the HyperKZG version. A pair is used
 
 `mzkp/groth16.hpp` (not included by `mzkp.hpp`) is Groth16 [Groth, EUROCRYPT 2016] for the R1CS of Circom, compatible with snarkjs / rapidsnark: the keys of a `.zkey` file, the prover, the verifier and a setup for tests. See [C API](#groth16-c-api) for `mzkp/groth16.h`.
 
-- Only the pairing curve is used (no partner curve), so `MCL_USE_GRUMPKIN=0` is enough.
 - The `.zkey` file (version 1, protocol 1 = groth16) of snarkjs is supported for bn254 (bn128 of Circom) and BLS12-381 (bls12381), the curve of the build (`MZKP_CURVE`). The files of the other curve are rejected. bn382 is not supported.
 
 The prover:

@@ -1,9 +1,9 @@
-# mzkp
+# mzkp v0.90.0
 
-mzkp is a C++ library of zero-knowledge proofs built on [mcl](https://github.com/herumi/mcl).
+mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://github.com/herumi/mcl).
 
-- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed zero-knowledge proof (about 10 KB).
-- DirectSNARK: a zero-knowledge SNARK of one R1CS circuit (Spartan with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
+- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed ZK proof (about 10 KB).
+- DirectSNARK: a zkSNARK of one R1CS circuit (Spartan, [Setty 2019](https://eprint.iacr.org/2019/550), with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
 - Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on bn254 or BLS12-381.
 - Gadgets: Poseidon, SHA-256, PBKDF2, ChaCha20-Poly1305, AES, multi-precision integers, and a loader of Circom / snarkjs files.
 
@@ -11,7 +11,7 @@ bn254 is the curve also called alt_bn128 (`MCL_BN_SNARK1` of mcl), not `MCL_BN25
 
 The API follows [microsoft/Nova](https://github.com/microsoft/Nova) (StepCircuit / PublicParams / RecursiveSNARK / CompressedSNARK), but the Poseidon parameters and the circuits are not compatible with it.
 
-This library is experimental. The API is not fixed yet and may change without backward compatibility.
+This library is experimental and has not yet been reviewed by a third party. The API is not fixed yet and may change without backward compatibility.
 
 See [api.md](api.md) for the details.
 
@@ -24,9 +24,7 @@ make -j
 make test
 ```
 
-`src/mcl` is a git submodule and is built with `MCL_FP_BIT=256 MCL_USE_GRUMPKIN=1`. The library is header only except the C API. `lib/libmzkp256.a` contains it and mcl, so it is the only library to link. It needs C++17 and is built with the exceptions of C++ enabled (the C API does not throw them).
-
-The default is the bn254 / Grumpkin cycle. `make MCL_USE_GRUMPKIN=2` uses the bn382 / Grumpkin382 cycle, and `make MCL_USE_GRUMPKIN=0` uses one curve (bn254, bn382 or BLS12-381) without the IVC. `make all_libs` builds the libraries of the three configurations (`lib/libmzkp256.a`, `lib/libmzkp384_256.a` for BLS12-381 and `lib/libmzkp384.a`). See [Build configurations](api.md#build-configurations).
+The default is the bn254 / Grumpkin cycle. Link only `lib/libmzkp256.a`, which also contains mcl. Compile your C++ code with `-DMCL_FP_BIT=256 -DMCL_USE_GRUMPKIN=1`, the same options as the library. See [Build configurations](api.md#build-configurations) for the other curves.
 
 ## IVC
 
@@ -59,11 +57,11 @@ std::vector<mcl::Fr> zOut;
 bool ok = snark.verify(zOut, pp, 10, z0);
 ```
 
-`RecursiveSNARK` is not zero-knowledge and its size is proportional to the circuit. `CompressedSNARK` makes a succinct zero-knowledge proof from it. See [IVC](api.md#ivc) and [Compressed SNARK](api.md#compressed-snark).
+`RecursiveSNARK` is not ZK and its size is proportional to the circuit. `CompressedSNARK` makes a succinct ZK proof from it. See [IVC](api.md#ivc) and [Compressed SNARK](api.md#compressed-snark).
 
 ## DirectSNARK
 
-A zero-knowledge SNARK of one circuit, without IVC.
+A zkSNARK of one circuit, without IVC.
 
 ```cpp
 // I know x such that y = x^3 + x + 5 (y public)
