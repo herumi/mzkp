@@ -205,6 +205,10 @@ CYBOZU_TEST_AUTO(serialize)
 			CYBOZU_TEST_ASSERT(!p.setJson(s.c_str(), i));
 		}
 		CYBOZU_TEST_ASSERT(p.setJson(s.c_str(), last));
+		// string_view which is not terminated by 0
+		CYBOZU_TEST_ASSERT(p.setJson(std::string_view(s).substr(0, last)));
+		CYBOZU_TEST_ASSERT(!p.setJson(std::string_view(s).substr(0, last - 1)));
+		CYBOZU_TEST_ASSERT(!p.setJson(std::string_view()));
 		CYBOZU_TEST_ASSERT(!p.setJson(""));
 		CYBOZU_TEST_ASSERT(!p.setJson("{}"));
 		// y of pi_a is changed
@@ -240,6 +244,20 @@ CYBOZU_TEST_AUTO(serialize)
 		const char *max = "[\"" R_MINUS1_STR "\"]";
 		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, max, strlen(max)));
 		CYBOZU_TEST_EQUAL(X[0], -1);
+		// std::string, a literal and string_view
+		const std::string s = "[\"35\",\"5\"]";
+		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, s));
+		CYBOZU_TEST_EQUAL(X.size(), 2u);
+		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, "[\"7\"]"));
+		CYBOZU_TEST_EQUAL(X.size(), 1u);
+		CYBOZU_TEST_EQUAL(X[0], 7);
+		const std::string_view sv = s;
+		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, sv));
+		CYBOZU_TEST_EQUAL(X.size(), 2u);
+		CYBOZU_TEST_EQUAL(X[0], 35);
+		CYBOZU_TEST_EQUAL(X[1], 5);
+		CYBOZU_TEST_ASSERT(!groth16::setPublicJson(X, sv.substr(0, sv.size() - 1))); // without the last ]
+		CYBOZU_TEST_ASSERT(!groth16::setPublicJson(X, std::string_view()));
 	}
 	// the key
 	{
@@ -283,6 +301,8 @@ CYBOZU_TEST_AUTO(vkJson)
 	CYBOZU_TEST_ASSERT(vk.setJson(json));
 	CYBOZU_TEST_ASSERT(sameKey(vk, c.vk));
 	CYBOZU_TEST_ASSERT(vk.verify(c.proof, c.X));
+	CYBOZU_TEST_ASSERT(vk.setJson(std::string_view(json)));
+	CYBOZU_TEST_ASSERT(sameKey(vk, c.vk));
 	// the same text as snarkjs (the file has the last LF)
 	CYBOZU_TEST_EQUAL(c.vk.getJson() + "\n", json);
 	// without the spaces
@@ -1017,7 +1037,7 @@ CYBOZU_TEST_AUTO(file)
 	groth16::Proof proof;
 	CYBOZU_TEST_ASSERT(proof.setJson(proofStr));
 	std::vector<Fr> X;
-	CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, publicStr.c_str(), publicStr.size()));
+	CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, publicStr));
 	CYBOZU_TEST_EQUAL(X.size(), vk.numPublic());
 	CYBOZU_TEST_ASSERT(vk.verify(proof, X));
 	if (!X.empty()) {

@@ -187,13 +187,13 @@ The verifier:
 groth16::VerifyingKey vk;
 vk.loadZkey("circuit.zkey");
 groth16::Proof proof;
-proof.setJson(str, strlen(str)); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
+proof.setJson(proofJson); // proof.json of snarkjs / rapidsnark, or proof.deserialize(buf, size)
 std::vector<Fr> X;
-groth16::setPublicJson(X, str, strlen(str)); // public.json
+groth16::setPublicJson(X, publicJson); // public.json
 bool ok = vk.verify(proof, X);
 ```
 
-The verifying key is also read from the text of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`) by `vk.setJson(str, size)`. `vk.getJson()` returns the same text as snarkjs, so the key of `groth16::setup` can be given to snarkjs without a `.zkey` file. `vk_alphabeta_12` of the file is not read (it is computed from `vk_alpha_1` and `vk_beta_2`), and a file of the other curve is rejected. `vk.serialize` / `vk.deserialize` are the compact binary form of mzkp.
+The verifying key is also read from the text of verification_key.json of snarkjs (`snarkjs zkey export verificationkey`) by `vk.setJson(str)`. These functions take `std::string_view` or a pair of a pointer and a size. `vk.getJson()` returns the same text as snarkjs, so the key of `groth16::setup` can be given to snarkjs without a `.zkey` file. `vk_alphabeta_12` of the file is not read (it is computed from `vk_alpha_1` and `vk_beta_2`), and a file of the other curve is rejected. `vk.serialize` / `vk.deserialize` are the compact binary form of mzkp.
 
 The setup with a random trapdoor (for tests and benchmarks, see `groth16::Toxic`: there is no MPC ceremony):
 

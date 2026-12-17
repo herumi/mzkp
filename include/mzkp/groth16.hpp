@@ -417,6 +417,7 @@ inline bool setPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
 		X.push_back(x);
 	}
 }
+inline bool setPublicJson(std::vector<mcl::Fr>& X, std::string_view str) { return setPublicJson(X, str.data(), str.size()); }
 
 /*
 	the wires z of a .wtns file of snarkjs (version 2): z[0] = 1, z[1 .. numPublic] are the public signals
@@ -803,7 +804,7 @@ struct Proof {
 		if (!ok) return false;
 		return isValid();
 	}
-	bool setJson(const std::string& str) { return setJson(str.c_str(), str.size()); }
+	bool setJson(std::string_view str) { return setJson(str.data(), str.size()); }
 	// proof.json of snarkjs (the proof must be valid)
 	std::string getJson() const
 	{
@@ -962,7 +963,7 @@ struct VerifyingKey {
 		update();
 		return true;
 	}
-	bool setJson(const std::string& str) { return setJson(str.c_str(), str.size()); }
+	bool setJson(std::string_view str) { return setJson(str.data(), str.size()); }
 	// verification_key.json of snarkjs (the same text as snarkjs zkey export verificationkey). the key must be valid
 	std::string getJson() const
 	{

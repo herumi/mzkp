@@ -115,7 +115,7 @@ std::string publicJson = groth16::getPublicJson(z.data() + 1, pk.numPublic); // 
 groth16::VerifyingKey vk;
 vk.setJson(vkJson); // the text of verification_key.json, or vk.loadZkey("circuit.zkey")
 std::vector<mcl::Fr> X;
-groth16::setPublicJson(X, publicJson.c_str(), publicJson.size());
+groth16::setPublicJson(X, publicJson);
 bool ok = vk.verify(proof, X);
 ```
 
