@@ -1,0 +1,30 @@
+name: test
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - '**'
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+# stop the previous run of the same branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - run: lscpu
+# BN254 and Grumpkin with the address sanitizer
+# -O1 without NDEBUG: the proofs of the large circuits are skipped
+    - run: make -j4 test DEBUG=1 CFLAGS_USER=-O1

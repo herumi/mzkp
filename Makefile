@@ -1,4 +1,6 @@
 MCL_DIR?=./src/mcl
+# GMP is not used (mcl has its own big integers), then do not link it. MCL_USE_GMP=1 turns it on.
+MCL_USE_GMP_LIB?=0
 include $(MCL_DIR)/common.mk
 
 # the cycle of the curves : 1 = BN254 and Grumpkin, 2 = BN382 and Grumpkin382 (see include/mzkp/config.hpp)
