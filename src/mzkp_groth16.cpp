@@ -116,6 +116,9 @@ int mzkpGroth16Init(int compiledTimeVar)
 	if (mclBn_init(MCL_BN_SNARK1, compiledTimeVar) != 0) return 0;
 #else
 	if (mclBn_init(MCL_BLS12_381, compiledTimeVar) != 0) return 0;
+	// the same setting as mzkp::init: the serialization and the hash-to-curve of Ethereum
+	mclBn_setETHserialization(1);
+	if (mclBn_setMapToMode(MCL_MAP_TO_MODE_HASH_TO_CURVE) != 0) return 0;
 #endif
 	mzkp::registerMclParallelFor();
 	return 1;

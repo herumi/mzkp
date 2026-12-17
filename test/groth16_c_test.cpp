@@ -23,6 +23,37 @@ CYBOZU_TEST_AUTO(init)
 	CYBOZU_TEST_EQUAL(mzkpGroth16Init(MCLBN_COMPILED_TIME_VAR), 1);
 }
 
+#if defined(MCL_FP_BIT) && MCL_FP_BIT == 384
+// BLS12-381: the serialization and the hash-to-curve of Ethereum
+CYBOZU_TEST_AUTO(ethMode)
+{
+	CYBOZU_TEST_EQUAL(mclBn_getETHserialization(), 1);
+	// the generator of G1 and its compressed form (x with the flag 0x80)
+	const char *gStr = "1 17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb 08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1";
+	const uint8_t expected[] = {
+		0x97, 0xf1, 0xd3, 0xa7, 0x31, 0x97, 0xd7, 0x94, 0x26, 0x95, 0x63, 0x8c, 0x4f, 0xa9, 0xac, 0x0f,
+		0xc3, 0x68, 0x8c, 0x4f, 0x97, 0x74, 0xb9, 0x05, 0xa1, 0x4e, 0x3a, 0x3f, 0x17, 0x1b, 0xac, 0x58,
+		0x6c, 0x55, 0xe8, 0x3f, 0xf9, 0x7a, 0x1a, 0xef, 0xfb, 0x3a, 0xf0, 0x0a, 0xdb, 0x22, 0xc6, 0xbb,
+	};
+	mclBnG1 g;
+	CYBOZU_TEST_EQUAL(mclBnG1_setStr(&g, gStr, strlen(gStr), 16), 0);
+	uint8_t buf[sizeof(expected)];
+	CYBOZU_TEST_EQUAL(mclBnG1_serialize(buf, sizeof(buf), &g), sizeof(expected));
+	CYBOZU_TEST_EQUAL_ARRAY(buf, expected, sizeof(expected));
+	mclBnFr x;
+	mclBnFr_setInt(&x, 1);
+	CYBOZU_TEST_EQUAL(mclBnFr_serialize(buf, sizeof(buf), &x), 32u);
+	CYBOZU_TEST_EQUAL(buf[0], 0);
+	CYBOZU_TEST_EQUAL(buf[31], 1);
+	// hash_to_curve with the DST BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_ (test/mapto_wb19_test.cpp of mcl)
+	const char *hStr = "1 a72df17570d0eb81260042edbea415ad49bdb94a1bc1ce9d1bf147d0d48268170764bb513a3b994d662e1faba137106 122b77eca1ed58795b7cd456576362f4f7bd7a572a29334b4817898a42414d31e9c0267f2dc481a4daf8bcf4a460322";
+	mclBnG1 h, P;
+	CYBOZU_TEST_EQUAL(mclBnG1_setStr(&h, hStr, strlen(hStr), 16), 0);
+	CYBOZU_TEST_EQUAL(mclBnG1_hashAndMapTo(&P, "asdf", 4), 0);
+	CYBOZU_TEST_ASSERT(mclBnG1_isEqual(&P, &h));
+}
+#endif
+
 CYBOZU_TEST_AUTO(keys)
 {
 	mzkpGroth16Pk *pk = mzkpGroth16LoadPkFromZkeyBuf(g_cubicZkey, sizeof(g_cubicZkey));
@@ -172,7 +203,7 @@ CYBOZU_TEST_AUTO(snarkjs)
 		for (mclSize n = 0; n < size; n++) {
 			CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), n), 0u);
 		}
-		// all zero is the point at infinity
+		// all zero is not a valid proof (the point at infinity for BN254, no flag of the compressed form for BLS12-381)
 		memset(buf.data(), 0, size);
 		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&p, buf.data(), size), 0u);
 		CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &p, X, NUM_PUBLIC), 1); // p is not changed

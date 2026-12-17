@@ -37,6 +37,8 @@ typedef struct {
 } mzkpGroth16Proof;
 
 // compiledTimeVar: MCLBN_COMPILED_TIME_VAR. return 1 if success
+// BLS12-381: the serialization is set to the standard format of Zcash / Ethereum (mclBn_setETHserialization(1))
+// and mclBnG1_hashAndMapTo / mclBnG2_hashAndMapTo to hash_to_curve of RFC 9380 (mclBn_setMapToMode(MCL_MAP_TO_MODE_HASH_TO_CURVE))
 MCL_DLL_API int mzkpGroth16Init(int compiledTimeVar);
 
 // the proving key (NULL if error)
@@ -71,7 +73,7 @@ MCL_DLL_API mclSize mzkpGroth16LoadWtnsBuf(mclBnFr *z, mclSize maxN, const void 
 MCL_DLL_API int mzkpGroth16Prove(mzkpGroth16Proof *proof, const mzkpGroth16Pk *pk, const mclBnFr *z, mclSize n);
 MCL_DLL_API int mzkpGroth16Verify(const mzkpGroth16Vk *vk, const mzkpGroth16Proof *proof, const mclBnFr *X, mclSize n);
 
-// the serialization of mcl. return the size if success else 0
+// A, B, C by the serialization of mcl (BLS12-381: the standard format of Zcash / Ethereum). return the size if success else 0
 MCL_DLL_API mclSize mzkpGroth16GetProofSerializedByteSize(void);
 MCL_DLL_API mclSize mzkpGroth16SerializeProof(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof);
 MCL_DLL_API mclSize mzkpGroth16DeserializeProof(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize);

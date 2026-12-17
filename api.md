@@ -325,7 +325,7 @@ int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16GetVkNumPublicSignals(v
 
 #### Initialization
 
-- `int mzkpGroth16Init(int compiledTimeVar)`: `mclBn_init` of the curve of the build (`MCL_BN_SNARK1` or `MCL_BLS12_381`). Give `MCLBN_COMPILED_TIME_VAR`. It returns 1 if success. In the build of the 2-cycle it calls `mzkpInit`, so the IVC of `mzkp/mzkp.h` can be used after it. It is not thread safe: do not call it while other functions are running.
+- `int mzkpGroth16Init(int compiledTimeVar)`: `mclBn_init` of the curve of the build (`MCL_BN_SNARK1` or `MCL_BLS12_381`). Give `MCLBN_COMPILED_TIME_VAR`. It returns 1 if success. For BLS12-381 it also calls `mclBn_setETHserialization(1)` and `mclBn_setMapToMode(MCL_MAP_TO_MODE_HASH_TO_CURVE)`, the same setting as `mzkp::init`: the points are serialized in the standard format of Zcash / Ethereum, `Fr` is big endian, and `mclBnG1_hashAndMapTo` / `mclBnG2_hashAndMapTo` are hash_to_curve of RFC 9380. In the build of the 2-cycle it calls `mzkpInit`, so the IVC of `mzkp/mzkp.h` can be used after it. It is not thread safe: do not call it while other functions are running.
 
 #### Keys
 
