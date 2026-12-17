@@ -25,10 +25,23 @@ cybozu::XorShift g_rg;
 const size_t g_numCert = CYBOZU_NUM_OF_ARRAY(g_jpkiTestCertTbl);
 /*
 	-full : all the negative tests for all the certificates and the proofs of all the certificates (slow)
-	default : all the kinds of the tests are run once (the negative tests of the circuits and the proofs by IPA for the first certificate,
-	the wrong paddings of hashVar for sampled bytes), and the other certificates are tested only for the satisfiability
+	default :
+	- the negative tests of the circuits are run for the first certificate, and the others are tested only for the satisfiability
+	- the wrong paddings of hashVar are sampled
+	- the matrices are recorded only for JpkiIssueCircuit (with and without addrChunks), which contains the constraints of JpkiCertCircuit
+	- the proofs are only by IPA : testBbs on BLS12-381, testIssueSnark on the other curves
+	- no proof of the circuits without NDEBUG (make test DEBUG=1), because it takes minutes for -O0 with the sanitizer
+	  (the proof systems are tested by direct_test and hidden_test for small circuits)
 */
 bool g_full = false;
+bool useProof()
+{
+#ifdef NDEBUG
+	return true;
+#else
+	return g_full;
+#endif
+}
 // the number of the certificates for the proofs
 size_t numProofCert() { return g_full ? 3 : 1; }
 
@@ -39,9 +52,17 @@ CYBOZU_TEST_AUTO(init)
 	CYBOZU_TEST_ASSERT(initAll());
 }
 
+/*
+	recordShape of the ConstraintSystem of a test
+	The matrices are recorded only if they are needed (or -full), because it is much slower than computing the values.
+	A wrong witness is detected by cs.ok (the check of each constraint on the values) in both modes.
+*/
+bool needShape(bool need) { return g_full || need; }
+
 bool isSat(const ConstraintSystem<F>& cs)
 {
 	if (!cs.ok) return false;
+	if (!cs.recordShape) return true;
 	R1CSShape<F> S;
 	CYBOZU_TEST_ASSERT(cs.getShape(S));
 	std::vector<F> W, X;
@@ -78,11 +99,11 @@ uint8_t getByte(const std::vector<L>& bits, size_t i)
 
 /*
 	hashVar on padded with the hint len
-	return true if the constraints are satisfied
+	return true if the constraints are satisfied (the matrices are also checked if record is true)
 */
-bool runHashVar(uint8_t h[32], size_t *numCons, const std::vector<uint8_t>& padded, size_t len)
+bool runHashVar(uint8_t h[32], size_t *numCons, const std::vector<uint8_t>& padded, size_t len, bool record = false)
 {
-	ConstraintSystem<F> cs(true);
+	ConstraintSystem<F> cs(needShape(record));
 	std::vector<L> bits, digest;
 	Sha::allocBytes(cs, bits, padded.data(), padded.size());
 	L lenOut;
@@ -105,7 +126,7 @@ CYBOZU_TEST_AUTO(hashVar)
 		CYBOZU_TEST_ASSERT(Sha::makePadded(padded, m.data(), len, maxBlocks));
 		uint8_t h[32], h2[32];
 		size_t numCons = 0;
-		CYBOZU_TEST_ASSERT(runHashVar(h, &numCons, padded, len));
+		CYBOZU_TEST_ASSERT(runHashVar(h, &numCons, padded, len, i == 0 || i + 1 == CYBOZU_NUM_OF_ARRAY(lenTbl)));
 		cybozu::Sha256 sha;
 		sha.digest(h2, 32, m.data(), len);
 		CYBOZU_TEST_EQUAL_ARRAY(h, h2, 32);
@@ -118,9 +139,9 @@ CYBOZU_TEST_AUTO(hashVar)
 		// a wrong length
 		CYBOZU_TEST_ASSERT(!runHashVar(h, 0, padded, len + 1));
 		if (len > 0) CYBOZU_TEST_ASSERT(!runHashVar(h, 0, padded, len - 1));
-		// a wrong padding : each byte after the message (-full), otherwise the first two, the last two and every 13th byte
+		// a wrong padding : each byte after the message (-full), otherwise the first two, the last two and every 37th byte
 		for (size_t j = len; j < padded.size(); j++) {
-			if (!g_full && j > len + 1 && j + 2 < padded.size() && (j - len) % 13 != 0) continue;
+			if (!g_full && j > len + 1 && j + 2 < padded.size() && (j - len) % 37 != 0) continue;
 			std::vector<uint8_t> bad = padded;
 			bad[j] ^= uint8_t(1 << (g_rg.get32() % 8));
 			CYBOZU_TEST_ASSERT(!runHashVar(h, 0, bad, len));
@@ -201,7 +222,7 @@ CYBOZU_TEST_AUTO(parse)
 // getAttr on tbs with the offset off
 bool runGetAttr(std::string& v, size_t *numCons, const std::vector<uint8_t>& tbs, size_t off, size_t idx, const jpki::Param& param)
 {
-	ConstraintSystem<F> cs(true);
+	ConstraintSystem<F> cs(needShape(numCons != 0));
 	std::vector<L> bits, bytes, val;
 	Sha::allocBytes(cs, bits, tbs.data(), tbs.size());
 	Gadget::bitsToBytes(bytes, bits);
@@ -283,12 +304,59 @@ void getExpectedX(std::vector<F>& X, const JpkiCertCircuit& c, const JpkiTestCer
 	c.makeX(X, getCaN(), com);
 }
 
-bool synth(std::vector<F> *X, R1CSShape<F> *S, const JpkiCertCircuit& c)
+// the size of a circuit (nnz is set only if the matrices are recorded)
+struct CircuitSize {
+	uint32_t numCons, numVars, numIO;
+	bool recorded;
+	size_t nnz[3];
+	CircuitSize() : numCons(0), numVars(0), numIO(0), recorded(false), nnz() {}
+	void set(const ConstraintSystem<F>& cs)
+	{
+		numCons = cs.numCons();
+		numVars = cs.numVars();
+		numIO = cs.numIO();
+		recorded = cs.recordShape;
+		if (!recorded) return;
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(cs.getShape(S));
+		nnz[0] = S.A.nnz();
+		nnz[1] = S.B.nnz();
+		nnz[2] = S.C.nnz();
+	}
+	void put(const char *name) const
+	{
+		printf("%s : %u constraints, %u variables, %u public inputs", name, numCons, numVars, numIO);
+		if (recorded) printf(", nnz A %zu B %zu C %zu", nnz[0], nnz[1], nnz[2]);
+		printf("\n");
+	}
+};
+
+void checkSameSize(const CircuitSize& a, const CircuitSize& b)
 {
-	ConstraintSystem<F> cs(true);
+	CYBOZU_TEST_EQUAL(a.numCons, b.numCons);
+	CYBOZU_TEST_EQUAL(a.numVars, b.numVars);
+	CYBOZU_TEST_EQUAL(a.numIO, b.numIO);
+	if (a.recorded && b.recorded) CYBOZU_TEST_EQUAL_ARRAY(a.nnz, b.nnz, 3);
+}
+
+// the size of the circuit without the witness
+template<class Circuit>
+void getSizeWithoutWitness(CircuitSize& size, const Circuit& c, bool record)
+{
+	ConstraintSystem<F> cs(needShape(record));
+	cs.checkSat = false;
+	CYBOZU_TEST_ASSERT(c.synthesize(cs));
+	size.set(cs);
+}
+
+// return true if c is satisfied (the matrices are also checked if record is true)
+template<class Circuit>
+bool synth(std::vector<F> *X, CircuitSize *size, const Circuit& c, bool record = false)
+{
+	ConstraintSystem<F> cs(needShape(record));
 	if (!c.synthesize(cs)) return false;
 	if (X) *X = cs.getInputs();
-	if (S) CYBOZU_TEST_ASSERT(cs.getShape(*S));
+	if (size) size->set(cs);
 	return isSat(cs);
 }
 
@@ -296,16 +364,9 @@ CYBOZU_TEST_AUTO(circuit)
 {
 	const jpki::Param param = getParam();
 	const BigUint n = getCaN();
-	// the shape of the circuit without the witness
-	R1CSShape<F> S0;
-	{
-		JpkiCertCircuit c(param);
-		ConstraintSystem<F> cs(true);
-		cs.checkSat = false;
-		CYBOZU_TEST_ASSERT(c.synthesize(cs));
-		CYBOZU_TEST_ASSERT(cs.getShape(S0));
-		printf("JpkiCertCircuit maxBlocks=%zu : %u constraints, %u variables, nnz A %zu B %zu C %zu\n", param.maxBlocks, S0.numCons, S0.numVars, S0.A.nnz(), S0.B.nnz(), S0.C.nnz());
-	}
+	CircuitSize size0;
+	getSizeWithoutWitness(size0, JpkiCertCircuit(param), false);
+	size0.put("JpkiCertCircuit");
 	for (size_t i = 0; i < g_numCert; i++) {
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		JpkiCertCircuit c(param);
@@ -318,19 +379,14 @@ CYBOZU_TEST_AUTO(circuit)
 			CYBOZU_TEST_EQUAL(v, std::string(tc.attr[j]));
 		}
 		std::vector<F> X, X2;
-		R1CSShape<F> S;
-		CYBOZU_TEST_ASSERT(synth(&X, &S, c));
+		CircuitSize size;
+		CYBOZU_TEST_ASSERT(synth(&X, &size, c, false));
 		getExpectedX(X2, c, tc, blind);
 		CYBOZU_TEST_ASSERT(X == X2);
 		// the shape does not depend on the certificate
-		CYBOZU_TEST_EQUAL(S.numCons, S0.numCons);
-		CYBOZU_TEST_EQUAL(S.numVars, S0.numVars);
-		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
-		CYBOZU_TEST_EQUAL(S.A.nnz(), S0.A.nnz());
-		CYBOZU_TEST_EQUAL(S.B.nnz(), S0.B.nnz());
-		CYBOZU_TEST_EQUAL(S.C.nnz(), S0.C.nnz());
+		checkSameSize(size, size0);
 		// the witness without the shape
-		{
+		if (size.recorded) {
 			ConstraintSystem<F> cs(false);
 			CYBOZU_TEST_ASSERT(c.synthesize(cs));
 			CYBOZU_TEST_ASSERT(cs.ok);
@@ -433,15 +489,6 @@ void getExpectedIssueX(std::vector<F>& X, const JpkiIssueCircuit& c, const JpkiT
 	c.makeX(X, getCaN(), com, tc.msg, strlen(tc.msg), now, serial);
 }
 
-bool synthIssue(std::vector<F> *X, R1CSShape<F> *S, const JpkiIssueCircuit& c)
-{
-	ConstraintSystem<F> cs(true);
-	if (!c.synthesize(cs)) return false;
-	if (X) *X = cs.getInputs();
-	if (S) CYBOZU_TEST_ASSERT(cs.getShape(*S));
-	return isSat(cs);
-}
-
 CYBOZU_TEST_AUTO(makeTime)
 {
 	CYBOZU_TEST_EQUAL(jpki::makeTime(2031, 1, 1), 310101000000ull);
@@ -452,7 +499,7 @@ CYBOZU_TEST_AUTO(makeTime)
 // getNotAfter and assertValid on a window of Validity
 bool runValidity(uint64_t *t, const std::vector<uint8_t>& v, size_t off, uint64_t now)
 {
-	ConstraintSystem<F> cs(true);
+	ConstraintSystem<F> cs(needShape(t != 0));
 	std::vector<L> bits, bytes;
 	Sha::allocBytes(cs, bits, v.data(), v.size());
 	Gadget::bitsToBytes(bytes, bits);
@@ -509,7 +556,7 @@ CYBOZU_TEST_AUTO(validity)
 // getSerial on the head of tbs
 bool runSerial(F *serial, const std::vector<uint8_t>& v)
 {
-	ConstraintSystem<F> cs(true);
+	ConstraintSystem<F> cs(needShape(serial != 0));
 	std::vector<L> bits, bytes;
 	Sha::allocBytes(cs, bits, v.data(), v.size());
 	Gadget::bitsToBytes(bytes, bits);
@@ -572,15 +619,9 @@ CYBOZU_TEST_AUTO(serial)
 CYBOZU_TEST_AUTO(issue)
 {
 	const jpki::Param param = getParam();
-	R1CSShape<F> S0;
-	{
-		JpkiIssueCircuit c(param);
-		ConstraintSystem<F> cs(true);
-		cs.checkSat = false;
-		CYBOZU_TEST_ASSERT(c.synthesize(cs));
-		CYBOZU_TEST_ASSERT(cs.getShape(S0));
-		printf("JpkiIssueCircuit maxBlocks=%zu : %u constraints, %u variables, nnz A %zu B %zu C %zu\n", param.maxBlocks, S0.numCons, S0.numVars, S0.A.nnz(), S0.B.nnz(), S0.C.nnz());
-	}
+	CircuitSize size0;
+	getSizeWithoutWitness(size0, JpkiIssueCircuit(param), true);
+	size0.put("JpkiIssueCircuit");
 	for (size_t i = 0; i < g_numCert; i++) {
 		const JpkiTestCert& tc = g_jpkiTestCertTbl[i];
 		JpkiIssueCircuit c(param);
@@ -592,25 +633,20 @@ CYBOZU_TEST_AUTO(issue)
 		CYBOZU_TEST_EQUAL(notAfter, tc.notAfter);
 		if (tc.notAfter >= jpki::TIME_END) {
 			// expired in 19xx : rejected for any time
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, c));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, c));
 			c.now = 0;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, c));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, c));
 			c.now = tc.notAfter;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, c));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, c));
 			continue;
 		}
 		std::vector<F> X, X2;
-		R1CSShape<F> S;
-		CYBOZU_TEST_ASSERT(synthIssue(&X, &S, c));
+		CircuitSize size;
+		CYBOZU_TEST_ASSERT(synth(&X, &size, c, i == 0));
 		getExpectedIssueX(X2, c, tc, blind, g_now);
 		CYBOZU_TEST_ASSERT(X == X2);
-		CYBOZU_TEST_EQUAL(S.numCons, S0.numCons);
-		CYBOZU_TEST_EQUAL(S.numVars, S0.numVars);
-		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
-		CYBOZU_TEST_EQUAL(S.A.nnz(), S0.A.nnz());
-		CYBOZU_TEST_EQUAL(S.B.nnz(), S0.B.nnz());
-		CYBOZU_TEST_EQUAL(S.C.nnz(), S0.C.nnz());
-		{
+		checkSameSize(size, size0);
+		if (size.recorded) {
 			ConstraintSystem<F> cs(false);
 			CYBOZU_TEST_ASSERT(c.synthesize(cs));
 			CYBOZU_TEST_ASSERT(cs.ok);
@@ -628,61 +664,61 @@ CYBOZU_TEST_AUTO(issue)
 		{
 			JpkiIssueCircuit bad = c;
 			bad.tbs[jpki::SERIAL_POS] ^= 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			bad = c;
 			bad.tbs[jpki::SERIAL_POS + 2] ^= 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 		}
 		// the time
 		{
 			JpkiIssueCircuit t = c;
 			t.now = tc.notAfter;
-			CYBOZU_TEST_ASSERT(synthIssue(0, 0, t));
+			CYBOZU_TEST_ASSERT(synth(0, 0, t));
 			t.now = tc.notAfter + 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, t));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, t));
 			t.now = jpki::makeTime(2049, 12, 31, 23, 59, 59) + 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, t));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, t));
 		}
 		// the signature of the card : a wrong one, that of another card, another message
 		{
 			JpkiIssueCircuit bad = c;
 			bad.sig += 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			const JpkiTestCert& other = g_jpkiTestCertTbl[(i + 1) % g_numCert];
 			bad = c;
 			bad.sig = jpki::toBigUint(other.sig, jpki::RSA_BYTE);
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			CYBOZU_TEST_ASSERT(bad.set(tc.der, tc.size, getCaN(), blind, other.msg, strlen(other.msg), tc.sig, g_now));
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			CYBOZU_TEST_ASSERT(bad.set(tc.der, tc.size, getCaN(), blind, other.msg, strlen(other.msg), other.sig, g_now));
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 		}
 		// the offsets
 		{
 			JpkiIssueCircuit bad = c;
 			bad.spkiOff++;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			bad = c;
 			bad.spkiOff = c.validityOff;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			bad = c;
 			bad.validityOff--;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			bad = c;
 			bad.validityOff = c.off[0];
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 		}
 		// the errors of the certificate part
 		{
 			JpkiIssueCircuit bad = c;
 			bad.s += 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			bad = c;
 			bad.tbs[c.spkiOff + jpki::SPKI_PREFIX_SIZE + 100] ^= 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 			bad = c;
 			bad.tbs[c.validityOff + jpki::NOT_AFTER_POS + 1] ^= 1;
-			CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+			CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 		}
 	}
 	// w must be a multiple of 8
@@ -753,6 +789,10 @@ void testIssueSnark(const char *name, const KZGSRS *srs)
 
 CYBOZU_TEST_AUTO(issueSnark)
 {
+#if MZKP_CURVE == 3
+	if (!g_full) return; // the proof of JpkiIssueCircuit is tested by testBbs
+#endif
+	if (!useProof()) return;
 	testIssueSnark<DirectSNARK>("jpkiIssue(IPA)", 0);
 	if (!g_full) return; // HyperKZG is tested by -full (the circuit is the same)
 	JpkiIssueCircuit c(getParam());
@@ -785,7 +825,7 @@ jpki::Param getChunkParam()
 // birthToScalar on the bytes v[0..len) (the bound is 16 bytes)
 bool runBirth(F *m, const char *v, size_t len)
 {
-	ConstraintSystem<F> cs(true);
+	ConstraintSystem<F> cs(needShape(m != 0));
 	std::vector<uint8_t> buf(16);
 	memcpy(buf.data(), v, len);
 	std::vector<L> bits, bytes;
@@ -871,15 +911,10 @@ void testHiddenAttr(const jpki::Param& param)
 		cs.checkSat = false;
 		CYBOZU_TEST_ASSERT(!c.synthesize(cs));
 	}
-	R1CSShape<F> S0;
-	{
-		JpkiIssueCircuit c(param);
-		ConstraintSystem<F> cs(true);
-		cs.checkSat = false;
-		CYBOZU_TEST_ASSERT(c.synthesize(cs));
-		CYBOZU_TEST_ASSERT(cs.getShape(S0));
-		printf("JpkiIssueCircuit(hiddenAttr, addrChunks=%zu) maxBlocks=%zu : %u constraints, %u variables, %u public inputs\n", param.addrChunks, param.maxBlocks, S0.numCons, S0.numVars, S0.numIO);
-	}
+	const bool record = param.addrChunks > 0;
+	CircuitSize size0;
+	getSizeWithoutWitness(size0, JpkiIssueCircuit(param), false);
+	size0.put(record ? "JpkiIssueCircuit(hiddenAttr, addrChunks)" : "JpkiIssueCircuit(hiddenAttr)");
 	// all the certificates if the address is split (the lengths of the addresses are 37, 126 and 198 bytes)
 	const size_t numCert = param.addrChunks > 0 ? 3 : numProofCert();
 	for (size_t i = 0; i < numCert; i++) {
@@ -887,11 +922,9 @@ void testHiddenAttr(const jpki::Param& param)
 		JpkiIssueCircuit c(param);
 		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
 		std::vector<F> X, X2;
-		R1CSShape<F> S;
-		CYBOZU_TEST_ASSERT(synthIssue(&X, &S, c));
-		CYBOZU_TEST_EQUAL(S.numCons, S0.numCons);
-		CYBOZU_TEST_EQUAL(S.numVars, S0.numVars);
-		CYBOZU_TEST_EQUAL(S.numIO, S0.numIO);
+		CircuitSize size;
+		CYBOZU_TEST_ASSERT(synth(&X, &size, c, record && i == 0));
+		checkSameSize(size, size0);
 		// X = (the public part, m)
 		c.makePublicX(X2, getCaN(), tc.msg, strlen(tc.msg), g_now, F(uint64_t(0x1000 + i)));
 		CYBOZU_TEST_EQUAL(X2.size() + param.numScalars(), X.size());
@@ -935,8 +968,9 @@ void testHiddenAttr(const jpki::Param& param)
 			jpki::AttrPos ap;
 			CYBOZU_TEST_ASSERT(jpki::findAttr(ap, c.tbs.data(), c.tbs.size(), jpki::getOidLast(jpki::ATTR_ADDRESS), param.tag[jpki::ATTR_ADDRESS], param.maxLen[jpki::ATTR_ADDRESS]));
 			CYBOZU_TEST_EQUAL(ap.len, len);
-			// -full : each byte, otherwise the bytes around the boundaries
+			// -full : each byte, otherwise the bytes around the boundaries of the last certificate (the longest address)
 			for (size_t pos = 0; pos < len; pos++) {
+				if (!g_full && i + 1 != numCert) break;
 				if (!g_full && pos != 0 && pos != 4 && pos + 1 != skip && pos != skip && pos + 1 != len) continue;
 				JpkiIssueCircuit c2 = c;
 				c2.tbs[ap.valOff + pos] ^= 1;
@@ -960,14 +994,14 @@ void testHiddenAttr(const jpki::Param& param)
 		// the blind is not used
 		c.blind = 5;
 		std::vector<F> X3;
-		CYBOZU_TEST_ASSERT(synthIssue(&X3, 0, c));
+		CYBOZU_TEST_ASSERT(synth(&X3, 0, c));
 		CYBOZU_TEST_ASSERT(X3 == X);
 		JpkiIssueCircuit bad = c;
 		bad.off[1]++;
-		CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+		CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 		bad = c;
 		bad.sig += 1;
-		CYBOZU_TEST_ASSERT(!synthIssue(0, 0, bad));
+		CYBOZU_TEST_ASSERT(!synth(0, 0, bad));
 	}
 }
 
@@ -1018,7 +1052,7 @@ CYBOZU_TEST_AUTO(addrChunks)
 		JpkiIssueCircuit c(p2);
 		CYBOZU_TEST_ASSERT(setIssue(c, tc, F(0), g_now));
 		std::vector<F> X;
-		CYBOZU_TEST_ASSERT(synthIssue(&X, 0, c));
+		CYBOZU_TEST_ASSERT(synth(&X, 0, c));
 		std::vector<F> m(p2.numScalars());
 		CYBOZU_TEST_ASSERT(c.getScalars(m.data()));
 		for (size_t j = 0; j < m.size(); j++) CYBOZU_TEST_EQUAL(X[X.size() - m.size() + j], m[j]);
@@ -1369,6 +1403,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 
 CYBOZU_TEST_AUTO(bbs)
 {
+	if (!useProof()) return;
 	// the address is split into the chunks. The single scalar of the address and HyperKZG are tested by -full.
 	testBbs<HiddenInputSNARK>("jpkiBbs(IPA, addrChunks)", 0, getChunkParam());
 	if (!g_full) return;
@@ -1438,8 +1473,8 @@ void testSnark(const char *name, const KZGSRS *srs)
 
 CYBOZU_TEST_AUTO(snark)
 {
+	if (!g_full) return; // the proof of JpkiIssueCircuit, which contains this circuit, is tested by testIssueSnark or testBbs
 	testSnark<DirectSNARK>("jpki(IPA)", 0);
-	if (!g_full) return; // HyperKZG is tested by -full (the circuit is the same)
 	JpkiCertCircuit c(getParam());
 	DirectPublicParams pp;
 	CYBOZU_TEST_ASSERT(pp.setup(c));
