@@ -467,6 +467,7 @@ CYBOZU_TEST_AUTO(large)
 	CYBOZU_TEST_ASSERT(ppk.setupKZG(c, srs));
 	testPreimage<DirectSNARKKZGc2>("HyperKZGc2 50 hashes", ppk, c);
 	testPreimage<DirectSNARKKZGc1>("HyperKZGc1 50 hashes", ppk, c);
+#ifdef NDEBUG // too slow for -O0 with the sanitizer (make test DEBUG=1). The preprocessing is tested by preimage.
 	// the preprocessing key has 2^20 points (nnz is large : the MDS of Poseidon is dense)
 	KZGSRS srs2;
 	srs2.setupInsecure(pp.keySize(true));
@@ -474,4 +475,5 @@ CYBOZU_TEST_AUTO(large)
 	CYBOZU_TEST_ASSERT(ppp.setupKZG(c, srs2, true));
 	printf("preprocessing key %zu points\n", ppp.ck.size());
 	testPreimage<DirectSNARKPP>("preprocessing 50 hashes", ppp, c);
+#endif
 }

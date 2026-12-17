@@ -47,9 +47,11 @@ BigUint fromHex(const char *s)
 	return x;
 }
 
+// the matrices are also checked if cs records them. A wrong witness is detected by cs.ok without them, which is much faster.
 bool isSat(const ConstraintSystem<F>& cs)
 {
 	if (!cs.ok) return false;
+	if (!cs.recordShape) return true;
 	R1CSShape<F> S;
 	CYBOZU_TEST_ASSERT(cs.getShape(S));
 	std::vector<F> W, X;
@@ -222,7 +224,7 @@ void testMulMod(size_t bits, size_t w, bool isConst)
 			default: bad = vr + vm; break; // the same residue : accepted if it is less than 2^bits and the quotient is not negative
 			}
 			if (bad >= Big::pow2(bits)) continue;
-			ConstraintSystem<F> cs2(true);
+			ConstraintSystem<F> cs2(false);
 			Int a2, b2, m2, r4;
 			Big::alloc(cs2, a2, va, bits, w);
 			Big::alloc(cs2, b2, vb, bits, w);
@@ -459,7 +461,7 @@ CYBOZU_TEST_AUTO(rsa)
 			RsaCircuit bad = c;
 			if (k == 0) bad.s += 1;
 			if (k == 1) bad.em += 1;
-			ConstraintSystem<F> cs2(true);
+			ConstraintSystem<F> cs2(false);
 			if (k == 2) {
 				Int N, EM, Sg;
 				Big::alloc(cs2, N, n, 2048, 32);

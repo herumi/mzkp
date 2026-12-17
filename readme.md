@@ -9,6 +9,8 @@ mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://git
 
 bn254 is the curve also called alt_bn128 (`MCL_BN_SNARK1` of mcl), not `MCL_BN254`.
 
+Grumpkin382 is the partner curve of bn382 ($y^2 = x^3 + 2$ over the scalar field of bn382). We found this curve and named it. See [The bn382 / Grumpkin382 cycle](api.md#the-bn382--grumpkin382-cycle) for the parameters.
+
 The API follows [microsoft/Nova](https://github.com/microsoft/Nova) (StepCircuit / PublicParams / RecursiveSNARK / CompressedSNARK), but the Poseidon parameters and the circuits are not compatible with it.
 
 This library is experimental and has not yet been reviewed by a third party. The API is not fixed yet and may change without backward compatibility.

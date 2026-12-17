@@ -396,7 +396,12 @@ void testSnark(const char *name, const KZGSRS *srs, size_t len, size_t aadLen)
 
 CYBOZU_TEST_AUTO(snark)
 {
+#ifdef NDEBUG
 	const size_t tbl[][2] = { { 100, 13 }, { 1024, 16 } };
+#else
+	// the large circuit is too slow for -O0 with the sanitizer (make test DEBUG=1)
+	const size_t tbl[][2] = { { 100, 13 } };
+#endif
 	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
 		const size_t len = tbl[i][0], aadLen = tbl[i][1];
 		testSnark<DirectSNARK>("aead(IPA)", 0, len, aadLen);

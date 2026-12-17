@@ -15,15 +15,15 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 
 ## Build configurations
 
-| command | curve | `MZKP_CURVE` | IVC | library | executables | compile options |
-|---|---|---|---|---|---|---|
-| `make` | bn254 / Grumpkin | 1 | yes | `lib/libmzkp256.a` | `bin/` | `-DMCL_FP_BIT=256 -DMCL_FR_BIT=256 -DMCL_USE_GRUMPKIN=1` |
-| `make MCL_USE_GRUMPKIN=2` | bn382 / Grumpkin382 | 2 | yes | `lib/libmzkp384.a` | `bin384/` | `-DMCL_FP_BIT=384 -DMCL_FR_BIT=384 -DMCL_USE_GRUMPKIN=2` |
-| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` | BLS12-381 | 3 | no | `lib/libmzkp384_256.a` | `bin384_256/` | `-DMCL_FP_BIT=384 -DMCL_FR_BIT=256 -DMCL_USE_GRUMPKIN=0` |
+| command | curve | `MZKP_CURVE` | IVC | suffix | compile options |
+|---|---|---|---|---|---|
+| `make` | bn254 / Grumpkin | 1 | yes | `256` | `-DMCL_FP_BIT=256 -DMCL_FR_BIT=256 -DMCL_USE_GRUMPKIN=1` |
+| `make MCL_USE_GRUMPKIN=2` | bn382 / Grumpkin382 | 2 | yes | `384` | `-DMCL_FP_BIT=384 -DMCL_FR_BIT=384 -DMCL_USE_GRUMPKIN=2` |
+| `make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` | BLS12-381 | 3 | no | `384_256` | `-DMCL_FP_BIT=384 -DMCL_FR_BIT=256 -DMCL_USE_GRUMPKIN=0` |
 
 The configuration is fixed at compile time (`include/mzkp/config.hpp`). Each configuration has its own library and directories, so they can be built side by side. `make all_libs` builds `libmzkp256.a`, `libmzkp384_256.a` and `libmzkp384.a`.
 
-`libmzkp<suffix>.a` is the only library to link: it contains the C API of mzkp, mcl and, for BLS12-381, the BBS signature of mcl (`src/bbs.cpp`). The libraries of different configurations can't be linked into one program.
+`lib/libmzkp<suffix>.a` is the only library to link: it contains the C API of mzkp, mcl and, for BLS12-381, the BBS signature of mcl (`src/bbs.cpp`). The libraries of different configurations can't be linked into one program. The executables (the tests and the samples) are made in `bin<suffix>/`, but in `bin/` for the default configuration (256).
 
 Compile your C++ code with the compile options of the table, the same as those of the library. The default of mcl without them is BLS12-381, which does not match the other libraries.
 
@@ -43,32 +43,26 @@ make -j MCL_USE_GRUMPKIN=2
 make test MCL_USE_GRUMPKIN=2
 ```
 
-- A field element is 48 bytes, and a value of the other field is 6 limbs / 3 chunks in the circuits, so the circuits are larger and the MSM is 2.2 to 2.8 times slower than those of bn254.
 - The proofs and the public parameters of the two cycles are not compatible.
 - circom (`mzkp/circom.hpp`) is not supported because circom has no prime of this cycle.
 - There is no ceremony for bn382. `bin384/gen_ptau.exe power` (`sample/gen_ptau.cpp`) writes an INSECURE `.ptau` file (`ptau382_insecure_<power>.ptau`, tau is known to whoever ran it) which `-ptau` of the samples and `KZGSRS::loadPtau` read. Replace it with the result of a ceremony for a real use.
 
 ### BLS12-381
 
-`make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` (the default configuration of mcl) uses only BLS12-381, which has no partner curve, and mcl without the class `GG`.
+`make MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256` uses only BLS12-381, which has no partner curve.
 
 ```
 make -j MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 make test MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256
 ```
 
-- The parts which do not need the partner curve are available: `DirectSNARK`, `HiddenInputSNARK`, Groth16, the Spartan / IPA / HyperKZG arguments and the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, ...).
-- The IVC (`nova.hpp`, `compressed.hpp`, `step_r1cs.hpp`, `pbkdf2.hpp`), `GrumpkinEngine` and the C API of the IVC (`mzkp/mzkp.h`) are not available. The library has only the C API of [Groth16](#groth16-c-api). `mzkp.hpp` includes only `direct.hpp`, and including `nova.hpp` is a compile error.
-- The engine is `BnEngine` (the name is kept): the circuits are over the 255-bit scalar field `Fr` (32 bytes, `FIELD_BYTE`) and the points of G1 have 381-bit coordinates (48 bytes, `BASE_BYTE`).
-- The generators of the commitment keys are derived by hash_to_curve of RFC 9380 (`BLS12381G1_XMD:SHA-256_SSWU_RO_`) because the cofactor of G1 is not 1. mcl checks the order of the points of G1 and G2 when they are deserialized.
-- This configuration is compatible with Ethereum.
-- `ROScalar` (the random oracle which absorbs the coordinates of a point in the scalar field, for the IVC) is not available.
-- `bbs.hpp` (only for BLS12-381) is a thin layer on `mcl/bbs.h` (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256). `lib/libmzkp384_256.a` contains the BBS signature of mcl. The messages of a signature are the scalars (m[0], ..., m[L-1], s) where s is the blinding factor of the holder, the header is empty and the nonce of the verifier is the presentation header. `Proof::data` made by `prove` is a proof of the draft. That of `proveWithCommitment` is an extension of mcl (`bbsProofGenCom`).
+- The available parts are `DirectSNARK`, `HiddenInputSNARK`, Groth16 (and its [C API](#groth16-c-api)), the Spartan / IPA / HyperKZG arguments, the gadgets (`sha256.hpp`, `bignum.hpp`, `aes.hpp`, `jpki.hpp`, ...) and the BBS signature ([`bbs.hpp`](#mzkpbbshpp)).
+- This configuration is compatible with Ethereum. See [Curve Parameters](https://github.com/herumi/mcl/blob/master/api.md#curve-parameters) of mcl for BLS12-381.
 - `bin384_256/gen_ptau.exe` writes an INSECURE `ptau381_insecure_<power>.ptau`; a `.ptau` file of a real ceremony for BLS12-381 has not been tested.
 
 ## IVC
 
-The IVC is built with [CycleFold](https://eprint.iacr.org/2023/1192): the bn254 side circuit runs the step and folds its own instances natively, and the two point operations of the folding are delegated to a small Grumpkin side circuit whose instances are folded by the bn254 side circuit. The Grumpkin side circuit has about 1.6k constraints: the folding scalar is r = (2 k1 + 1) + lambda (2 k2 + 1) for the 128-bit challenge c = k1 + 2^64 k2, so the circuit computes r Q with the GLV endomorphism of bn254 in 64 shared doublings.
+The IVC is built with [CycleFold](https://eprint.iacr.org/2023/1192): the bn254 side circuit runs the step and folds its own instances natively, and the two point operations of the folding are delegated to a small Grumpkin side circuit whose instances are folded by the bn254 side circuit. The Grumpkin side circuit has about 1.6k constraints.
 
 See [readme.md](readme.md#ivc) for an example.
 
@@ -276,6 +270,42 @@ That the states are made from a password is proved by `Pbkdf2Sha256KeyCircuit` (
 ### `mzkp/aes.hpp`
 
 `AesGadget`, AES-128 / 192 / 256 (FIPS 197) and the CTR mode without lookup tables (`sboxInv`: the inverse of GF(2^8) by a witness, 52 constraints; `parity` for the GF(2)-linear part; `keyExpand`, `encryptBlock`, `ctrXor`), and the native `aesKeyExpand` / `aesEncryptBlock` / `aesCtr`. A block of AES-128 is 14,464 constraints (about 910 per byte) and the key schedule is 4,000: the encryption of 1 KB by AES-128-CTR is about 946k constraints.
+
+### `mzkp/bbs.hpp`
+
+The blind issuance and the selective disclosure of the BBS signature (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256), a thin layer on `mcl/bbs.h`. It is not a circuit and is only for [BLS12-381](#bls12-381).
+
+```cpp
+#include <mzkp/mzkp.hpp>
+#include <mzkp/bbs.hpp>
+
+bbs::Params params;
+params.setup(L); // the number of the messages
+bbs::SecretKey sec; // of the issuer
+bbs::PublicKey pub;
+sec.init();
+sec.getPublicKey(pub, params);
+
+// the holder commits the messages m[0], ..., m[L-1] with a random s
+mcl::G1 C;
+params.commit(C, m, L, s);
+// the issuer signs C without knowing m
+bbs::Signature sig;
+sig.blindSign(params, sec, pub, C);
+// the holder verifies the signature
+sig.verify(params, pub, m, L, s);
+
+// the holder discloses only m[disc[i]]
+bbs::Proof proof;
+proof.prove(params, pub, sig, m, L, s, disc, discN, nonce, nonceSize);
+// the verifier, who gave the nonce
+bool ok = proof.verify(params, pub, discMsg, disc, discN, nonce, nonceSize);
+```
+
+- The issuer must verify that the holder knows the opening of C before `blindSign` (e.g. by `HiddenInputSNARK`).
+- The messages of BBS are the scalars (m[0], ..., m[L-1], s). s is the blinding factor of the holder and is never disclosed. The header is empty and the nonce is the presentation header.
+- `Proof::data` made by `prove` is a proof of the draft.
+- `proveWithCommitment` also makes a commitment of some hidden messages, which is given to `HiddenInputSNARK` to prove a statement on them (e.g. the range of the date of birth). This proof is an extension of mcl (`bbsProofGenCom`), not of the draft.
 
 ## Multithreading
 

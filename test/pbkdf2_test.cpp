@@ -146,6 +146,16 @@ bool runStep(std::vector<F>& zOut, const Secret& secret, const std::vector<F>& z
 	return S.isSatZ(W.data(), one, X.data(), 0);
 }
 
+// the satisfiability of one step by the values only (for a wrong witness : the matrices are not necessary)
+bool isSatStep(const Secret& secret, const std::vector<F>& zIn)
+{
+	ConstraintSystem<F> cs(false);
+	std::vector<L> in(Pbkdf2::ARITY), out(Pbkdf2::ARITY);
+	for (size_t i = 0; i < Pbkdf2::ARITY; i++) in[i] = cs.allocInputLin(zIn[i]);
+	Pbkdf2::step(cs, secret, in.data(), out.data());
+	return cs.ok;
+}
+
 CYBOZU_TEST_AUTO(step)
 {
 	R1CSShape<F> S;
@@ -206,8 +216,8 @@ CYBOZU_TEST_AUTO(step)
 		s2.getCommitment(comm2);
 		CYBOZU_TEST_ASSERT(comm2 != comm);
 		// the secret does not match the commitment of z
-		CYBOZU_TEST_ASSERT(!runStep(zNext, s2, z0, &S));
-		CYBOZU_TEST_ASSERT(!runStep(zNext, s2, z1, &S));
+		CYBOZU_TEST_ASSERT(!isSatStep(s2, z0));
+		CYBOZU_TEST_ASSERT(!isSatStep(s2, z1));
 		std::vector<F> y0, y1;
 		CYBOZU_TEST_ASSERT(Pbkdf2::makeZ0(y0, "salt", 4, comm2));
 		CYBOZU_TEST_ASSERT(runStep(y1, s2, y0, &S));
@@ -225,8 +235,8 @@ CYBOZU_TEST_AUTO(step)
 		case 3: bad.mask[1] += 1; break;
 		default: bad.blind += 1; break;
 		}
-		CYBOZU_TEST_ASSERT(!runStep(zNext, bad, z0, &S));
-		CYBOZU_TEST_ASSERT(!runStep(zNext, bad, z1, &S));
+		CYBOZU_TEST_ASSERT(!isSatStep(bad, z0));
+		CYBOZU_TEST_ASSERT(!isSatStep(bad, z1));
 	}
 	// invalid states
 	for (size_t k = 0; k < Pbkdf2::ARITY; k++) {
@@ -234,20 +244,20 @@ CYBOZU_TEST_AUTO(step)
 			// not a 128-bit value
 			std::vector<F> bad = z1;
 			bad[k] = -1;
-			CYBOZU_TEST_ASSERT(!runStep(zNext, secret, bad, &S));
+			CYBOZU_TEST_ASSERT(!isSatStep(secret, bad));
 			continue;
 		}
 		if (k == Pbkdf2::Z_COMM) {
 			std::vector<F> bad = z1;
 			bad[k] += 1;
-			CYBOZU_TEST_ASSERT(!runStep(zNext, secret, bad, &S));
+			CYBOZU_TEST_ASSERT(!isSatStep(secret, bad));
 		}
 	}
 	// the first flag removes the masks only when it is 0 : z1 with the flag 1 is not a 128-bit block (the masks remain)
 	{
 		std::vector<F> bad = z1;
 		bad[Pbkdf2::Z_FIRST] = 1;
-		CYBOZU_TEST_ASSERT(!runStep(zNext, secret, bad, &S));
+		CYBOZU_TEST_ASSERT(!isSatStep(secret, bad));
 	}
 }
 
