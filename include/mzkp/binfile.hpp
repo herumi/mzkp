@@ -11,6 +11,7 @@
 #include <mzkp/r1cs.hpp>
 #include <cybozu/mmap.hpp>
 #include <string>
+#include <string_view>
 
 namespace mzkp {
 
@@ -21,10 +22,10 @@ namespace local {
 	return false if the file can not be opened (cybozu::Exception of cybozu::Mmap is caught here)
 */
 template<class Func>
-inline bool withMappedFile(const char *path, const Func& f)
+inline bool withMappedFile(std::string_view path, const Func& f)
 {
 	try {
-		cybozu::Mmap m(path);
+		cybozu::Mmap m{std::string(path)}; // path may not be terminated by 0
 		if (!m.isValid()) return false;
 		return f(static_cast<const void*>(m.get()), size_t(m.size()));
 	} catch (cybozu::Exception&) {

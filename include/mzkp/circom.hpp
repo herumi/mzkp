@@ -24,6 +24,7 @@
 */
 #include <mzkp/binfile.hpp>
 #include <string>
+#include <string_view>
 
 namespace mzkp {
 
@@ -40,7 +41,7 @@ struct CircomR1CST {
 
 	CircomR1CST() : numWires(0), numPubOut(0), numPubIn(0), numPrvIn(0) {}
 	uint32_t numPublic() const { return numPubOut + numPubIn; }
-	bool load(const char *path)
+	bool load(std::string_view path)
 	{
 		return local::withMappedFile(path, [&](const void *buf, size_t size) { return load(buf, size); });
 	}
@@ -105,7 +106,7 @@ struct CircomR1CST {
 			row[1].data(), col[1].data(), val[1].data(), val[1].size(),
 			row[2].data(), col[2].data(), val[2].data(), val[2].size());
 	}
-	bool loadWitness(std::vector<F>& W, std::vector<F>& X, const char *path) const
+	bool loadWitness(std::vector<F>& W, std::vector<F>& X, std::string_view path) const
 	{
 		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadWitness(W, X, buf, size); });
 	}

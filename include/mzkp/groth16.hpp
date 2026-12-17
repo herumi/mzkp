@@ -446,7 +446,7 @@ inline bool loadWitness(std::vector<mcl::Fr>& z, const void *data, size_t size)
 	});
 	return failed.load() == 0 && z[0].isOne();
 }
-inline bool loadWitness(std::vector<mcl::Fr>& z, const char *path)
+inline bool loadWitness(std::vector<mcl::Fr>& z, std::string_view path)
 {
 	return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadWitness(z, buf, size); });
 }
@@ -499,7 +499,7 @@ struct ProvingKey {
 		pH.clear();
 		ntt.clear();
 	}
-	bool loadZkey(const char *path)
+	bool loadZkey(std::string_view path)
 	{
 		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadZkey(buf, size); });
 	}
@@ -852,7 +852,7 @@ struct VerifyingKey {
 		load the verifying key of a .zkey file of snarkjs (the sections 1, 2 and 3: the other sections are not read)
 		return false if the file is not a .zkey of Groth16 of BN254 or a point is not valid
 	*/
-	bool loadZkey(const char *path)
+	bool loadZkey(std::string_view path)
 	{
 		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadZkey(buf, size); });
 	}
@@ -1362,7 +1362,7 @@ inline bool setup(ProvingKey& pk, VerifyingKey& vk, const R1CSShape<mcl::Fr>& sh
 	write the keys as a .zkey file of snarkjs (version 1, groth16, no contribution), which snarkjs and rapidsnark can read
 	vk must be the verifying key of pk
 */
-inline bool saveZkey(const char *path, const ProvingKey& pk, const VerifyingKey& vk)
+inline bool saveZkey(std::string_view path, const ProvingKey& pk, const VerifyingKey& vk)
 {
 	typedef mcl::Fr Fr;
 	const size_t n = pk.numVars;
@@ -1373,7 +1373,7 @@ inline bool saveZkey(const char *path, const ProvingKey& pk, const VerifyingKey&
 	if (vk.IC.size() != size_t(pk.numPublic) + 1 || pk.pB1.size() != nb || pk.pB2.size() != nb) return false;
 	const uint64_t nCoefs = uint64_t(pk.A.nnz()) + pk.B.nnz();
 	if (nCoefs > 0xffffffffu) return false;
-	FILE *fp = fopen(path, "wb");
+	FILE *fp = fopen(std::string(path).c_str(), "wb");
 	if (fp == 0) return false;
 	const local::MontConv mont;
 	bool ok = true;

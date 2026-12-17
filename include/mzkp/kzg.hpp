@@ -9,6 +9,7 @@
 #include <mzkp/binfile.hpp>
 #include <stdio.h>
 #include <string>
+#include <string_view>
 
 namespace mzkp {
 
@@ -104,7 +105,7 @@ struct KZGSRS {
 		The points are stored as Montgomery form little endian (BASE_BYTE bytes per Fp, G1 = x || y, G2 = x.a || x.b || y.a || y.b).
 		return false if the file is not a ptau of the curve of mzkp (BN254, BN382 or BLS12-381), or the power is not enough for n (or less than 2 : the file has 2^power points of G2), or a point is invalid
 	*/
-	bool loadPtau(const char *path, size_t n)
+	bool loadPtau(std::string_view path, size_t n)
 	{
 		return local::withMappedFile(path, [&](const void *buf, size_t size) { return loadPtau(buf, size, n); });
 	}
@@ -150,9 +151,9 @@ struct KZGSRS {
 		write a minimal snarkjs compatible ptau (sections 1, 2, 3 only ; the other sections are empty) for tests
 		power = log2(size()) (size() must be a power of two) : tauG1 is written as 2^(power+1) - 1 points (the extra points are tau^i G computed from tauG1 is impossible without tau, so size() = 2^(power+1) - 1 is required ; otherwise the missing points are written as the last point repeated and only the first size() points are meaningful)
 	*/
-	bool savePtau(const char *path, uint32_t power) const
+	bool savePtau(std::string_view path, uint32_t power) const
 	{
-		FILE *fp = fopen(path, "wb");
+		FILE *fp = fopen(std::string(path).c_str(), "wb");
 		if (fp == 0) return false;
 		bool b = savePtau(fp, power);
 		fclose(fp);

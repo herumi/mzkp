@@ -25,6 +25,7 @@
 #include <mzkp/cs.hpp>
 #include <vector>
 #include <string>
+#include <string_view>
 
 namespace mzkp {
 
@@ -261,10 +262,10 @@ public:
 		return r;
 	}
 	// hex
-	bool setStr(const char *s)
+	bool setStr(std::string_view s)
 	{
 		v_.clear();
-		const size_t len = strlen(s);
+		const size_t len = s.size();
 		v_.assign(len / 8 + 1, 0);
 		for (size_t i = 0; i < len; i++) {
 			const char c = s[len - 1 - i];

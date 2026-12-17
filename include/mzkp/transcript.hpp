@@ -8,7 +8,7 @@
 */
 #include <mzkp/r1cs.hpp>
 #include <cybozu/sha2.hpp>
-#include <string.h>
+#include <string_view>
 
 namespace mzkp {
 
@@ -22,7 +22,7 @@ template<class F> class Transcript;
 template<class F>
 struct TranscriptHook {
 	virtual ~TranscriptHook() {}
-	virtual void absorb(Transcript<F>& T, const char *label, const F *v, size_t n) = 0;
+	virtual void absorb(Transcript<F>& T, std::string_view label, const F *v, size_t n) = 0;
 };
 
 /*
@@ -37,7 +37,7 @@ class Transcript {
 	uint8_t state_[32];
 	uint64_t round_;
 	TranscriptHook<F> *hook_;
-	bool callHook(const char *label, const F *v, size_t n)
+	bool callHook(std::string_view label, const F *v, size_t n)
 	{
 		if (hook_ == 0) return false;
 		if (n > 0) {
@@ -48,21 +48,21 @@ class Transcript {
 		}
 		return true;
 	}
-	void update(cybozu::Sha256& h, const char *label) const
+	void update(cybozu::Sha256& h, std::string_view label) const
 	{
-		uint64_t n = strlen(label);
+		uint64_t n = label.size();
 		h.update(&n, sizeof(n));
-		h.update(label, size_t(n));
+		h.update(label.data(), label.size());
 	}
 public:
-	explicit Transcript(const char *label) : round_(0), hook_(0)
+	explicit Transcript(std::string_view label) : round_(0), hook_(0)
 	{
 		cybozu::Sha256 h;
 		h.update("mzkp.transcript", 15);
 		update(h, label);
 		h.digest(state_, sizeof(state_), 0, 0);
 	}
-	void absorbBytes(const char *label, const void *data, size_t n)
+	void absorbBytes(std::string_view label, const void *data, size_t n)
 	{
 		cybozu::Sha256 h;
 		h.update(state_, sizeof(state_));
@@ -73,9 +73,9 @@ public:
 		h.digest(state_, sizeof(state_), data, n);
 	}
 	// domain separator
-	void domSep(const char *s) { absorbBytes("ds", s, strlen(s)); }
+	void domSep(std::string_view s) { absorbBytes("ds", s.data(), s.size()); }
 	template<class T>
-	void absorbElem(const char *label, const T& x)
+	void absorbElem(std::string_view label, const T& x)
 	{
 		uint8_t buf[128];
 		size_t n = x.serialize(buf, sizeof(buf));
@@ -84,12 +84,12 @@ public:
 	}
 	// h = null removes the hook
 	void setHook(TranscriptHook<F> *h) { hook_ = h; }
-	void absorb(const char *label, const F& x)
+	void absorb(std::string_view label, const F& x)
 	{
 		if (callHook(label, &x, 1)) return;
 		absorbElem(label, x);
 	}
-	void absorb(const char *label, const F *v, size_t n)
+	void absorb(std::string_view label, const F *v, size_t n)
 	{
 		if (callHook(label, v, n)) return;
 		std::vector<uint8_t> buf(n * F::getByteSize());
@@ -99,18 +99,18 @@ public:
 		}
 		absorbBytes(label, buf.data(), buf.size());
 	}
-	void absorb(const char *label, const std::vector<F>& v) { absorb(label, v.data(), v.size()); }
+	void absorb(std::string_view label, const std::vector<F>& v) { absorb(label, v.data(), v.size()); }
 	template<class G>
-	void absorbPoint(const char *label, const G& P) { absorbElem(label, P); }
+	void absorbPoint(std::string_view label, const G& P) { absorbElem(label, P); }
 	template<class E>
-	void absorb(const char *label, const RelaxedR1CSInstance<E>& U)
+	void absorb(std::string_view label, const RelaxedR1CSInstance<E>& U)
 	{
 		absorbPoint(label, U.commW);
 		absorbPoint(label, U.commE);
 		absorb(label, U.u);
 		absorb(label, U.X);
 	}
-	void squeeze(const char *label, F& out)
+	void squeeze(std::string_view label, F& out)
 	{
 		cybozu::Sha256 h;
 		h.update(state_, sizeof(state_));
@@ -123,13 +123,13 @@ public:
 		out.setLittleEndianMod(&b, state_, sizeof(state_));
 		assert(b); (void)b;
 	}
-	F squeeze(const char *label)
+	F squeeze(std::string_view label)
 	{
 		F x;
 		squeeze(label, x);
 		return x;
 	}
-	void squeeze(const char *label, F *v, size_t n)
+	void squeeze(std::string_view label, F *v, size_t n)
 	{
 		for (size_t i = 0; i < n; i++) squeeze(label, v[i]);
 	}

@@ -238,7 +238,7 @@ private:
 		a message is absorbed as its length and its commitment :
 		the length is fixed before the next challenge as the value is (the skeleton of the proof is not absorbed by itself).
 	*/
-	static void absorbSeg(Transcript<F>& T, const char *label, size_t n, const G& C)
+	static void absorbSeg(Transcript<F>& T, std::string_view label, size_t n, const G& C)
 	{
 		const uint64_t n64 = n;
 		T.absorbBytes(label, &n64, sizeof(n64));
@@ -253,7 +253,7 @@ private:
 		std::vector<size_t> sizes;
 		bool ok;
 		Hook(const CommitmentKey<G>& ck, const FixedBase *fb) : ck(ck), fb(fb), ok(true) {}
-		void absorb(Transcript<F>& T, const char *label, const F *v, size_t n)
+		void absorb(Transcript<F>& T, std::string_view label, const F *v, size_t n)
 		{
 			G C;
 			F r;
@@ -277,13 +277,13 @@ private:
 		const std::vector<G>& segs;
 		size_t pos;
 		IO(Transcript<F>& T, const std::vector<G>& segs) : T(T), segs(segs), pos(0) {}
-		bool absorbMessage(const char *label, size_t n)
+		bool absorbMessage(std::string_view label, size_t n)
 		{
 			if (n > MaxMsgLen || pos >= segs.size()) return false;
 			absorbSeg(T, label, n, segs[pos++]);
 			return true;
 		}
-		void squeeze(const char *label, F& out) { T.squeeze(label, out); }
+		void squeeze(std::string_view label, F& out) { T.squeeze(label, out); }
 	};
 	// the result of the symbolic verifier
 	struct Replay {

@@ -722,11 +722,11 @@ static void setupTest(const R1CSShape<Fr>& shape, const std::vector<Fr>& z, bool
 	}
 	// the .zkey file
 	const std::string path = getTmpPath(tmpName);
-	CYBOZU_TEST_ASSERT(groth16::saveZkey(path.c_str(), pk, vk));
+	CYBOZU_TEST_ASSERT(groth16::saveZkey(path, pk, vk));
 	groth16::ProvingKey pk2;
 	groth16::VerifyingKey vk2;
-	CYBOZU_TEST_ASSERT(pk2.loadZkey(path.c_str()));
-	CYBOZU_TEST_ASSERT(vk2.loadZkey(path.c_str()));
+	CYBOZU_TEST_ASSERT(pk2.loadZkey(path));
+	CYBOZU_TEST_ASSERT(vk2.loadZkey(path));
 	remove(path.c_str());
 	CYBOZU_TEST_ASSERT(isSameKey(pk, pk2));
 	CYBOZU_TEST_ASSERT(vk.alpha1 == vk2.alpha1 && vk.beta2 == vk2.beta2 && vk.gamma2 == vk2.gamma2 && vk.delta2 == vk2.delta2 && vk.IC == vk2.IC);
@@ -861,7 +861,7 @@ CYBOZU_TEST_AUTO(setup)
 		CYBOZU_TEST_EQUAL(pk2.numVars, 0u);
 		R1CSShape<Fr> empty;
 		CYBOZU_TEST_ASSERT(!groth16::setup(pk2, vk2, empty, tx));
-		CYBOZU_TEST_ASSERT(!groth16::saveZkey(getTmpPath("mzkp_groth16_test2.zkey").c_str(), pk2, vk2));
+		CYBOZU_TEST_ASSERT(!groth16::saveZkey(getTmpPath("mzkp_groth16_test2.zkey"), pk2, vk2));
 	}
 }
 

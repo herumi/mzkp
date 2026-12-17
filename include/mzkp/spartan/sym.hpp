@@ -155,8 +155,8 @@ template<class F>
 struct SymIO {
 	virtual ~SymIO() {}
 	// the next message of n elements (n > 0) is absorbed. return false if there is no such message
-	virtual bool absorbMessage(const char *label, size_t n) = 0;
-	virtual void squeeze(const char *label, F& out) = 0;
+	virtual bool absorbMessage(std::string_view label, size_t n) = 0;
+	virtual void squeeze(std::string_view label, F& out) = 0;
 };
 
 template<class F>
@@ -272,7 +272,7 @@ public:
 		return true;
 	}
 	// the n variables are the next message
-	void absorb(const char *label, const S *v, size_t n)
+	void absorb(std::string_view label, const S *v, size_t n)
 	{
 		if (n == 0) return;
 		for (size_t i = 0; i < n; i++) {
@@ -391,10 +391,10 @@ class Transcript<Sym<F> > {
 	SymCtx<F>& ctx_;
 public:
 	explicit Transcript(SymCtx<F>& ctx) : ctx_(ctx) {}
-	void absorb(const char *label, const S& x) { ctx_.absorb(label, &x, 1); }
-	void absorb(const char *label, const S *v, size_t n) { ctx_.absorb(label, v, n); }
-	void absorb(const char *label, const std::vector<S>& v) { ctx_.absorb(label, v.data(), v.size()); }
-	void squeeze(const char *label, S& out)
+	void absorb(std::string_view label, const S& x) { ctx_.absorb(label, &x, 1); }
+	void absorb(std::string_view label, const S *v, size_t n) { ctx_.absorb(label, v, n); }
+	void absorb(std::string_view label, const std::vector<S>& v) { ctx_.absorb(label, v.data(), v.size()); }
+	void squeeze(std::string_view label, S& out)
 	{
 		F x;
 		x.clear();
@@ -405,13 +405,13 @@ public:
 		}
 		out = S(x);
 	}
-	S squeeze(const char *label)
+	S squeeze(std::string_view label)
 	{
 		S x;
 		squeeze(label, x);
 		return x;
 	}
-	void squeeze(const char *label, S *v, size_t n)
+	void squeeze(std::string_view label, S *v, size_t n)
 	{
 		for (size_t i = 0; i < n; i++) squeeze(label, v[i]);
 	}

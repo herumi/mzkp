@@ -34,13 +34,13 @@ int main(int argc, char *argv[])
 	const size_t n = (size_t(1) << (power + 1)) - 1;
 	mzkp::KZGSRS srs;
 	srs.setupInsecure(n);
-	if (!srs.isValid() || !srs.savePtau(out.c_str(), uint32_t(power))) {
+	if (!srs.isValid() || !srs.savePtau(out, uint32_t(power))) {
 		fprintf(stderr, "can't write %s\n", out.c_str());
 		return 1;
 	}
 	// read it back
 	mzkp::KZGSRS t;
-	if (!t.loadPtau(out.c_str(), n) || t.tauG1[n - 1] != srs.tauG1[n - 1] || t.tauG2 != srs.tauG2) {
+	if (!t.loadPtau(out, n) || t.tauG1[n - 1] != srs.tauG1[n - 1] || t.tauG2 != srs.tauG2) {
 		fprintf(stderr, "verification of %s failed\n", out.c_str());
 		return 1;
 	}

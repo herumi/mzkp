@@ -32,6 +32,14 @@ CYBOZU_TEST_AUTO(transcript)
 	CYBOZU_TEST_ASSERT(x1 != y1);
 	CYBOZU_TEST_EQUAL(y1, t2.squeeze("c"));
 	// a different absorb changes the output
+	{
+		// the label is a part of a string
+		const std::string_view sv = std::string_view("testABC").substr(0, 4);
+		Transcript<F> u1("test"), u2(sv);
+		u1.absorb("test", F(1));
+		u2.absorb(sv, F(1));
+		CYBOZU_TEST_EQUAL(u1.squeeze("test"), u2.squeeze(sv));
+	}
 	Transcript<F> t4("test");
 	t4.absorb("b", a);
 	CYBOZU_TEST_ASSERT(t4.squeeze("c") != x1);

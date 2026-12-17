@@ -324,7 +324,7 @@ struct ZkR1CSSNARK {
 		std::vector<F>& blind;
 		bool ok;
 		Hook(const CommitmentKey<G>& _ck, std::vector<G>& _seg, std::vector<F>& _w, std::vector<F>& _blind) : ck(_ck), seg(_seg), w(_w), blind(_blind), ok(true) {}
-		void absorb(Transcript<F>& T, const char *label, const F *v, size_t n) override
+		void absorb(Transcript<F>& T, std::string_view label, const F *v, size_t n) override
 		{
 			F r;
 			r.setByCSPRNG();

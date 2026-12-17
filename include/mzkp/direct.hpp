@@ -37,8 +37,8 @@ namespace local {
 
 // the KZG commitment key is only for BN254 (G1)
 template<class G>
-inline bool setupKeyFromSRS(CommitmentKey<G>&, const KZGSRS&, size_t, const char *) { return false; }
-inline bool setupKeyFromSRS(CommitmentKey<mcl::G1>& ck, const KZGSRS& srs, size_t n, const char *label)
+inline bool setupKeyFromSRS(CommitmentKey<G>&, const KZGSRS&, size_t, std::string_view) { return false; }
+inline bool setupKeyFromSRS(CommitmentKey<mcl::G1>& ck, const KZGSRS& srs, size_t n, std::string_view label)
 {
 	std::vector<uint8_t> g2;
 	srs.getG2Bytes(g2);

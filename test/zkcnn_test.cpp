@@ -38,8 +38,8 @@ CYBOZU_TEST_AUTO(sym)
 	struct IO : SymIO<F> {
 		size_t n;
 		IO() : n(0) {}
-		bool absorbMessage(const char *, size_t) { n++; return true; }
-		void squeeze(const char *, F& out) { out = 5; }
+		bool absorbMessage(std::string_view, size_t) { n++; return true; }
+		void squeeze(std::string_view, F& out) { out = 5; }
 	} io;
 	for (int mode = 0; mode < 3; mode++) {
 		SymCtx<F> ctx(&io);

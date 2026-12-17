@@ -16,6 +16,7 @@
 #include <atomic>
 #include <algorithm>
 #include <string.h>
+#include <string_view>
 #include <stdint.h>
 
 namespace mzkp {
@@ -525,7 +526,7 @@ struct CommitmentKey {
 		label is a domain separator
 		return false (and leave the key empty) if derive fails for some generator
 	*/
-	bool setup(const char *label, size_t n)
+	bool setup(std::string_view label, size_t n)
 	{
 		kzgG2.clear();
 		gen.resize(n);
@@ -549,7 +550,7 @@ struct CommitmentKey {
 		KZG key from the powers of tau: the first n points of tauG1 and h derived from the label (h is not in the SRS)
 		return false if the SRS is too short, or (leaving the key empty) if derive fails for h
 	*/
-	bool setupFromSRS(const std::vector<G>& tauG1, const std::vector<uint8_t>& g2Bytes, size_t n, const char *label)
+	bool setupFromSRS(const std::vector<G>& tauG1, const std::vector<uint8_t>& g2Bytes, size_t n, std::string_view label)
 	{
 		if (tauG1.size() < n || g2Bytes.empty()) return false;
 		gen.assign(tauG1.begin(), tauG1.begin() + n);
@@ -564,7 +565,7 @@ struct CommitmentKey {
 		extend to n generators (the first generators are unchanged)
 		return false (and leave the key empty) if derive fails for some generator
 	*/
-	bool extend(const char *label, size_t n)
+	bool extend(std::string_view label, size_t n)
 	{
 		assert(!isKZG());
 		if (n <= gen.size()) return true;
@@ -647,13 +648,13 @@ struct CommitmentKey {
 		with the DST "MZKP-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_" (ctr is 0 unless P is zero).
 		A point on the curve is not in the subgroup of the order r in general, so try-and-increment without clearing the cofactor can not be used.
 	*/
-	static bool derive(G& P, const char *label, size_t i, uint32_t maxTry = DERIVE_MAX_TRY)
+	static bool derive(G& P, std::string_view label, size_t i, uint32_t maxTry = DERIVE_MAX_TRY)
 	{
 #if MZKP_CURVE == 3
 		static const char dst[] = "MZKP-CK-V01-CS01-with-BLS12381G1_XMD:SHA-256_SSWU_RO_";
-		const size_t labelSize = strlen(label);
+		const size_t labelSize = label.size();
 		std::vector<uint8_t> msg(labelSize + 8 + 4);
-		memcpy(msg.data(), label, labelSize);
+		memcpy(msg.data(), label.data(), labelSize);
 		for (size_t k = 0; k < 8; k++) msg[labelSize + k] = uint8_t(uint64_t(i) >> (8 * k));
 		for (uint32_t ctr = 0; ctr < maxTry; ctr++) {
 			for (size_t k = 0; k < 4; k++) msg[labelSize + 8 + k] = uint8_t(ctr >> (8 * k));
@@ -666,7 +667,7 @@ struct CommitmentKey {
 		for (uint32_t ctr = 0; ctr < maxTry; ctr++) {
 			uint8_t md[32];
 			hash.clear();
-			hash.update(label, strlen(label));
+			hash.update(label.data(), label.size());
 			hash.update("mzkp.ck", 7);
 			hash.update(&idx, sizeof(idx));
 			hash.digest(md, sizeof(md), &ctr, sizeof(ctr));

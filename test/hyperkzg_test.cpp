@@ -127,6 +127,13 @@ CYBOZU_TEST_AUTO(ptauRoundTrip)
 	const char *path = "/tmp/mzkp_test_pot4.ptau";
 	CYBOZU_TEST_ASSERT(srs.savePtau(path, power));
 	KZGSRS srs2;
+	{
+		// string_view which is not terminated by 0
+		const std::string s = std::string(path) + "xyz";
+		const std::string_view sv = std::string_view(s).substr(0, strlen(path));
+		CYBOZU_TEST_ASSERT(srs2.loadPtau(sv, 1 << power));
+		CYBOZU_TEST_ASSERT(!srs2.loadPtau(s, 1 << power));
+	}
 	CYBOZU_TEST_ASSERT(srs2.loadPtau(path, 1 << power));
 	CYBOZU_TEST_EQUAL(srs2.size(), size_t(1) << power);
 	for (size_t i = 0; i < srs2.size(); i++) CYBOZU_TEST_EQUAL(srs2.tauG1[i], srs.tauG1[i]);
