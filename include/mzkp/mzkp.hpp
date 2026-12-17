@@ -16,6 +16,8 @@
 
 namespace mzkp {
 
+static constexpr int version = 0x0900; // 0xABCD = A.BC.D
+
 // initialize mcl (the cycle fixed by MCL_USE_GRUMPKIN, or only the BN curve if it is 0) and the Poseidon parameters
 inline bool initAll()
 {
