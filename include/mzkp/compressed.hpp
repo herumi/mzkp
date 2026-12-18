@@ -82,6 +82,7 @@ struct CompressedSNARKT {
 		the part of prove which does not depend on the IVC proof (the random relaxed pairs of both curves).
 		precompute() can be called while the IVC steps are running, and prove(..., &pre) uses it and clears it (a pair is used only once).
 		prove with pre = null or with a used pre samples the pairs by itself.
+		Precomputed can not be copied (see RandomRelaxedPair). It can be moved, and then the source is not ready.
 	*/
 	struct Precomputed {
 		RandomRelaxedPair<E1> pair1;

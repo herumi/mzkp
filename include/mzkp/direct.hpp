@@ -248,6 +248,7 @@ struct DirectSNARKT {
 		the part of prove which does not depend on the witness (the random relaxed pair : two MSMs of the size of the circuit).
 		precompute() can be called before the witness is known, and prove(..., &pre) uses it and clears it (a pair is used only once).
 		prove with pre = null or with a used pre samples the pair by itself.
+		Precomputed can not be copied (see RandomRelaxedPair). It can be moved, and then the source is not ready.
 	*/
 	struct Precomputed {
 		RandomRelaxedPair<E> pair;

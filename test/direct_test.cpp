@@ -1,3 +1,4 @@
+#include <type_traits>
 #include <mzkp/mzkp.hpp>
 #include <mzkp/direct.hpp>
 #include <mzkp/gadget.hpp>
@@ -146,6 +147,37 @@ void testCubic()
 		}
 		CYBOZU_TEST_ASSERT(!pre.isReady()); // only once
 		CYBOZU_TEST_ASSERT(pre.pair.W.W.empty());
+		{
+			// a pair can not be copied, and a move takes it out of the source
+			static_assert(!std::is_copy_constructible<typename DS::Precomputed>::value, "Precomputed must not be copyable");
+			static_assert(!std::is_copy_assignable<typename DS::Precomputed>::value, "Precomputed must not be copyable");
+			static_assert(!std::is_copy_constructible<RandomRelaxedPair<E> >::value, "RandomRelaxedPair must not be copyable");
+			static_assert(!std::is_copy_assignable<RandomRelaxedPair<E> >::value, "RandomRelaxedPair must not be copyable");
+			typename DS::Precomputed src;
+			CYBOZU_TEST_ASSERT(DS::precompute(src, pp));
+			const RelaxedR1CSInstance<E> U0 = src.pair.U;
+			typename DS::Precomputed dst(std::move(src));
+			CYBOZU_TEST_ASSERT(dst.isReady());
+			CYBOZU_TEST_ASSERT(!src.isReady());
+			CYBOZU_TEST_ASSERT(src.pair.W.W.empty());
+			CYBOZU_TEST_ASSERT(dst.pair.U == U0);
+			typename DS::Precomputed dst2;
+			dst2 = std::move(dst);
+			CYBOZU_TEST_ASSERT(dst2.isReady());
+			CYBOZU_TEST_ASSERT(!dst.isReady());
+			CYBOZU_TEST_ASSERT(dst.pair.W.W.empty());
+			// the moved one is used and the sources are not : they sample new pairs
+			DS m1, m2;
+			CYBOZU_TEST_ASSERT(m1.prove(pp, pk, c, 0, &dst2));
+			CYBOZU_TEST_ASSERT(m1.verify(vk, pp, X));
+			CYBOZU_TEST_ASSERT(!dst2.isReady());
+			CYBOZU_TEST_ASSERT(m2.prove(pp, pk, c, 0, &src));
+			CYBOZU_TEST_ASSERT(m2.verify(vk, pp, X));
+			RelaxedR1CSInstance<E> U1 = U0;
+			U1.X.clear();
+			CYBOZU_TEST_ASSERT(m1.Ur == U1);
+			CYBOZU_TEST_ASSERT(!(m2.Ur == U1));
+		}
 		// a used pair : prove samples a new one
 		DS d2;
 		CYBOZU_TEST_ASSERT(d2.prove(pp, pk, c, 0, &pre));

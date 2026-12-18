@@ -1,3 +1,4 @@
+#include <type_traits>
 #include <mzkp/mzkp.hpp>
 #include <cybozu/test.hpp>
 #define CYBOZU_BENCH_CHRONO
@@ -61,6 +62,8 @@ CYBOZU_TEST_AUTO(compressed)
 	CYBOZU_TEST_ASSERT(zOut == zIVC);
 	// the precomputed random pairs
 	{
+		static_assert(!std::is_copy_constructible<CompressedSNARK::Precomputed>::value, "Precomputed must not be copyable");
+		static_assert(!std::is_copy_assignable<CompressedSNARK::Precomputed>::value, "Precomputed must not be copyable");
 		CompressedSNARK::Precomputed pre;
 		CYBOZU_TEST_ASSERT(!pre.isReady());
 		clk.clear();

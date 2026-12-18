@@ -1449,6 +1449,7 @@ private:
 	a random satisfying relaxed pair made in advance (R1CS::sampleRandomInstanceWitness, which costs two MSMs and does not depend on the witness to prove).
 	The zero-knowledge provers (DirectSNARK, CompressedSNARK) fold it into the pair to prove.
 	A pair must be used only once (two proofs with the same pair reveal the witnesses), so take() moves it out and clears this object.
+	For the same reason it can not be copied, and the source of a move becomes not ready.
 */
 template<class E>
 struct RandomRelaxedPair {
@@ -1458,6 +1459,23 @@ struct RandomRelaxedPair {
 	RelaxedR1CSWitness<E> W;
 	bool ready;
 	RandomRelaxedPair() : ready(false) {}
+	RandomRelaxedPair(const RandomRelaxedPair&) = delete;
+	RandomRelaxedPair& operator=(const RandomRelaxedPair&) = delete;
+	RandomRelaxedPair(RandomRelaxedPair&& rhs) noexcept
+		: U(std::move(rhs.U)), W(std::move(rhs.W)), ready(rhs.ready)
+	{
+		rhs.clear();
+	}
+	RandomRelaxedPair& operator=(RandomRelaxedPair&& rhs) noexcept
+	{
+		if (this != &rhs) {
+			U = std::move(rhs.U);
+			W = std::move(rhs.W);
+			ready = rhs.ready;
+			rhs.clear();
+		}
+		return *this;
+	}
 	void clear()
 	{
 		U = RelaxedR1CSInstance<E>();
