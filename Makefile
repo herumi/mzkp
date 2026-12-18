@@ -87,7 +87,12 @@ ifeq ($(MCL_USE_GRUMPKIN),0)
   TEST_SRC:=$(filter-out nova_test.cpp compressed_test.cpp mzkp_c_test.cpp gadget_test.cpp pbkdf2_test.cpp,$(TEST_SRC))
   SAMPLE_SRC:=$(filter-out hashchain.cpp pbkdf2.cpp,$(SAMPLE_SRC))
 endif
-TEST_EXE=$(addprefix $(EXE_DIR)/,$(TEST_SRC:.cpp=.exe))
+# c_header_test.c is compiled as C11 to check that the C headers (mzkp.h, groth16.h) are valid C
+# BN382 without the partner curve has neither of them
+ifneq ($(MCL_USE_GRUMPKIN)_$(MCL_FR_BIT),0_384)
+  TEST_SRC+=c_header_test.c
+endif
+TEST_EXE=$(addprefix $(EXE_DIR)/,$(addsuffix .exe,$(basename $(TEST_SRC))))
 SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 
 all: $(MZKP_LIB)
@@ -114,6 +119,10 @@ $(OBJ_DIR)/%.o: src/%.cpp $(MCL_DEFS)
 $(OBJ_DIR)/%.o: test/%.cpp $(MCL_DEFS)
 	@$(MKDIR) $(OBJ_DIR)
 	$(CXX) -c $< -o $@ $(CFLAGS) `cat $(MCL_DEFS)` -MMD -MP -MF $(@:.o=.d)
+
+$(OBJ_DIR)/%.o: test/%.c $(MCL_DEFS)
+	@$(MKDIR) $(OBJ_DIR)
+	$(CC) -std=c11 -Wall -Wextra -pedantic -c $< -o $@ -I ./include -I $(MCL_DIR)/include -DMCL_FP_BIT=$(MCL_FP_BIT) -DMCL_FR_BIT=$(MCL_FR_BIT) -DMCL_USE_GRUMPKIN=$(MCL_USE_GRUMPKIN) -MMD -MP -MF $(@:.o=.d)
 
 $(OBJ_DIR)/%.o: sample/%.cpp $(MCL_DEFS)
 	@$(MKDIR) $(OBJ_DIR)

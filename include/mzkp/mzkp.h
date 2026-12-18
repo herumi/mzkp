@@ -24,6 +24,12 @@ struct mzkpStepCircuit;
 struct mzkpPublicParams;
 struct mzkpRecursiveSNARK;
 struct mzkpCompressedSNARK;
+#ifndef __cplusplus
+typedef struct mzkpStepCircuit mzkpStepCircuit;
+typedef struct mzkpPublicParams mzkpPublicParams;
+typedef struct mzkpRecursiveSNARK mzkpRecursiveSNARK;
+typedef struct mzkpCompressedSNARK mzkpCompressedSNARK;
+#endif
 
 /*
 	a step circuit z_{i+1} = F(z_i) as R1CS matrices and a witness generator
