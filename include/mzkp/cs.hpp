@@ -45,15 +45,38 @@ struct Lin {
 	std::vector<Term> terms;
 	F value;
 	/*
-		trackTerms = false : only the values are computed (the terms are left empty).
+		trackTerms() = false : only the values are computed (the terms are left empty).
 		The additions and the subtractions then touch only the values (no multiplication by 1 or -1).
-		ConstraintSystem sets it to recordShape for its lifetime : the terms are needed only to record the shape at setup,
-		and the prover (recordShape = false) skips the merging of the linear combinations.
+		The terms are needed only to record the shape at setup, so the prover (ConstraintSystem with recordShape = false) skips the merging of the linear combinations.
+		It is a state of the thread (a Lin does not know its ConstraintSystem) : the terms are skipped only while
+		all the ConstraintSystems alive on the thread are of recordShape = false.
+		Then a ConstraintSystem of recordShape = true always gets the terms, whichever others are made or destroyed meanwhile
+		(the others only become slower).
 	*/
-	static bool& trackTerms()
+	static bool trackTerms() { return trackState().track; }
+	struct TrackState {
+		uint32_t numRecord; // the number of the ConstraintSystems of recordShape = true
+		uint32_t numValueOnly; // those of recordShape = false
+		bool track;
+		constexpr TrackState() : numRecord(0), numValueOnly(0), track(true) {} // constexpr: no guard of the initialization on each access
+		void update() { track = numRecord > 0 || numValueOnly == 0; }
+	};
+	// for ConstraintSystem
+	static TrackState& trackState()
 	{
-		static thread_local bool b = true;
-		return b;
+		static thread_local TrackState st;
+		return st;
+	}
+	static void addSystem(bool recordShape, bool add)
+	{
+		TrackState& st = trackState();
+		uint32_t& n = recordShape ? st.numRecord : st.numValueOnly;
+		if (add) {
+			n++;
+		} else if (n > 0) {
+			n--;
+		}
+		st.update();
 	}
 	// the position of v in terms (or where it should be inserted)
 	size_t lowerBound(const Var& v) const
@@ -206,6 +229,8 @@ struct Lin {
 	constraint system
 	recordShape = true : record the matrices (setup). false : compute the values only (prove).
 	The values are always computed, so the same synthesize code serves both.
+	A ConstraintSystem must be used and destroyed on the thread which made it.
+	Several ConstraintSystems may be alive on a thread (see Lin::trackTerms).
 	checkSat : check each constraint on the values. ok becomes false if a constraint does not hold (a bug of a gadget or a wrong witness).
 */
 template<class F>
@@ -215,7 +240,6 @@ class ConstraintSystem {
 	std::vector<uint32_t> row_[3], col_[3];
 	std::vector<F> val_[3];
 	uint32_t numCons_;
-	bool savedTrackTerms_;
 	void addRow(int m, const Lin<F>& x)
 	{
 		for (size_t i = 0; i < x.terms.size(); i++) {
@@ -233,7 +257,7 @@ class ConstraintSystem {
 		return numVars() + 1 + x.index();
 	}
 public:
-	bool recordShape;
+	const bool recordShape; // fixed at the constructor (see Lin::trackTerms)
 	bool checkSat;
 	bool ok;
 	/*
@@ -245,12 +269,11 @@ public:
 	explicit ConstraintSystem(bool _recordShape = true)
 		: numCons_(0), recordShape(_recordShape), checkSat(true), ok(true), rec(0)
 	{
-		savedTrackTerms_ = Lin<F>::trackTerms();
-		Lin<F>::trackTerms() = _recordShape;
+		Lin<F>::addSystem(recordShape, true);
 	}
 	~ConstraintSystem()
 	{
-		Lin<F>::trackTerms() = savedTrackTerms_;
+		Lin<F>::addSystem(recordShape, false);
 	}
 	ConstraintSystem(const ConstraintSystem&) = delete;
 	ConstraintSystem& operator=(const ConstraintSystem&) = delete;

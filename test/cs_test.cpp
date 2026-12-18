@@ -104,6 +104,65 @@ void checkShape(const CS& cs)
 	CYBOZU_TEST_ASSERT(S.isSatZ(W.data(), F(1), X.data(), 0));
 }
 
+/*
+	Several ConstraintSystems alive on a thread : that of recordShape = true always records the terms,
+	in any order of the construction and the destruction of the others.
+*/
+CYBOZU_TEST_AUTO(coexist)
+{
+	R1CSShape<F> ref;
+	{
+		CS cs(true);
+		F y;
+		cubic(cs, F(3), y);
+		CYBOZU_TEST_ASSERT(cs.getShape(ref));
+	}
+	CYBOZU_TEST_ASSERT(L::trackTerms());
+	{
+		CS w(false);
+		CYBOZU_TEST_ASSERT(!L::trackTerms()); // only the values
+		CYBOZU_TEST_ASSERT(w.allocLin(F(3)).terms.empty());
+	}
+	CYBOZU_TEST_ASSERT(L::trackTerms());
+	// the witness system is made after the shape system and it is alive while the shape is recorded
+	{
+		CS shapeCs(true);
+		CS witnessCs(false);
+		CYBOZU_TEST_ASSERT(L::trackTerms());
+		CYBOZU_TEST_EQUAL(shapeCs.allocLin(F(3)).terms.size(), 1u);
+		shapeCs.clear();
+		F y1, y2;
+		cubic(shapeCs, F(3), y1);
+		cubic(witnessCs, F(3), y2);
+		CYBOZU_TEST_EQUAL(y1, y2);
+		CYBOZU_TEST_ASSERT(witnessCs.ok);
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(shapeCs.getShape(S));
+		CYBOZU_TEST_ASSERT(S == ref);
+		std::vector<F> W, X;
+		witnessCs.getWitness(W, X);
+		CYBOZU_TEST_ASSERT(S.isSatZ(W.data(), F(1), X.data(), 0));
+	}
+	CYBOZU_TEST_ASSERT(L::trackTerms());
+	// the other order, and the destruction which is not in the reverse order
+	{
+		CS *witnessCs = new CS(false);
+		CS *shapeCs = new CS(true);
+		CS *witnessCs2 = new CS(false);
+		delete witnessCs;
+		CYBOZU_TEST_ASSERT(L::trackTerms());
+		F y;
+		cubic(*shapeCs, F(3), y);
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(shapeCs->getShape(S));
+		CYBOZU_TEST_ASSERT(S == ref);
+		delete shapeCs;
+		CYBOZU_TEST_ASSERT(!L::trackTerms()); // only witnessCs2 is alive
+		delete witnessCs2;
+		CYBOZU_TEST_ASSERT(L::trackTerms());
+	}
+}
+
 CYBOZU_TEST_AUTO(gadgets)
 {
 	CS cs(true);
