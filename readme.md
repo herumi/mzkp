@@ -4,7 +4,7 @@ mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://git
 
 - IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed ZK proof.
 - DirectSNARK: a zkSNARK of one R1CS circuit (Spartan, [Setty 2019](https://eprint.iacr.org/2019/550), with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
-- Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on bn254 or BLS12-381.
+- Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on bn254 or BLS12-381. The proofs and the verifying keys are also exchanged with [arkworks](https://github.com/arkworks-rs/groth16) (ark-groth16), and a proof is written as the calldata of the Solidity verifier of snarkjs.
 - Lookup and CNN: a lookup argument ([LogUp](https://eprint.iacr.org/2022/1530) with GKR) and a ZK argument for the inference of a quantized CNN, without an R1CS circuit of it. See [Lookup and CNN arguments](api.md#lookup-and-cnn-arguments).
 - Gadgets: Poseidon, SHA-256, PBKDF2, ChaCha20-Poly1305, AES, multi-precision integers, and a loader of Circom / snarkjs files.
 

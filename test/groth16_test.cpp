@@ -17,6 +17,7 @@
 #define R_STR "21888242871839275222246405745257275088548364400416034343698204186575808495617"
 #define R_MINUS1_STR "21888242871839275222246405745257275088548364400416034343698204186575808495616"
 #endif
+#include "groth16_test_data_ark.hpp"
 static const size_t G1_BYTE = mzkp::BASE_BYTE * 2; // a point of G1 of .zkey
 static const size_t G2_BYTE = mzkp::BASE_BYTE * 4;
 
@@ -632,6 +633,318 @@ static bool writeFile(const std::string& path, const std::string& s)
 	fclose(fp);
 	return b;
 }
+
+template<class G>
+static void arkPointTest(const G& P)
+{
+	for (int compressed = 0; compressed < 2; compressed++) {
+		uint8_t buf[BASE_BYTE * 4];
+		const size_t n = local::ark::pointSize(&P, compressed != 0);
+		local::ark::putPoint(buf, P, compressed != 0);
+		G Q;
+		CYBOZU_TEST_ASSERT(local::ark::getPoint(Q, buf, compressed != 0));
+		CYBOZU_TEST_EQUAL(P, Q);
+		if (compressed) {
+#if MZKP_CURVE == 3
+			// the same as the serialization of mcl (the form of Zcash)
+			uint8_t buf2[BASE_BYTE * 2];
+			CYBOZU_TEST_EQUAL(P.serialize(buf2, sizeof(buf2)), n);
+			CYBOZU_TEST_EQUAL_ARRAY(buf, buf2, n);
+#else
+			// the other flag is -P
+			if (!P.isZero()) {
+				buf[n - 1] ^= 0x80;
+				CYBOZU_TEST_ASSERT(local::ark::getPoint(Q, buf, true));
+				CYBOZU_TEST_EQUAL(-P, Q);
+				buf[n - 1] |= 0xc0;
+				CYBOZU_TEST_ASSERT(!local::ark::getPoint(Q, buf, true));
+			}
+#endif
+		}
+	}
+}
+
+/*
+	the form of arkworks. the data are made by misc/ark_groth16 (ark-groth16 0.5) for the cubic circuit: X = (35, 5)
+	MZKP_GROTH16_ARK_OUT=prefix writes a proof made by mzkp and the key of snarkjs to prefix_vk.bin, prefix_proof.bin, prefix_public.bin
+	and prefix_vk_u.bin, prefix_proof_u.bin (uncompressed) for verify of misc/ark_groth16
+*/
+CYBOZU_TEST_AUTO(ark)
+{
+	std::vector<Fr> X;
+	CYBOZU_TEST_ASSERT(groth16::ark::deserializePublic(X, g_arkPublic, sizeof(g_arkPublic)));
+	CYBOZU_TEST_EQUAL(X.size(), 2u);
+	CYBOZU_TEST_EQUAL(X[0], 35);
+	CYBOZU_TEST_EQUAL(X[1], 5);
+	{
+		uint8_t buf[sizeof(g_arkPublic) + 1];
+		CYBOZU_TEST_EQUAL(sizeof(g_arkPublic), 8 + FIELD_BYTE * 2);
+		CYBOZU_TEST_EQUAL(groth16::ark::serializePublic(0, 0, X.data(), X.size()), sizeof(g_arkPublic));
+		CYBOZU_TEST_EQUAL(groth16::ark::serializePublic(buf, sizeof(g_arkPublic) - 1, X.data(), X.size()), 0u);
+		CYBOZU_TEST_EQUAL(groth16::ark::serializePublic(buf, sizeof(buf), X.data(), X.size()), sizeof(g_arkPublic));
+		CYBOZU_TEST_EQUAL_ARRAY(buf, g_arkPublic, sizeof(g_arkPublic));
+		std::vector<Fr> Y;
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserializePublic(Y, buf, sizeof(g_arkPublic) - 1));
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserializePublic(Y, buf, sizeof(g_arkPublic) + 1));
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserializePublic(Y, buf, 7));
+		// r - 1 is the largest value
+		Fr t = -1;
+		local::ark::putInt(buf + 8, t);
+		CYBOZU_TEST_ASSERT(groth16::ark::deserializePublic(Y, buf, sizeof(g_arkPublic)));
+		CYBOZU_TEST_EQUAL(Y[0], t);
+		buf[8]++; // r
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserializePublic(Y, buf, sizeof(g_arkPublic)));
+		// no value
+		memset(buf, 0, 8);
+		CYBOZU_TEST_ASSERT(groth16::ark::deserializePublic(Y, buf, 8));
+		CYBOZU_TEST_ASSERT(Y.empty());
+		buf[7] = 0x80; // a large number
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserializePublic(Y, buf, sizeof(g_arkPublic)));
+	}
+	const struct {
+		bool compressed;
+		const uint8_t *vk;
+		size_t vkSize;
+		const uint8_t *proof;
+		size_t proofSize;
+		const uint8_t *zero1;
+		size_t zero1Size;
+		const uint8_t *zero2;
+		size_t zero2Size;
+	} tbl[] = {
+		{ true, g_arkVk, sizeof(g_arkVk), g_arkProof, sizeof(g_arkProof), g_arkZeroG1, sizeof(g_arkZeroG1), g_arkZeroG2, sizeof(g_arkZeroG2) },
+		{ false, g_arkVkUncompressed, sizeof(g_arkVkUncompressed), g_arkProofUncompressed, sizeof(g_arkProofUncompressed),
+			g_arkZeroG1Uncompressed, sizeof(g_arkZeroG1Uncompressed), g_arkZeroG2Uncompressed, sizeof(g_arkZeroG2Uncompressed) },
+	};
+	groth16::VerifyingKey vks[2];
+	groth16::Proof proofs[2];
+	for (size_t i = 0; i < 2; i++) {
+		const bool compressed = tbl[i].compressed;
+		groth16::VerifyingKey& vk = vks[i];
+		groth16::Proof& proof = proofs[i];
+		const size_t vkSize = tbl[i].vkSize;
+		const size_t proofSize = tbl[i].proofSize;
+		// the proof of arkworks is valid
+		CYBOZU_TEST_ASSERT(groth16::ark::deserialize(vk, tbl[i].vk, vkSize, compressed));
+		CYBOZU_TEST_EQUAL(vk.numPublic(), 2u);
+		CYBOZU_TEST_ASSERT(groth16::ark::deserialize(proof, tbl[i].proof, proofSize, compressed));
+		CYBOZU_TEST_ASSERT(vk.verify(proof, X));
+		{
+			std::vector<Fr> Y = X;
+			Y[0] += 1;
+			CYBOZU_TEST_ASSERT(!vk.verify(proof, Y));
+		}
+		// the same bytes as arkworks
+		std::vector<uint8_t> buf(vkSize + 1);
+		CYBOZU_TEST_EQUAL(groth16::ark::getSerializedSize(vk, compressed), vkSize);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(0, 0, vk, compressed), vkSize);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(buf.data(), vkSize - 1, vk, compressed), 0u);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(buf.data(), buf.size(), vk, compressed), vkSize);
+		CYBOZU_TEST_EQUAL_ARRAY(buf.data(), tbl[i].vk, vkSize);
+		CYBOZU_TEST_EQUAL(groth16::ark::getSerializedSize(groth16::Proof(), compressed), proofSize);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(buf.data(), proofSize - 1, proof, compressed), 0u);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(buf.data(), buf.size(), proof, compressed), proofSize);
+		CYBOZU_TEST_EQUAL_ARRAY(buf.data(), tbl[i].proof, proofSize);
+		// bad sizes and the other mode
+		groth16::VerifyingKey vk2;
+		groth16::Proof proof2;
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(vk2, tbl[i].vk, vkSize - 1, compressed));
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(vk2, tbl[i].vk, vkSize, !compressed));
+		CYBOZU_TEST_ASSERT(vk2.IC.empty());
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(proof2, tbl[i].proof, proofSize - 1, compressed));
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(proof2, tbl[i].proof, proofSize, !compressed));
+		memcpy(buf.data(), tbl[i].vk, vkSize);
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(vk2, buf.data(), vkSize + 1, compressed));
+		memcpy(buf.data(), tbl[i].proof, proofSize);
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(proof2, buf.data(), proofSize + 1, compressed));
+		// a broken byte: the proof is rejected or is not valid
+		for (size_t j = 0; j < proofSize; j++) {
+			buf[j] ^= 1;
+			CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(proof2, buf.data(), proofSize, compressed) || !vk.verify(proof2, X));
+			buf[j] ^= 1;
+		}
+		// the zero points of the proof are rejected
+		memcpy(buf.data(), tbl[i].zero1, tbl[i].zero1Size);
+		CYBOZU_TEST_ASSERT(!groth16::ark::deserialize(proof2, buf.data(), proofSize, compressed));
+		// the point at infinity
+		G1 P;
+		G2 Q;
+		uint8_t pb[BASE_BYTE * 4];
+		P.clear();
+		Q.clear();
+		CYBOZU_TEST_EQUAL(local::ark::pointSize(&P, compressed), tbl[i].zero1Size);
+		CYBOZU_TEST_EQUAL(local::ark::pointSize(&Q, compressed), tbl[i].zero2Size);
+		local::ark::putPoint(pb, P, compressed);
+		CYBOZU_TEST_EQUAL_ARRAY(pb, tbl[i].zero1, tbl[i].zero1Size);
+		local::ark::putPoint(pb, Q, compressed);
+		CYBOZU_TEST_EQUAL_ARRAY(pb, tbl[i].zero2, tbl[i].zero2Size);
+		mcl::hashAndMapToG2(Q, "abc", 3);
+		CYBOZU_TEST_ASSERT(local::ark::getPoint(Q, tbl[i].zero2, compressed));
+		CYBOZU_TEST_ASSERT(Q.isZero());
+		// the other bytes of the point at infinity must be zero
+		pb[1] = 1;
+		CYBOZU_TEST_ASSERT(!local::ark::getPoint(Q, pb, compressed));
+	}
+	// IC which is not normalized (and a zero point in it)
+	for (int compressed = 0; compressed < 2; compressed++) {
+		groth16::VerifyingKey vk = vks[0];
+		vk.IC.push_back(vk.IC[0]);
+		vk.IC.back().clear();
+		std::string expected(groth16::ark::getSerializedSize(vk, compressed != 0), 0);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(&expected[0], expected.size(), vk, compressed != 0), expected.size());
+		for (size_t i = 0; i < vk.IC.size(); i++) {
+			G1 P;
+			G1::dbl(P, vk.IC[i]);
+			vk.IC[i] += P;
+			vk.IC[i] -= P;
+		}
+		CYBOZU_TEST_ASSERT(!vk.IC[0].isNormalized());
+		std::string str(expected.size(), 0);
+		CYBOZU_TEST_EQUAL(groth16::ark::serialize(&str[0], str.size(), vk, compressed != 0), str.size());
+		CYBOZU_TEST_ASSERT(str == expected);
+		groth16::VerifyingKey vk2;
+		CYBOZU_TEST_ASSERT(groth16::ark::deserialize(vk2, str.data(), str.size(), compressed != 0));
+		CYBOZU_TEST_ASSERT(sameKey(vk, vk2));
+	}
+	// the two modes are the same key and the same proof
+	CYBOZU_TEST_ASSERT(sameKey(vks[0], vks[1]));
+	CYBOZU_TEST_ASSERT(proofs[0].A == proofs[1].A && proofs[0].B == proofs[1].B && proofs[0].C == proofs[1].C);
+	// points
+	{
+		G1 P;
+		G2 Q;
+		P.clear();
+		Q.clear();
+		arkPointTest(P);
+		arkPointTest(Q);
+		for (int i = 0; i < 50; i++) {
+			mcl::hashAndMapToG1(P, &i, sizeof(i));
+			mcl::hashAndMapToG2(Q, &i, sizeof(i));
+			arkPointTest(P);
+			arkPointTest(Q);
+		}
+		// x >= p
+		uint8_t buf[BASE_BYTE * 4];
+		memset(buf, 0xff, sizeof(buf));
+#if MZKP_CURVE == 3
+		buf[0] = 0x9f;
+#else
+		buf[BASE_BYTE - 1] = 0x3f;
+#endif
+		CYBOZU_TEST_ASSERT(!local::ark::getPoint(P, buf, true));
+		{
+			// uncompressed: x >= p, y >= p
+			mcl::hashAndMapToG1(P, "abc", 3);
+			local::ark::putPoint(buf, P, false);
+			G1 R;
+			CYBOZU_TEST_ASSERT(local::ark::getPoint(R, buf, false));
+			uint8_t save[BASE_BYTE * 2];
+			memcpy(save, buf, sizeof(save));
+			for (int i = 0; i < 2; i++) {
+				memcpy(buf, save, sizeof(save));
+				memset(buf + BASE_BYTE * i, 0xff, BASE_BYTE);
+#if MZKP_CURVE == 3
+				buf[BASE_BYTE * i] = 0x1f;
+#else
+				buf[BASE_BYTE * (i + 1) - 1] = 0x3f;
+#endif
+				CYBOZU_TEST_ASSERT(!local::ark::getPoint(R, buf, false));
+			}
+			// (x, y + 1) is not on the curve
+			memcpy(buf, save, sizeof(save));
+#if MZKP_CURVE == 3
+			buf[BASE_BYTE * 2 - 1] ^= 1;
+#else
+			buf[BASE_BYTE] ^= 1;
+#endif
+			CYBOZU_TEST_ASSERT(!local::ark::getPoint(R, buf, false));
+		}
+		// a point of the curve of G2 which is not in the group of the order r
+		int num = 0;
+		for (int i = 0; i < 20; i++) {
+			Fp2 x(i, 1), y, t;
+			Fp2::sqr(t, x);
+			t *= x;
+			t += G2::b_;
+			if (!Fp2::squareRoot(y, t)) continue;
+			bool b;
+			Q.set(&b, x, y, false);
+			CYBOZU_TEST_ASSERT(Q.isValid() || !Q.isValidOrder());
+			if (Q.isValidOrder()) continue;
+			num++;
+			for (int compressed = 0; compressed < 2; compressed++) {
+				local::ark::putPoint(buf, Q, compressed != 0);
+				G2 R;
+				CYBOZU_TEST_ASSERT(!local::ark::getPoint(R, buf, compressed != 0));
+			}
+			// x of no point
+			Fp2 x2(i, 2);
+			Fp2::sqr(t, x2);
+			t *= x2;
+			t += G2::b_;
+			if (Fp2::squareRoot(y, t)) continue;
+			Q.x = x2;
+			local::ark::putPoint(buf, Q, true);
+			G2 R;
+			CYBOZU_TEST_ASSERT(!local::ark::getPoint(R, buf, true));
+		}
+		CYBOZU_TEST_ASSERT(num > 0);
+	}
+	// a proof of mzkp and the key of snarkjs in the form of arkworks
+	{
+		Cubic c;
+		CYBOZU_TEST_ASSERT(c.load());
+		groth16::ProvingKey pk;
+		CYBOZU_TEST_ASSERT(pk.loadZkey(g_cubicZkey, sizeof(g_cubicZkey)));
+		std::vector<Fr> z;
+		CYBOZU_TEST_ASSERT(groth16::loadWitness(z, g_cubicWtns, sizeof(g_cubicWtns)));
+		groth16::Proof proof;
+		CYBOZU_TEST_ASSERT(proof.prove(pk, z));
+		const char *out = getenv("MZKP_GROTH16_ARK_OUT");
+		for (int compressed = 1; compressed >= 0; compressed--) {
+			std::string vkStr(groth16::ark::getSerializedSize(c.vk, compressed != 0), 0);
+			std::string proofStr(groth16::ark::getSerializedSize(groth16::Proof(), compressed != 0), 0);
+			CYBOZU_TEST_EQUAL(groth16::ark::serialize(&vkStr[0], vkStr.size(), c.vk, compressed != 0), vkStr.size());
+			CYBOZU_TEST_EQUAL(groth16::ark::serialize(&proofStr[0], proofStr.size(), proof, compressed != 0), proofStr.size());
+			groth16::VerifyingKey vk;
+			groth16::Proof p;
+			CYBOZU_TEST_ASSERT(groth16::ark::deserialize(vk, vkStr.data(), vkStr.size(), compressed != 0));
+			CYBOZU_TEST_ASSERT(sameKey(vk, c.vk));
+			CYBOZU_TEST_ASSERT(groth16::ark::deserialize(p, proofStr.data(), proofStr.size(), compressed != 0));
+			CYBOZU_TEST_ASSERT(vk.verify(p, c.X));
+			if (out) {
+				const std::string suf = compressed ? ".bin" : "_u.bin";
+				CYBOZU_TEST_ASSERT(writeFile(std::string(out) + "_vk" + suf, vkStr));
+				CYBOZU_TEST_ASSERT(writeFile(std::string(out) + "_proof" + suf, proofStr));
+			}
+		}
+		if (out) {
+			std::string s(groth16::ark::serializePublic(0, 0, c.X.data(), c.X.size()), 0);
+			CYBOZU_TEST_EQUAL(groth16::ark::serializePublic(&s[0], s.size(), c.X.data(), c.X.size()), s.size());
+			CYBOZU_TEST_ASSERT(writeFile(std::string(out) + "_public.bin", s));
+		}
+	}
+}
+
+#if MZKP_CURVE == 1
+// the same text as snarkjs zkey export soliditycalldata
+CYBOZU_TEST_AUTO(solidityCalldata)
+{
+	Cubic c;
+	CYBOZU_TEST_ASSERT(c.load());
+	CYBOZU_TEST_EQUAL(c.proof.getSolidityCalldata(c.X) + "\n", g_cubicSolidityCalldata);
+	CYBOZU_TEST_EQUAL(c.proof.getSolidityCalldata(c.X.data(), c.X.size()) + "\n", g_cubicSolidityCalldata);
+	// no public signal
+	const std::string s = c.proof.getSolidityCalldata(0, 0);
+	const std::string all = g_cubicSolidityCalldata;
+	const size_t pos = all.rfind('[');
+	CYBOZU_TEST_EQUAL(s, all.substr(0, pos) + "[]");
+	// r - 1
+	const Fr t = -1;
+	const std::string s1 = c.proof.getSolidityCalldata(&t, 1);
+	CYBOZU_TEST_EQUAL(s1, all.substr(0, pos) + "[\"0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000\"]");
+}
+#endif
 
 /*
 	prove the witness of snarkjs and verify the proof :

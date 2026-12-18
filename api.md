@@ -221,6 +221,19 @@ See [readme.md](readme.md#groth16) for an example of the prover and the verifier
 - The public signals are z[1], ..., z[numPublic] (the public outputs and then the public inputs of Circom).
 - `setJson` / `getJson` of `VerifyingKey` and `Proof`, and `setPublicJson` / `getPublicJson` are for verification_key.json, proof.json and public.json of snarkjs. The set functions take `std::string_view` or a pair of a pointer and a size.
 - `serialize` / `deserialize` of `VerifyingKey` and `Proof` are the compact binary form of mzkp.
+- The namespace `groth16::ark` is the form of [arkworks](https://github.com/arkworks-rs/groth16) (ark-groth16 with ark-serialize 0.5): `ark::serialize(buf, maxBufSize, x, compressed)` / `ark::deserialize(x, buf, bufSize, compressed)` for `x` of `VerifyingKey` (`ark_groth16::VerifyingKey`) or `Proof` (`ark_groth16::Proof`), and `ark::serializePublic` / `ark::deserializePublic` for `Vec<Fr>` of the public inputs. `compressed` is true for `serialize_compressed` (default) and false for `serialize_uncompressed`. A proof of mzkp is verified by arkworks and a proof of arkworks by mzkp. The proving key of arkworks is not supported.
+- `proof.getSolidityCalldata(X)` (bn254 only) is the arguments of `verifyProof` of the Solidity verifier of snarkjs for the public signals `X`: the same text as `snarkjs zkey export soliditycalldata`.
+
+```cpp
+// verify a proof of arkworks
+groth16::VerifyingKey vk;
+groth16::Proof proof;
+std::vector<mcl::Fr> X;
+groth16::ark::deserialize(vk, vkBuf, vkSize); // vk.serialize_compressed(&mut vkBuf) of arkworks
+groth16::ark::deserialize(proof, proofBuf, proofSize);
+groth16::ark::deserializePublic(X, publicBuf, publicSize); // the bytes of Vec<Fr>
+bool ok = vk.verify(proof, X);
+```
 
 The setup with a random trapdoor (for tests and benchmarks, see `groth16::Toxic`: there is no MPC ceremony):
 
@@ -482,6 +495,15 @@ if (mzkpGroth16SetupFromR1cs(&pk, &vk, "circuit.r1cs")) {
 - `mzkpGroth16GetProofJson(buf, maxBufSize, proof)`: proof.json of snarkjs / rapidsnark. It writes the text with the terminating NUL and returns its length (without the NUL). It returns 0 if `maxBufSize` <= the length. If `buf` is NULL, it only returns the length. `mzkpGroth16GetVkJson` and `mzkpGroth16GetPublicJson` follow the same rule.
 - `mzkpGroth16SetProofJson(proof, str, size)`: it returns 1 if success, 0 if `str[0 .. size)` is not the form of proof.json or a point is not valid.
 - `mzkpGroth16GetPublicJson(buf, maxBufSize, X, n)`, `mzkpGroth16SetPublicJson(X, n, str, size)`: public.json of snarkjs, an array of the decimal strings of the public signals such as `["35", "5"]`. Set reads the n values to `X` and returns 1 if success, 0 if the text is not such an array of n values.
+- `mzkpGroth16GetSolidityCalldata(buf, maxBufSize, proof, X, n)`: the arguments of `verifyProof` of the Solidity verifier of snarkjs (the same text as `snarkjs zkey export soliditycalldata`). It follows the rule of `mzkpGroth16GetProofJson`. bn254 only: it always returns 0 for BLS12-381.
+
+#### arkworks
+
+The form of ark-groth16 with ark-serialize 0.5. `compressed` is 1 for `serialize_compressed` and 0 for `serialize_uncompressed`. The serialize functions return the written size if success else 0, and only the size if `buf` is NULL.
+
+- `mzkpGroth16SerializeProofArk(buf, maxBufSize, proof, compressed)`, `mzkpGroth16DeserializeProofArk(proof, buf, bufSize, compressed)`: `ark_groth16::Proof`, 128 / 256 bytes (compressed / uncompressed) for bn254 and 192 / 384 bytes for BLS12-381. Deserialize returns 1 if success else 0 (the proof is not changed).
+- `mzkpGroth16SerializeVkArk(buf, maxBufSize, vk, compressed)`, `mzkpGroth16DeserializeVkArk(buf, bufSize, compressed)`: `ark_groth16::VerifyingKey`. Deserialize returns NULL if the data is broken.
+- `mzkpGroth16SerializePublicArk(buf, maxBufSize, X, n)`, `mzkpGroth16DeserializePublicArk(X, n, buf, bufSize)`: `Vec<Fr>` of the public inputs (8 + 32 n bytes, the same for the two modes). Deserialize returns 1 if the data has n values.
 
 ## Samples
 

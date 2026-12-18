@@ -29,6 +29,7 @@ snarkjs groth16 setup cubic.r1cs pot.ptau cubic_0.zkey  (pot.ptau: any Powers of
 snarkjs zkey contribute cubic_0.zkey cubic.zkey --name=test -e=mzkp-test
 snarkjs groth16 prove cubic.zkey w.wtns proof.json public.json
 snarkjs zkey export verificationkey cubic.zkey verification_key.json
+snarkjs zkey export soliditycalldata public.json proof.json > calldata.txt  (BN254 only: g_cubicSolidityCalldata is written if the file exists)
 
 BLS12-381: circom ... --prime bls12381, and pot.ptau is made by
 snarkjs powersoftau new bls12-381 4 pot0.ptau
@@ -58,5 +59,8 @@ def main():
 		putBin(name, open(os.path.join(d, file), 'rb').read())
 	for name, file in [('g_cubicProofJson', 'proof.json'), ('g_cubicPublicJson', 'public.json'), ('g_cubicVkJson', 'verification_key.json')]:
 		putStr(name, open(os.path.join(d, file)).read().rstrip('\n'))
+	path = os.path.join(d, 'calldata.txt')
+	if os.path.exists(path):
+		putStr('g_cubicSolidityCalldata', open(path).read().rstrip('\n'))
 
 main()

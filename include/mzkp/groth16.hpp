@@ -2,6 +2,7 @@
 /**
 	@file
 	@brief Groth16 compatible with snarkjs / rapidsnark: the keys of a .zkey file, the prover, the verifier and setup for tests
+	The namespace ark reads and writes the proofs and the verifying keys in the form of arkworks (ark-groth16), and getSolidityCalldata writes a proof for the Solidity verifier of snarkjs.
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -386,6 +387,207 @@ struct FixedBaseTable {
 	}
 };
 
+namespace ark {
+
+/*
+	the elements of ark-serialize 0.5 (arkworks). Fr is little endian for the two curves.
+	BN254: the generic form of a short Weierstrass curve. Fp is little endian, Fp2 is (a, b), and the top two bits of the last byte are the flags:
+	0x80 if y > -y, 0x40 for the point at infinity (the other bits are zero). compressed: x with the flags, uncompressed: x and y with the flags
+	y > -y is the order of the integers of [0, p) for Fp, and that of (b, a) for Fp2
+	BLS12-381: see "Ethereum serialization mode for BLS12-381" of mcl/api.md.
+	uncompressed: x and y of that form without the flags, and the first byte is 0x40 for the point at infinity
+*/
+inline size_t byteSize(const mcl::Fr*) { return FIELD_BYTE; }
+inline size_t byteSize(const mcl::Fp*) { return BASE_BYTE; }
+inline size_t byteSize(const mcl::Fp2*) { return BASE_BYTE * 2; }
+
+// out[n] = x by little endian (n = byteSize)
+template<class F>
+inline void putInt(uint8_t *out, const F& x)
+{
+	const size_t n = byteSize(static_cast<const F*>(0));
+	const size_t m = x.getLittleEndian(out, n);
+	memset(out + m, 0, n - m);
+}
+
+// return false if in[n] >= the modulus
+template<class F>
+inline bool getInt(F& x, const uint8_t *in)
+{
+	bool b;
+	x.setArray(&b, in, byteSize(static_cast<const F*>(0)));
+	return b;
+}
+
+// the subgroup of the order r (G1 of BN254 is the whole curve)
+inline bool isValidOrder(const mcl::G1& P)
+{
+#if MZKP_CURVE == 3
+	return P.isValidOrder();
+#else
+	(void)P;
+	return true;
+#endif
+}
+inline bool isValidOrder(const mcl::G2& P) { return P.isValidOrder(); }
+
+template<class G>
+inline size_t pointSize(const G*, bool compressed)
+{
+	typedef decltype(G::x) F;
+	return byteSize(static_cast<const F*>(0)) * (compressed ? 1 : 2);
+}
+
+#if MZKP_CURVE == 3
+
+// out[pointSize] = P
+template<class G>
+inline void putPoint(uint8_t *out, const G& P, bool compressed)
+{
+	const size_t n = pointSize(&P, compressed);
+	if (compressed) {
+		P.serialize(out, n);
+		return;
+	}
+	// mcl has no uncompressed form of Zcash
+	if (P.isZero()) {
+		memset(out, 0, n);
+		out[0] = 0x40;
+		return;
+	}
+	G Q = P;
+	Q.normalize();
+	Q.x.serialize(out, n / 2);
+	Q.y.serialize(out + n / 2, n / 2);
+}
+
+// return false if in[pointSize] is not the form of compressed or the point is not in the group of the order r
+template<class G>
+inline bool getPoint(G& P, const uint8_t *in, bool compressed)
+{
+	typedef decltype(G::x) F;
+	const size_t n = pointSize(&P, compressed);
+	if (compressed) {
+		G Q;
+		if (Q.deserialize(in, n) != n || !isValidOrder(Q)) return false;
+		P = Q;
+		return true;
+	}
+	if (in[0] & 0xe0) {
+		if (in[0] != 0x40) return false;
+		for (size_t i = 1; i < n; i++) {
+			if (in[i]) return false;
+		}
+		P.clear();
+		return true;
+	}
+	F x, y;
+	if (x.deserialize(in, n / 2) != n / 2 || y.deserialize(in + n / 2, n / 2) != n / 2) return false;
+	bool b;
+	G Q;
+	Q.set(&b, x, y);
+	if (!b || !isValidOrder(Q)) return false;
+	P = Q;
+	return true;
+}
+
+#else
+
+inline void put(uint8_t *out, const mcl::Fp& x) { putInt(out, x); }
+inline void put(uint8_t *out, const mcl::Fp2& x)
+{
+	put(out, x.a);
+	put(out + BASE_BYTE, x.b);
+}
+inline bool get(mcl::Fp& x, const uint8_t *in) { return getInt(x, in); }
+inline bool get(mcl::Fp2& x, const uint8_t *in) { return get(x.a, in) && get(x.b, in + BASE_BYTE); }
+
+// y > -y
+inline bool isLarger(const mcl::Fp& y) { return y.isNegative(); }
+inline bool isLarger(const mcl::Fp2& y) { return y.b.isZero() ? y.a.isNegative() : y.b.isNegative(); }
+
+// out[pointSize] = P
+template<class G>
+inline void putPoint(uint8_t *out, const G& P, bool compressed)
+{
+	const size_t n = pointSize(&P, compressed);
+	uint8_t flag = 0x40;
+	if (P.isZero()) {
+		memset(out, 0, n);
+	} else {
+		G Q = P;
+		Q.normalize();
+		put(out, Q.x);
+		if (!compressed) put(out + n / 2, Q.y);
+		flag = isLarger(Q.y) ? 0x80 : 0;
+	}
+	out[n - 1] |= flag;
+}
+
+// return false if in[pointSize] is not the form of compressed or the point is not in the group of the order r
+template<class G>
+inline bool getPoint(G& P, const uint8_t *in, bool compressed)
+{
+	typedef decltype(G::x) F;
+	const size_t n = pointSize(&P, compressed);
+	uint8_t buf[BASE_BYTE * 4];
+	memcpy(buf, in, n);
+	const uint8_t flag = buf[n - 1] & 0xc0;
+	buf[n - 1] &= 0x3f;
+	if (flag == 0xc0) return false;
+	if (flag == 0x40) {
+		for (size_t i = 0; i < n; i++) {
+			if (buf[i]) return false;
+		}
+		P.clear();
+		return true;
+	}
+	F x, y;
+	if (!get(x, buf)) return false;
+	if (compressed) {
+		// y^2 = x^3 + b
+		const bool larger = flag == 0x80;
+		F t;
+		F::sqr(t, x);
+		t *= x;
+		t += G::b_;
+		if (!F::squareRoot(y, t)) return false;
+		if (isLarger(y) != larger) {
+			F::neg(y, y);
+			if (isLarger(y) != larger) return false; // y = 0
+		}
+	} else {
+		// the flag of y > -y is not checked as arkworks
+		if (!get(y, buf + n / 2)) return false;
+	}
+	bool b;
+	G Q;
+	Q.set(&b, x, y);
+	if (!b || !isValidOrder(Q)) return false;
+	P = Q;
+	return true;
+}
+
+#endif
+
+template<class G>
+inline void writePoint(Writer& w, const G& P, bool compressed)
+{
+	uint8_t t[BASE_BYTE * 4];
+	putPoint(t, P, compressed);
+	w.write(t, pointSize(&P, compressed));
+}
+
+template<class G>
+inline void readPoint(Reader& r, G& P, bool compressed)
+{
+	uint8_t t[BASE_BYTE * 4];
+	if (!r.read(t, pointSize(&P, compressed))) return;
+	if (!getPoint(P, t, compressed)) r.fail();
+}
+
+} // mzkp::local::ark
+
 } // mzkp::local
 
 namespace groth16 {
@@ -673,6 +875,55 @@ struct Proof {
 		if (!r.isEnd() || !isValid()) return false;
 		return true;
 	}
+#if MZKP_CURVE == 1
+	/*
+		the arguments of verifyProof of the Solidity verifier of snarkjs (BN254 only) for the public signals X[n]:
+		the same text as snarkjs zkey export soliditycalldata (snarkjs generatecall)
+		["0x..", "0x.."],[["0x..", "0x.."],["0x..", "0x.."]],["0x..", "0x.."],["0x..","0x.."]
+		These are (A.x, A.y), ((B.x.b, B.x.a), (B.y.b, B.y.a)), (C.x, C.y) and X, and each value is 64 hexadecimal digits.
+		The proof must be valid.
+	*/
+	std::string getSolidityCalldata(const mcl::Fr *X, size_t n) const
+	{
+		std::string s;
+		s.reserve((n + 8) * 70 + 16);
+		auto put = [&s](const auto& x) {
+			const std::string h = x.getStr(16);
+			s += "\"0x";
+			s.append(64 - h.size(), '0');
+			s += h;
+			s += '"';
+		};
+		auto pair = [&](const mcl::Fp& x, const mcl::Fp& y) {
+			s += '[';
+			put(x);
+			s += ", ";
+			put(y);
+			s += ']';
+		};
+		G1 P = A;
+		P.normalize();
+		pair(P.x, P.y);
+		s += ",[";
+		G2 Q = B;
+		Q.normalize();
+		pair(Q.x.b, Q.x.a);
+		s += ',';
+		pair(Q.y.b, Q.y.a);
+		s += "],";
+		P = C;
+		P.normalize();
+		pair(P.x, P.y);
+		s += ",[";
+		for (size_t i = 0; i < n; i++) {
+			if (i > 0) s += ',';
+			put(X[i]);
+		}
+		s += ']';
+		return s;
+	}
+	std::string getSolidityCalldata(const std::vector<mcl::Fr>& X) const { return getSolidityCalldata(X.data(), X.size()); }
+#endif
 	/*
 		make the proof of the wires z[n] (n = pk.numVars, z[0] = 1, the order of the .wtns file) with random r and s
 		return false if n or z[0] is wrong, or the random source of the OS fails
@@ -1033,6 +1284,111 @@ struct VerifyingKey {
 		return verify(proof, X.data(), X.size());
 	}
 };
+
+/*
+	the form of arkworks (ark-groth16 with ark-serialize 0.5): a proof of mzkp is verified by arkworks and a proof of arkworks by mzkp
+	compressed: true for serialize_compressed, false for serialize_uncompressed. See local::ark for the form of the points.
+	serialize: return the written size, 0 if error. buf = 0: only the size
+	deserialize: return true if success (the output is not changed if false). All of buf[0, bufSize) must be used.
+*/
+namespace ark {
+
+// ark_groth16::Proof (a, b, c): 4 BASE_BYTE if compressed else 8 BASE_BYTE
+inline size_t getSerializedSize(const Proof&, bool compressed = true) { return BASE_BYTE * (compressed ? 4 : 8); }
+inline size_t serialize(void *buf, size_t maxBufSize, const Proof& proof, bool compressed = true)
+{
+	local::Writer w(buf, maxBufSize);
+	local::ark::writePoint(w, proof.A, compressed);
+	local::ark::writePoint(w, proof.B, compressed);
+	local::ark::writePoint(w, proof.C, compressed);
+	return w.ok ? w.pos : 0;
+}
+inline bool deserialize(Proof& proof, const void *buf, size_t bufSize, bool compressed = true)
+{
+	local::Reader r(buf, bufSize);
+	Proof p;
+	local::ark::readPoint(r, p.A, compressed);
+	local::ark::readPoint(r, p.B, compressed);
+	local::ark::readPoint(r, p.C, compressed);
+	if (!r.isEnd() || !p.isValid()) return false;
+	proof = p;
+	return true;
+}
+
+// ark_groth16::VerifyingKey (alpha_g1, beta_g2, gamma_g2, delta_g2 and gamma_abc_g1 = IC with the number of 8 bytes)
+inline size_t getSerializedSize(const VerifyingKey& vk, bool compressed = true)
+{
+	return (BASE_BYTE * 7 + BASE_BYTE * vk.IC.size()) * (compressed ? 1 : 2) + 8;
+}
+inline size_t serialize(void *buf, size_t maxBufSize, const VerifyingKey& vk, bool compressed = true)
+{
+	local::Writer w(buf, maxBufSize);
+	local::ark::writePoint(w, vk.alpha1, compressed);
+	local::ark::writePoint(w, vk.beta2, compressed);
+	local::ark::writePoint(w, vk.gamma2, compressed);
+	local::ark::writePoint(w, vk.delta2, compressed);
+	w.writeU64(vk.IC.size());
+	// the points are assumed to be normalized (it works even if they are not, but slower)
+	for (size_t i = 0; i < vk.IC.size(); i++) local::ark::writePoint(w, vk.IC[i], compressed);
+	return w.ok ? w.pos : 0;
+}
+inline bool deserialize(VerifyingKey& vk, const void *buf, size_t bufSize, bool compressed = true)
+{
+	typedef mcl::G1 G1;
+	typedef mcl::G2 G2;
+	local::Reader r(buf, bufSize);
+	G1 a;
+	G2 b, g, d;
+	local::ark::readPoint(r, a, compressed);
+	local::ark::readPoint(r, b, compressed);
+	local::ark::readPoint(r, g, compressed);
+	local::ark::readPoint(r, d, compressed);
+	const uint64_t n = r.readU64();
+	const size_t g1Size = local::ark::pointSize(&a, compressed);
+	if (!r.ok || n == 0 || r.remain() % g1Size != 0 || n != r.remain() / g1Size) return false;
+	if (a.isZero() || b.isZero() || g.isZero() || d.isZero()) return false;
+	std::vector<G1> ic(n);
+	for (size_t i = 0; i < n; i++) local::ark::readPoint(r, ic[i], compressed);
+	if (!r.isEnd()) return false;
+	vk.alpha1 = a;
+	vk.beta2 = b;
+	vk.gamma2 = g;
+	vk.delta2 = d;
+	vk.IC.swap(ic);
+	vk.update();
+	return true;
+}
+
+/*
+	the public inputs: Vec<Fr> (the number n of 8 bytes and n values of FIELD_BYTE bytes, little endian)
+	the bytes are the same for serialize_compressed and serialize_uncompressed
+*/
+inline size_t serializePublic(void *buf, size_t maxBufSize, const mcl::Fr *X, size_t n)
+{
+	local::Writer w(buf, maxBufSize);
+	w.writeU64(n);
+	for (size_t i = 0; i < n; i++) {
+		uint8_t t[FIELD_BYTE];
+		local::ark::putInt(t, X[i]);
+		w.write(t, sizeof(t));
+	}
+	return w.ok ? w.pos : 0;
+}
+// the values must be less than r
+inline bool deserializePublic(std::vector<mcl::Fr>& X, const void *buf, size_t bufSize)
+{
+	local::Reader r(buf, bufSize);
+	const uint64_t n = r.readU64();
+	if (!r.ok || r.remain() % FIELD_BYTE != 0 || n != r.remain() / FIELD_BYTE) return false;
+	std::vector<mcl::Fr> v(n);
+	for (size_t i = 0; i < n; i++) {
+		if (!local::ark::getInt(v[i], r.buf + r.pos + i * FIELD_BYTE)) return false;
+	}
+	X.swap(v);
+	return true;
+}
+
+} // mzkp::groth16::ark
 
 /*
 	the trapdoor of setup. The one who knows it can make a proof of a false statement,

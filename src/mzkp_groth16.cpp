@@ -311,3 +311,56 @@ int mzkpGroth16SetPublicJson(mclBnFr *X, mclSize n, const char *str, mclSize siz
 		return 1;
 	});
 }
+
+mclSize mzkpGroth16GetSolidityCalldata(char *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof, const mclBnFr *X, mclSize n)
+{
+#if MZKP_CURVE == 1
+	return guard<mclSize>(0, [&]() { return copyStr(buf, maxBufSize, cast(proof)->getSolidityCalldata(cast(X), n)); });
+#else
+	(void)buf;
+	(void)maxBufSize;
+	(void)proof;
+	(void)X;
+	(void)n;
+	return 0;
+#endif
+}
+
+mclSize mzkpGroth16SerializeProofArk(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof, int compressed)
+{
+	return guard<mclSize>(0, [&]() { return mzkp::groth16::ark::serialize(buf, maxBufSize, *cast(proof), compressed != 0); });
+}
+
+int mzkpGroth16DeserializeProofArk(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize, int compressed)
+{
+	if (buf == 0) return 0;
+	return guard<int>(0, [&]() { return mzkp::groth16::ark::deserialize(*cast(proof), buf, bufSize, compressed != 0) ? 1 : 0; });
+}
+
+mclSize mzkpGroth16SerializeVkArk(void *buf, mclSize maxBufSize, const mzkpGroth16Vk *vk, int compressed)
+{
+	return guard<mclSize>(0, [&]() { return mzkp::groth16::ark::serialize(buf, maxBufSize, vk->vk, compressed != 0); });
+}
+
+mzkpGroth16Vk *mzkpGroth16DeserializeVkArk(const void *buf, mclSize bufSize, int compressed)
+{
+	if (buf == 0) return 0;
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& vk) { return mzkp::groth16::ark::deserialize(vk.vk, buf, bufSize, compressed != 0); });
+}
+
+mclSize mzkpGroth16SerializePublicArk(void *buf, mclSize maxBufSize, const mclBnFr *X, mclSize n)
+{
+	return guard<mclSize>(0, [&]() { return mzkp::groth16::ark::serializePublic(buf, maxBufSize, cast(X), n); });
+}
+
+int mzkpGroth16DeserializePublicArk(mclBnFr *X, mclSize n, const void *buf, mclSize bufSize)
+{
+	if (buf == 0) return 0;
+	return guard<int>(0, [&]() {
+		std::vector<Fr> v;
+		if (!mzkp::groth16::ark::deserializePublic(v, buf, bufSize) || v.size() != n) return 0;
+		Fr *out = cast(X);
+		for (size_t i = 0; i < n; i++) out[i] = v[i];
+		return 1;
+	});
+}

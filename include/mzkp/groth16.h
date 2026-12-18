@@ -86,6 +86,24 @@ MCL_DLL_API int mzkpGroth16SetProofJson(mzkpGroth16Proof *proof, const char *str
 MCL_DLL_API mclSize mzkpGroth16GetPublicJson(char *buf, mclSize maxBufSize, const mclBnFr *X, mclSize n);
 MCL_DLL_API int mzkpGroth16SetPublicJson(mclBnFr *X, mclSize n, const char *str, mclSize size);
 
+// the arguments of verifyProof of the Solidity verifier of snarkjs (the same text as snarkjs zkey export soliditycalldata)
+// return the length if success else 0 (the rule of mzkpGroth16GetProofJson). BN254 only (always 0 for BLS12-381)
+MCL_DLL_API mclSize mzkpGroth16GetSolidityCalldata(char *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof, const mclBnFr *X, mclSize n);
+
+// the form of arkworks (ark-groth16 with ark-serialize 0.5)
+// compressed: 1 for serialize_compressed, 0 for serialize_uncompressed
+// serialize: return the written size if success else 0. If buf is NULL, it only returns the size.
+// deserialize: return 1 (or the key) if success else 0 (NULL). bufSize must be the size of the data
+// Proof: ark_groth16::Proof (4 or 8 times the size of Fp)
+MCL_DLL_API mclSize mzkpGroth16SerializeProofArk(void *buf, mclSize maxBufSize, const mzkpGroth16Proof *proof, int compressed);
+MCL_DLL_API int mzkpGroth16DeserializeProofArk(mzkpGroth16Proof *proof, const void *buf, mclSize bufSize, int compressed);
+// Vk: ark_groth16::VerifyingKey
+MCL_DLL_API mclSize mzkpGroth16SerializeVkArk(void *buf, mclSize maxBufSize, const mzkpGroth16Vk *vk, int compressed);
+MCL_DLL_API mzkpGroth16Vk *mzkpGroth16DeserializeVkArk(const void *buf, mclSize bufSize, int compressed);
+// Public: Vec<Fr> (8 + 32 n bytes. the two modes are the same). deserialize: the data must have n values
+MCL_DLL_API mclSize mzkpGroth16SerializePublicArk(void *buf, mclSize maxBufSize, const mclBnFr *X, mclSize n);
+MCL_DLL_API int mzkpGroth16DeserializePublicArk(mclBnFr *X, mclSize n, const void *buf, mclSize bufSize);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

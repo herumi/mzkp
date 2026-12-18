@@ -13,3 +13,4 @@ __pycache__/
 obj*/
 lib*/
 bin*/
+misc/ark_groth16/target/

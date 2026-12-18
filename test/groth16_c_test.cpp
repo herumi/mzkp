@@ -13,6 +13,7 @@
 #else
 #include "groth16_test_data.hpp"
 #endif
+#include "groth16_test_data_ark.hpp"
 
 // the cubic circuit: y = x^3 + x + c, the public signals are (y, c) = (35, 5)
 static const mclSize NUM_WIRES = 6;
@@ -300,6 +301,83 @@ CYBOZU_TEST_AUTO(prove)
 	}
 	mzkpGroth16DestroyPk(pk);
 	mzkpGroth16DestroyVk(vk);
+}
+
+// the form of arkworks (the data of misc/ark_groth16)
+CYBOZU_TEST_AUTO(ark)
+{
+	mclBnFr X[NUM_PUBLIC];
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializePublicArk(X, NUM_PUBLIC, g_arkPublic, sizeof(g_arkPublic)), 1);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializePublicArk(X, NUM_PUBLIC + 1, g_arkPublic, sizeof(g_arkPublic)), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializePublicArk(X, NUM_PUBLIC, g_arkPublic, sizeof(g_arkPublic) - 1), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializePublicArk(X, NUM_PUBLIC, 0, sizeof(g_arkPublic)), 0);
+	uint8_t buf[2048];
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializePublicArk(0, 0, X, NUM_PUBLIC), sizeof(g_arkPublic));
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializePublicArk(buf, sizeof(g_arkPublic) - 1, X, NUM_PUBLIC), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializePublicArk(buf, sizeof(buf), X, NUM_PUBLIC), sizeof(g_arkPublic));
+	CYBOZU_TEST_EQUAL_ARRAY(buf, g_arkPublic, sizeof(g_arkPublic));
+	const struct {
+		int compressed;
+		const uint8_t *vk;
+		mclSize vkSize;
+		const uint8_t *proof;
+		mclSize proofSize;
+	} tbl[] = {
+		{ 1, g_arkVk, sizeof(g_arkVk), g_arkProof, sizeof(g_arkProof) },
+		{ 0, g_arkVkUncompressed, sizeof(g_arkVkUncompressed), g_arkProofUncompressed, sizeof(g_arkProofUncompressed) },
+	};
+	for (size_t i = 0; i < 2; i++) {
+		const int compressed = tbl[i].compressed;
+		const mclSize vkSize = tbl[i].vkSize;
+		const mclSize proofSize = tbl[i].proofSize;
+		CYBOZU_TEST_ASSERT(vkSize < sizeof(buf));
+		mzkpGroth16Vk *vk = mzkpGroth16DeserializeVkArk(tbl[i].vk, vkSize, compressed);
+		CYBOZU_TEST_ASSERT(vk != 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16GetVkNumPublicSignals(vk), NUM_PUBLIC);
+		mzkpGroth16Proof proof;
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProofArk(&proof, tbl[i].proof, proofSize, compressed), 1);
+		// the proof of arkworks is valid
+		CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &proof, X, NUM_PUBLIC), 1);
+		// the same bytes as arkworks
+		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeVkArk(0, 0, vk, compressed), vkSize);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeVkArk(buf, vkSize - 1, vk, compressed), 0u);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeVkArk(buf, sizeof(buf), vk, compressed), vkSize);
+		CYBOZU_TEST_EQUAL_ARRAY(buf, tbl[i].vk, vkSize);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProofArk(0, 0, &proof, compressed), proofSize);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProofArk(buf, proofSize - 1, &proof, compressed), 0u);
+		CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProofArk(buf, sizeof(buf), &proof, compressed), proofSize);
+		CYBOZU_TEST_EQUAL_ARRAY(buf, tbl[i].proof, proofSize);
+		// errors: the proof is not changed
+		const mzkpGroth16Proof saved = proof;
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProofArk(&proof, tbl[i].proof, proofSize - 1, compressed), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProofArk(&proof, tbl[i].proof, proofSize, !compressed), 0);
+		CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProofArk(&proof, 0, proofSize, compressed), 0);
+		CYBOZU_TEST_ASSERT(mclBnG1_isEqual(&proof.A, &saved.A) && mclBnG2_isEqual(&proof.B, &saved.B) && mclBnG1_isEqual(&proof.C, &saved.C));
+		CYBOZU_TEST_ASSERT(mzkpGroth16DeserializeVkArk(tbl[i].vk, vkSize - 1, compressed) == 0);
+		CYBOZU_TEST_ASSERT(mzkpGroth16DeserializeVkArk(tbl[i].vk, vkSize, !compressed) == 0);
+		CYBOZU_TEST_ASSERT(mzkpGroth16DeserializeVkArk(0, vkSize, compressed) == 0);
+		mzkpGroth16DestroyVk(vk);
+	}
+}
+
+// the same text as snarkjs zkey export soliditycalldata (BN254 only)
+CYBOZU_TEST_AUTO(solidityCalldata)
+{
+	mzkpGroth16Proof proof;
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetProofJson(&proof, g_cubicProofJson, strlen(g_cubicProofJson)), 1);
+	mclBnFr X[NUM_PUBLIC];
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetPublicJson(X, NUM_PUBLIC, g_cubicPublicJson, strlen(g_cubicPublicJson)), 1);
+	char buf[2048];
+#if defined(MCL_FP_BIT) && MCL_FP_BIT == 384
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetSolidityCalldata(buf, sizeof(buf), &proof, X, NUM_PUBLIC), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetSolidityCalldata(0, 0, &proof, X, NUM_PUBLIC), 0u);
+#else
+	const mclSize len = strlen(g_cubicSolidityCalldata) - 1; // without the last LF
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetSolidityCalldata(0, 0, &proof, X, NUM_PUBLIC), len);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetSolidityCalldata(buf, len, &proof, X, NUM_PUBLIC), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetSolidityCalldata(buf, len + 1, &proof, X, NUM_PUBLIC), len);
+	CYBOZU_TEST_EQUAL(std::string(buf), std::string(g_cubicSolidityCalldata, len));
+#endif
 }
 
 CYBOZU_TEST_AUTO(setup)
