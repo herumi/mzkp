@@ -367,6 +367,43 @@ CYBOZU_TEST_AUTO(preimage)
 		DirectSNARKZ::VerifierKey vk;
 		CYBOZU_TEST_ASSERT(!DirectSNARKZ::setup(pk, vk, ppR, 4)); // not enough generators
 		CYBOZU_TEST_ASSERT(!ppR.setupRows(c, 11));
+		CYBOZU_TEST_ASSERT(!ppR.setupRows(c, 0));
+		CYBOZU_TEST_ASSERT(ppR.setupRows(c, 5));
+		CYBOZU_TEST_EQUAL(ppR.rowBits, 5u);
+		CYBOZU_TEST_EQUAL(pp.rowBits, 0u);
+		{
+			// the parameters of setupRows are saved and loaded with the short key
+			std::vector<uint8_t> buf(ppR.getSerializedByteSize());
+			CYBOZU_TEST_ASSERT(!buf.empty());
+			CYBOZU_TEST_EQUAL(ppR.serialize(buf.data(), buf.size()), buf.size());
+			DirectPublicParams ppL;
+			CYBOZU_TEST_ASSERT(ppL.deserialize(buf.data(), buf.size()));
+			CYBOZU_TEST_ASSERT(ppL == ppR);
+			CYBOZU_TEST_EQUAL(ppL.rowBits, 5u);
+			CYBOZU_TEST_EQUAL(ppL.ck.size(), 64u);
+			testCircuit<DirectSNARKZ>(c, ppL, "poseidon IPA (loaded key of rows)", true, 5);
+			CYBOZU_TEST_ASSERT(!DirectSNARKZ::setup(pk, vk, ppL, 4));
+			// the short key is not accepted as that of setup, and a wrong rowBits is rejected
+			DirectPublicParams ppB;
+			std::vector<uint8_t> bad = buf;
+			bad[8] = 4; // rowBits (little endian) : the key is too short
+			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
+			bad[8] = 0;
+			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
+			bad[8] = 11; // 2^rowBits is not less than the padded number of variables
+			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
+			bad = buf;
+			bad.erase(bad.begin() + 8, bad.begin() + 12);
+			bad[4] = 1; // VERSION without rowBits
+			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
+			// the format of the parameters of setup is not changed
+			std::vector<uint8_t> buf0(pp.getSerializedByteSize());
+			CYBOZU_TEST_EQUAL(pp.serialize(buf0.data(), buf0.size()), buf0.size());
+			CYBOZU_TEST_EQUAL(buf0[4], 1);
+			CYBOZU_TEST_ASSERT(ppB.deserialize(buf0.data(), buf0.size()));
+			CYBOZU_TEST_ASSERT(ppB == pp);
+			CYBOZU_TEST_EQUAL(ppB.rowBits, 0u);
+		}
 	}
 	DirectPublicParams ppK;
 	CYBOZU_TEST_ASSERT(setupKZG(ppK, c));

@@ -71,6 +71,12 @@ struct DirectPublicParamsT {
 	CommitmentKey<G> ck;
 	uint8_t digest[32]; // HASH_BIT bits
 	F digestF;
+	/*
+		0 : the key of setup / setupKZG (keySize(false) generators or more)
+		otherwise : the key of setupRows(rowBits), which has only rowKeySize(rowBits) generators
+		It is kept by serialize / deserialize.
+	*/
+	uint32_t rowBits = 0;
 
 	/*
 		setup from the circuit with the Pedersen commitment key
@@ -99,6 +105,7 @@ struct DirectPublicParamsT {
 	/*
 		setup for DirectSNARKZT with rowBits or more : the Pedersen key has only the generators of a row (2^-rowBits of the padded number of variables).
 		The other SNARKs can not use these parameters.
+		rowBits must be positive and 2^rowBits must be less than the padded number of variables.
 	*/
 	bool setupRows(const Circuit<F>& c, size_t rowBits)
 	{
@@ -120,6 +127,14 @@ struct DirectPublicParamsT {
 		R1CSShape<F> P;
 		shape.getPadded(P);
 		return preprocessing ? P.sparkSize() : P.numCons;
+	}
+	// the number of generators of the commitment key of setupRows(rowBits) (0 if rowBits is invalid for the shape)
+	size_t rowKeySize(size_t rowBits) const
+	{
+		const size_t numVarsP = local::nextPow2(shape.numVars);
+		if (rowBits == 0 || rowBits >= sizeof(size_t) * 8 || (size_t(1) << rowBits) >= numVarsP) return 0;
+		const size_t C = numVarsP >> rowBits;
+		return C < 4 ? 4 : C;
 	}
 	uint32_t numCons() const { return shape.numCons; }
 	uint32_t numVars() const { return shape.numVars; }
@@ -144,17 +159,18 @@ private:
 		} else {
 			if (!ck.setup("mzkp.direct.ck", n)) return false;
 		}
+		rowBits = 0;
 		computeDigest();
 		return true;
 	}
 	bool setupRowsKey(size_t rowBits)
 	{
 		if (shape.numCons == 0 || shape.numVars == 0) return false;
-		const size_t numVarsP = local::nextPow2(shape.numVars);
-		if (shape.numIO + 1 > numVarsP) return false;
-		if ((size_t(1) << rowBits) >= numVarsP) return false;
-		const size_t C = numVarsP >> rowBits;
-		if (!ck.setup("mzkp.direct.ck", C < 4 ? 4 : C)) return false;
+		if (shape.numIO + 1 > local::nextPow2(shape.numVars)) return false;
+		const size_t n = rowKeySize(rowBits);
+		if (n == 0) return false;
+		if (!ck.setup("mzkp.direct.ck", n)) return false;
+		this->rowBits = uint32_t(rowBits);
 		computeDigest();
 		return true;
 	}
@@ -175,15 +191,25 @@ public:
 	}
 	bool operator==(const DirectPublicParamsT& rhs) const
 	{
-		return shape == rhs.shape && ck == rhs.ck && memcmp(digest, rhs.digest, 32) == 0;
+		return shape == rhs.shape && ck == rhs.ck && rowBits == rhs.rowBits && memcmp(digest, rhs.digest, 32) == 0;
 	}
 	static constexpr uint32_t MAGIC = 0x7070646e; // "ndpp"
+	/*
+		VERSION : the parameters of setup / setupKZG (the format is not changed)
+		VERSION_ROWS : those of setupRows, which have rowBits after the version
+	*/
 	static constexpr uint32_t VERSION = 1;
+	static constexpr uint32_t VERSION_ROWS = 2;
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);
 		w.writeU32(MAGIC);
-		w.writeU32(VERSION);
+		if (rowBits == 0) {
+			w.writeU32(VERSION);
+		} else {
+			w.writeU32(VERSION_ROWS);
+			w.writeU32(rowBits);
+		}
 		shape.save(w);
 		ck.save(w);
 		w.write(digest, 32);
@@ -195,14 +221,26 @@ public:
 		DirectPublicParamsT t;
 		local::Reader r(buf, bufSize);
 		if (r.readU32() != MAGIC) return false;
-		if (r.readU32() != VERSION) return false;
+		const uint32_t ver = r.readU32();
+		if (ver == VERSION_ROWS) {
+			t.rowBits = r.readU32();
+			if (t.rowBits == 0) return false;
+		} else if (ver != VERSION) {
+			return false;
+		}
 		t.shape.load(r);
 		t.ck.load(r);
 		uint8_t d[32];
 		r.read(d, 32);
 		if (!r.isEnd()) return false;
 		if (t.shape.numIO + 1 > local::nextPow2(t.shape.numVars)) return false;
-		if (t.ck.size() < t.keySize(false)) return false;
+		// the length of the key is that of the way of the setup
+		if (t.rowBits == 0) {
+			if (t.ck.size() < t.keySize(false)) return false;
+		} else {
+			const size_t n = t.rowKeySize(t.rowBits);
+			if (n == 0 || t.ck.size() < n) return false;
+		}
 		t.computeDigest();
 		if (memcmp(d, t.digest, 32) != 0) return false;
 		*this = std::move(t);
