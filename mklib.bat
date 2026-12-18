@@ -44,9 +44,9 @@ if not exist %LIB_DIR% mkdir %LIB_DIR%
 if not exist bin%MZKP_DIR_SUF% mkdir bin%MZKP_DIR_SUF%
 del /q %MZKP_LIB% 2>nul
 rem the objects are the same as MZKP_OBJ of Makefile
-rem mzkp_common.cpp (mzkp/common.h) is in every library
-set MZKP_OBJ=%OBJ_DIR%\mzkp_common.obj
-%CXX% /c %LOCAL_CFLAGS% src\mzkp_common.cpp /Fo%OBJ_DIR%\mzkp_common.obj
+rem common.cpp (mzkp/common.h) is in every library
+set MZKP_OBJ=%OBJ_DIR%\common.obj
+%CXX% /c %LOCAL_CFLAGS% src\common.cpp /Fo%OBJ_DIR%\common.obj
 if errorlevel 1 exit /b 1
 rem mzkp.cpp (the IVC) needs the partner curve
 if "%MZKP_SUF%"=="384_256" goto skip_ivc
@@ -56,8 +56,8 @@ if errorlevel 1 exit /b 1
 :skip_ivc
 rem groth16.hpp supports BN254 and BLS12-381 (not BN382)
 if "%MZKP_SUF%"=="384" goto skip_groth16
-set MZKP_OBJ=%MZKP_OBJ% %OBJ_DIR%\mzkp_groth16.obj
-%CXX% /c %LOCAL_CFLAGS% src\mzkp_groth16.cpp /Fo%OBJ_DIR%\mzkp_groth16.obj
+set MZKP_OBJ=%MZKP_OBJ% %OBJ_DIR%\groth16.obj
+%CXX% /c %LOCAL_CFLAGS% src\groth16.cpp /Fo%OBJ_DIR%\groth16.obj
 if errorlevel 1 exit /b 1
 :skip_groth16
 rem the BBS signature of mcl (BLS12-381 only). mcl before the commitment extension of bbs does not have what mzkp/bbs.hpp needs.

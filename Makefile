@@ -61,12 +61,12 @@ MCL_EXT_DIR=$(MCL_BUILD_DIR)/ext
 # - the C API of mzkp: common.h (all the configurations), mzkp.h (the IVC, needs the 2-cycle) and groth16.h (Groth16, BN254 and BLS12-381)
 # - the BBS signature of mcl (mcl/bbs.h) for bbs.hpp (BLS12-381 only)
 MZKP_LIB=$(LIB_DIR)/libmzkp$(MZKP_SUF).a
-MZKP_OBJ=$(OBJ_DIR)/mzkp_common.o
+MZKP_OBJ=$(OBJ_DIR)/common.o
 ifneq ($(MCL_USE_GRUMPKIN),0)
   MZKP_OBJ+=$(OBJ_DIR)/mzkp.o
 endif
 ifneq ($(MCL_FR_BIT),384)
-  MZKP_OBJ+=$(OBJ_DIR)/mzkp_groth16.o
+  MZKP_OBJ+=$(OBJ_DIR)/groth16.o
 endif
 ifeq ($(MZKP_BLS12),1)
   MZKP_OBJ+=$(OBJ_DIR)/bbs.o

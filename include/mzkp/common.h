@@ -7,7 +7,7 @@
 	http://opensource.org/licenses/BSD-3-Clause
 
 	mzkp.h (the IVC) and groth16.h (Groth16) include this file.
-	The functions are in src/mzkp_common.cpp, which is in the library of every configuration.
+	The functions are in src/common.cpp, which is in the library of every configuration.
 */
 // the C API of mcl of the curve of the build: bn382 / bls12-381 / bn254
 #if defined(MCL_USE_GRUMPKIN) && MCL_USE_GRUMPKIN == 2
