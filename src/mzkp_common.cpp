@@ -8,10 +8,17 @@
 
 void mzkpSetNumThreads(uint32_t n)
 {
-	mzkp::setNumThreads(n);
+	// no exception goes out of the C API
+	try {
+		mzkp::setNumThreads(n);
+	} catch (...) {
+	}
 }
 
 void mzkpFreeBuffers(void)
 {
-	mzkp::freeBuffers();
+	try {
+		mzkp::freeBuffers();
+	} catch (...) {
+	}
 }

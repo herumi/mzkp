@@ -1,6 +1,7 @@
 /*
 	test of the C API (this file uses only mzkp.h)
 */
+#include <new>
 #include <mzkp/mzkp.h>
 #include <cybozu/test.hpp>
 #include <stdio.h>
@@ -43,6 +44,14 @@ CYBOZU_TEST_AUTO(init)
 	CYBOZU_TEST_EQUAL(mzkpInit(MCLBN_COMPILED_TIME_VAR), 1);
 }
 
+// a witness callback written in C++ which throws an exception
+static int throwWitness(mclBnFr *, const mclBnFr *, void *userData)
+{
+	int *mode = static_cast<int*>(userData);
+	if (*mode) throw std::bad_alloc();
+	return 0;
+}
+
 CYBOZU_TEST_AUTO(cubic)
 {
 	const uint32_t Arow[] = { 0, 1, 2, 2, 2 };
@@ -75,6 +84,18 @@ CYBOZU_TEST_AUTO(cubic)
 	c.userData = &count;
 	mzkpStepCircuit *step = mzkpStepCircuitCreate(&c);
 	CYBOZU_TEST_ASSERT(step != 0);
+	// no exception goes out of the C API : an exception of the callback is a failure
+	{
+		int mode = 1;
+		mzkpStepCircuitR1CS t = c;
+		t.witness = throwWitness;
+		t.userData = &mode;
+		mzkpStepCircuit *ts = mzkpStepCircuitCreate(&t);
+		CYBOZU_TEST_ASSERT(ts != 0);
+		CYBOZU_TEST_ASSERT(mzkpPublicParamsCreate(ts) == 0);
+		CYBOZU_TEST_ASSERT(mzkpPublicParamsCreateKZG(ts, 0) == 0);
+		mzkpStepCircuitDestroy(ts);
+	}
 	CYBOZU_TEST_EQUAL(mzkpStepCircuitGetArity(step), 1u);
 	// an invalid index
 	{

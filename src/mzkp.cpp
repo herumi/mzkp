@@ -4,7 +4,10 @@
 #include <mzkp/mzkp.hpp>
 #include <mzkp/step_r1cs.hpp>
 #include <mzkp/mzkp.h>
-#include <new>
+#include "capi_util.hpp"
+
+using mzkp::capi::guard;
+using mzkp::capi::create;
 
 typedef mcl::Fr Fr;
 
@@ -135,30 +138,27 @@ int mzkpInit(int compiledTimeVar)
 #else
 	if (mclBn_init(MCL_BN382, compiledTimeVar) != 0) return 0;
 #endif
-	bool b;
-	mcl::initGrumpkin(&b);
-	if (!b) return 0;
-	mzkp::registerMclParallelFor();
-	return mzkp::initPoseidon() ? 1 : 0;
+	return guard(0, [&]() {
+		bool b;
+		mcl::initGrumpkin(&b);
+		if (!b) return 0;
+		mzkp::registerMclParallelFor();
+		return mzkp::initPoseidon() ? 1 : 0;
+	});
 }
 
 mzkpStepCircuit *mzkpStepCircuitCreate(const mzkpStepCircuitR1CS *c)
 {
 	if (c == 0 || c->arity == 0) return 0;
-	mzkpStepCircuit *p = new(std::nothrow) mzkpStepCircuit();
-	if (p == 0) return 0;
-	p->witnessC = c->witness;
-	p->userDataC = c->userData;
-	bool b = p->c.set(c->numCons, c->numVars, c->arity,
-		c->Arow, c->Acol, cast(c->Aval), c->Annz,
-		c->Brow, c->Bcol, cast(c->Bval), c->Bnnz,
-		c->Crow, c->Ccol, cast(c->Cval), c->Cnnz,
-		c->zInIdx, c->zOutIdx, witnessBridge, p);
-	if (!b) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpStepCircuit>([&](mzkpStepCircuit& t) {
+		t.witnessC = c->witness;
+		t.userDataC = c->userData;
+		return t.c.set(c->numCons, c->numVars, c->arity,
+			c->Arow, c->Acol, cast(c->Aval), c->Annz,
+			c->Brow, c->Bcol, cast(c->Bval), c->Bnnz,
+			c->Crow, c->Ccol, cast(c->Cval), c->Cnnz,
+			c->zInIdx, c->zOutIdx, witnessBridge, &t);
+	});
 }
 
 void mzkpStepCircuitDestroy(mzkpStepCircuit *c)
@@ -174,39 +174,26 @@ uint32_t mzkpStepCircuitGetArity(const mzkpStepCircuit *c)
 mzkpPublicParams *mzkpPublicParamsCreate(const mzkpStepCircuit *c)
 {
 	if (c == 0) return 0;
-	mzkpPublicParams *p = new(std::nothrow) mzkpPublicParams();
-	if (p == 0) return 0;
-	if (!p->pp.setup(c->c) || !p->setupKeys(false)) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpPublicParams>([&](mzkpPublicParams& t) {
+		return t.pp.setup(c->c) && t.setupKeys(false);
+	});
 }
 
 mzkpPublicParams *mzkpPublicParamsCreateKZGEx(const mzkpStepCircuit *c, const char *ptauFile, int preprocessing)
 {
 	if (c == 0) return 0;
-	mzkpPublicParams *p = new(std::nothrow) mzkpPublicParams();
-	if (p == 0) return 0;
-	// the size of the primary key is known after the first setup
-	if (!p->pp.setup(c->c)) {
-		delete p;
-		return 0;
-	}
-	const size_t n = preprocessing ? p->pp.primaryKeySizeForPreprocessing() : p->pp.ck1.size();
-	mzkp::KZGSRS srs;
-	bool b;
-	if (ptauFile) {
-		b = srs.loadPtau(ptauFile, n);
-	} else {
-		srs.setupInsecure(n);
-		b = true;
-	}
-	if (!b || !p->pp.setupKZG(c->c, srs, preprocessing != 0) || !p->setupKeys(preprocessing != 0)) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpPublicParams>([&](mzkpPublicParams& t) {
+		// the size of the primary key is known after the first setup
+		if (!t.pp.setup(c->c)) return false;
+		const size_t n = preprocessing ? t.pp.primaryKeySizeForPreprocessing() : t.pp.ck1.size();
+		mzkp::KZGSRS srs;
+		if (ptauFile) {
+			if (!srs.loadPtau(ptauFile, n)) return false;
+		} else {
+			srs.setupInsecure(n);
+		}
+		return t.pp.setupKZG(c->c, srs, preprocessing != 0) && t.setupKeys(preprocessing != 0);
+	});
 }
 
 mzkpPublicParams *mzkpPublicParamsCreateKZG(const mzkpStepCircuit *c, const char *ptauFile)
@@ -217,7 +204,7 @@ mzkpPublicParams *mzkpPublicParamsCreateKZG(const mzkpStepCircuit *c, const char
 int mzkpPublicParamsSetKZGOpening(mzkpPublicParams *pp, int numCommitments)
 {
 	if (pp == 0) return 0;
-	return pp->setOpening(numCommitments) ? 1 : 0;
+	return guard(0, [&]() { return pp->setOpening(numCommitments) ? 1 : 0; });
 }
 
 int mzkpPublicParamsGetKZGOpening(const mzkpPublicParams *pp)
@@ -272,44 +259,33 @@ void mzkpPublicParamsGetDigest(mclBnFr *digest, const mzkpPublicParams *pp)
 
 mclSize mzkpPublicParamsGetSerializedByteSize(const mzkpPublicParams *pp)
 {
-	return pp->pp.getSerializedByteSize();
+	return guard<mclSize>(0, [&]() { return pp->pp.getSerializedByteSize(); });
 }
 
 mclSize mzkpPublicParamsSerialize(void *buf, mclSize maxBufSize, const mzkpPublicParams *pp)
 {
 	if (buf == 0 || pp == 0) return 0;
-	return pp->pp.serialize(buf, maxBufSize);
+	return guard<mclSize>(0, [&]() { return pp->pp.serialize(buf, maxBufSize); });
 }
 
 mzkpPublicParams *mzkpPublicParamsDeserialize(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
-	mzkpPublicParams *p = new(std::nothrow) mzkpPublicParams();
-	if (p == 0) return 0;
-	if (!p->pp.deserialize(buf, bufSize)) {
-		delete p;
-		return 0;
-	}
-	// a KZG key with sparkSize generators is a preprocessing one
-	const bool preprocessing = p->pp.isKZG() && p->pp.ck1.size() >= p->pp.primaryKeySizeForPreprocessing() && p->pp.ck1.size() > mzkp::local::nextPow2((std::max)(p->pp.shape1.numVars, p->pp.shape1.numCons));
-	if (!p->setupKeys(preprocessing)) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpPublicParams>([&](mzkpPublicParams& t) {
+		if (!t.pp.deserialize(buf, bufSize)) return false;
+		// a KZG key with sparkSize generators is a preprocessing one
+		const bool preprocessing = t.pp.isKZG() && t.pp.ck1.size() >= t.pp.primaryKeySizeForPreprocessing() && t.pp.ck1.size() > mzkp::local::nextPow2((std::max)(t.pp.shape1.numVars, t.pp.shape1.numCons));
+		return t.setupKeys(preprocessing);
+	});
 }
 
 mzkpRecursiveSNARK *mzkpRecursiveSNARKCreate(const mzkpPublicParams *pp, const mzkpStepCircuit *c, const mclBnFr *z0)
 {
 	if (pp == 0 || c == 0 || z0 == 0) return 0;
-	mzkpRecursiveSNARK *p = new(std::nothrow) mzkpRecursiveSNARK();
-	if (p == 0) return 0;
-	std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
-	if (!p->s.init(pp->pp, c->c, z)) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpRecursiveSNARK>([&](mzkpRecursiveSNARK& t) {
+		std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
+		return t.s.init(pp->pp, c->c, z);
+	});
 }
 
 void mzkpRecursiveSNARKDestroy(mzkpRecursiveSNARK *s)
@@ -320,17 +296,20 @@ void mzkpRecursiveSNARKDestroy(mzkpRecursiveSNARK *s)
 int mzkpProveStep(mzkpRecursiveSNARK *s, const mzkpPublicParams *pp, const mzkpStepCircuit *c)
 {
 	if (s == 0 || pp == 0 || c == 0) return 0;
-	return s->s.proveStep(pp->pp, c->c) ? 1 : 0;
+	// an exception of the witness callback of the user is also caught
+	return guard(0, [&]() { return s->s.proveStep(pp->pp, c->c) ? 1 : 0; });
 }
 
 int mzkpVerify(mclBnFr *zOut, const mzkpRecursiveSNARK *s, const mzkpPublicParams *pp, uint64_t numSteps, const mclBnFr *z0)
 {
 	if (zOut == 0 || s == 0 || pp == 0 || z0 == 0) return 0;
-	std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
-	std::vector<Fr> out;
-	if (!s->s.verify(out, pp->pp, numSteps, z)) return 0;
-	for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
-	return 1;
+	return guard(0, [&]() {
+		std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
+		std::vector<Fr> out;
+		if (!s->s.verify(out, pp->pp, numSteps, z)) return 0;
+		for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
+		return 1;
+	});
 }
 
 uint64_t mzkpGetNumSteps(const mzkpRecursiveSNARK *s)
@@ -350,47 +329,37 @@ void mzkpGetOutputs(mclBnFr *zi, const mzkpRecursiveSNARK *s)
 
 mclSize mzkpRecursiveSNARKGetSerializedByteSize(const mzkpRecursiveSNARK *s)
 {
-	return s->s.getSerializedByteSize();
+	return guard<mclSize>(0, [&]() { return s->s.getSerializedByteSize(); });
 }
 
 mclSize mzkpRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, const mzkpRecursiveSNARK *s)
 {
 	if (buf == 0 || s == 0) return 0;
-	return s->s.serialize(buf, maxBufSize);
+	return guard<mclSize>(0, [&]() { return s->s.serialize(buf, maxBufSize); });
 }
 
 mzkpRecursiveSNARK *mzkpRecursiveSNARKDeserialize(const void *buf, mclSize bufSize)
 {
 	if (buf == 0) return 0;
-	mzkpRecursiveSNARK *p = new(std::nothrow) mzkpRecursiveSNARK();
-	if (p == 0) return 0;
-	if (!p->s.deserialize(buf, bufSize)) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpRecursiveSNARK>([&](mzkpRecursiveSNARK& t) {
+		return t.s.deserialize(buf, bufSize);
+	});
 }
 
 mzkpCompressedSNARK *mzkpCompressedSNARKProve(const mzkpPublicParams *pp, const mzkpRecursiveSNARK *s)
 {
 	if (pp == 0 || s == 0) return 0;
-	mzkpCompressedSNARK *p = new(std::nothrow) mzkpCompressedSNARK();
-	if (p == 0) return 0;
-	p->kind = pp->kind;
-	bool b = false;
-	switch (p->kind) {
-	case KIND_IPA: b = p->c.prove(pp->pp, pp->pk, s->s); break;
-	case KIND_KZG: b = p->cKZG.prove(pp->pp, pp->pkKZG, s->s); break;
-	case KIND_PP: b = p->cPP.prove(pp->pp, pp->pkPP, s->s); break;
-	case KIND_KZGC1: b = p->cKZGc1.prove(pp->pp, pp->pkKZGc1, s->s); break;
-	case KIND_PPC1: b = p->cPPc1.prove(pp->pp, pp->pkPPc1, s->s); break;
-	default: break;
-	}
-	if (!b) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpCompressedSNARK>([&](mzkpCompressedSNARK& t) {
+		t.kind = pp->kind;
+		switch (t.kind) {
+		case KIND_IPA: return t.c.prove(pp->pp, pp->pk, s->s);
+		case KIND_KZG: return t.cKZG.prove(pp->pp, pp->pkKZG, s->s);
+		case KIND_PP: return t.cPP.prove(pp->pp, pp->pkPP, s->s);
+		case KIND_KZGC1: return t.cKZGc1.prove(pp->pp, pp->pkKZGc1, s->s);
+		case KIND_PPC1: return t.cPPc1.prove(pp->pp, pp->pkPPc1, s->s);
+		default: return false;
+		}
+	});
 }
 
 void mzkpCompressedSNARKDestroy(mzkpCompressedSNARK *c)
@@ -402,50 +371,56 @@ int mzkpCompressedSNARKVerify(mclBnFr *zOut, const mzkpCompressedSNARK *c, const
 {
 	if (zOut == 0 || c == 0 || pp == 0 || z0 == 0) return 0;
 	if (c->kind != pp->kind) return 0;
-	std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
-	std::vector<Fr> out;
-	bool b = false;
-	switch (c->kind) {
-	case KIND_IPA: b = c->c.verify(out, pp->vk, pp->pp, numSteps, z); break;
-	case KIND_KZG: b = c->cKZG.verify(out, pp->vkKZG, pp->pp, numSteps, z); break;
-	case KIND_PP: b = c->cPP.verify(out, pp->vkPP, pp->pp, numSteps, z); break;
-	case KIND_KZGC1: b = c->cKZGc1.verify(out, pp->vkKZGc1, pp->pp, numSteps, z); break;
-	case KIND_PPC1: b = c->cPPc1.verify(out, pp->vkPPc1, pp->pp, numSteps, z); break;
-	default: break;
-	}
-	if (!b) return 0;
-	for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
-	return 1;
+	return guard(0, [&]() {
+		std::vector<Fr> z(cast(z0), cast(z0) + pp->pp.arity);
+		std::vector<Fr> out;
+		bool b = false;
+		switch (c->kind) {
+		case KIND_IPA: b = c->c.verify(out, pp->vk, pp->pp, numSteps, z); break;
+		case KIND_KZG: b = c->cKZG.verify(out, pp->vkKZG, pp->pp, numSteps, z); break;
+		case KIND_PP: b = c->cPP.verify(out, pp->vkPP, pp->pp, numSteps, z); break;
+		case KIND_KZGC1: b = c->cKZGc1.verify(out, pp->vkKZGc1, pp->pp, numSteps, z); break;
+		case KIND_PPC1: b = c->cPPc1.verify(out, pp->vkPPc1, pp->pp, numSteps, z); break;
+		default: break;
+		}
+		if (!b) return 0;
+		for (size_t k = 0; k < out.size(); k++) cast(zOut)[k] = out[k];
+		return 1;
+	});
 }
 
 // the serialized form is one byte of the kind (KIND_*) followed by the proof
 mclSize mzkpCompressedSNARKGetSerializedByteSize(const mzkpCompressedSNARK *c)
 {
-	switch (c->kind) {
-	case KIND_IPA: return 1 + c->c.getSerializedByteSize();
-	case KIND_KZG: return 1 + c->cKZG.getSerializedByteSize();
-	case KIND_PP: return 1 + c->cPP.getSerializedByteSize();
-	case KIND_KZGC1: return 1 + c->cKZGc1.getSerializedByteSize();
-	case KIND_PPC1: return 1 + c->cPPc1.getSerializedByteSize();
-	default: return 0;
-	}
+	return guard<mclSize>(0, [&]() -> mclSize {
+		switch (c->kind) {
+		case KIND_IPA: return 1 + c->c.getSerializedByteSize();
+		case KIND_KZG: return 1 + c->cKZG.getSerializedByteSize();
+		case KIND_PP: return 1 + c->cPP.getSerializedByteSize();
+		case KIND_KZGC1: return 1 + c->cKZGc1.getSerializedByteSize();
+		case KIND_PPC1: return 1 + c->cPPc1.getSerializedByteSize();
+		default: return 0;
+		}
+	});
 }
 
 mclSize mzkpCompressedSNARKSerialize(void *buf, mclSize maxBufSize, const mzkpCompressedSNARK *c)
 {
 	if (buf == 0 || c == 0 || maxBufSize == 0) return 0;
-	uint8_t *p = static_cast<uint8_t*>(buf);
-	p[0] = uint8_t(c->kind);
-	mclSize n = 0;
-	switch (c->kind) {
-	case KIND_IPA: n = c->c.serialize(p + 1, maxBufSize - 1); break;
-	case KIND_KZG: n = c->cKZG.serialize(p + 1, maxBufSize - 1); break;
-	case KIND_PP: n = c->cPP.serialize(p + 1, maxBufSize - 1); break;
-	case KIND_KZGC1: n = c->cKZGc1.serialize(p + 1, maxBufSize - 1); break;
-	case KIND_PPC1: n = c->cPPc1.serialize(p + 1, maxBufSize - 1); break;
-	default: break;
-	}
-	return n == 0 ? 0 : n + 1;
+	return guard<mclSize>(0, [&]() -> mclSize {
+		uint8_t *p = static_cast<uint8_t*>(buf);
+		p[0] = uint8_t(c->kind);
+		mclSize n = 0;
+		switch (c->kind) {
+		case KIND_IPA: n = c->c.serialize(p + 1, maxBufSize - 1); break;
+		case KIND_KZG: n = c->cKZG.serialize(p + 1, maxBufSize - 1); break;
+		case KIND_PP: n = c->cPP.serialize(p + 1, maxBufSize - 1); break;
+		case KIND_KZGC1: n = c->cKZGc1.serialize(p + 1, maxBufSize - 1); break;
+		case KIND_PPC1: n = c->cPPc1.serialize(p + 1, maxBufSize - 1); break;
+		default: break;
+		}
+		return n == 0 ? 0 : n + 1;
+	});
 }
 
 mzkpCompressedSNARK *mzkpCompressedSNARKDeserialize(const void *buf, mclSize bufSize)
@@ -453,21 +428,15 @@ mzkpCompressedSNARK *mzkpCompressedSNARKDeserialize(const void *buf, mclSize buf
 	if (buf == 0 || bufSize == 0) return 0;
 	const uint8_t *q = static_cast<const uint8_t*>(buf);
 	if (q[0] >= KIND_NUM) return 0;
-	mzkpCompressedSNARK *p = new(std::nothrow) mzkpCompressedSNARK();
-	if (p == 0) return 0;
-	p->kind = q[0];
-	bool ok = false;
-	switch (p->kind) {
-	case KIND_IPA: ok = p->c.deserialize(q + 1, bufSize - 1); break;
-	case KIND_KZG: ok = p->cKZG.deserialize(q + 1, bufSize - 1); break;
-	case KIND_PP: ok = p->cPP.deserialize(q + 1, bufSize - 1); break;
-	case KIND_KZGC1: ok = p->cKZGc1.deserialize(q + 1, bufSize - 1); break;
-	case KIND_PPC1: ok = p->cPPc1.deserialize(q + 1, bufSize - 1); break;
-	default: break;
-	}
-	if (!ok) {
-		delete p;
-		return 0;
-	}
-	return p;
+	return create<mzkpCompressedSNARK>([&](mzkpCompressedSNARK& t) {
+		t.kind = q[0];
+		switch (t.kind) {
+		case KIND_IPA: return t.c.deserialize(q + 1, bufSize - 1);
+		case KIND_KZG: return t.cKZG.deserialize(q + 1, bufSize - 1);
+		case KIND_PP: return t.cPP.deserialize(q + 1, bufSize - 1);
+		case KIND_KZGC1: return t.cKZGc1.deserialize(q + 1, bufSize - 1);
+		case KIND_PPC1: return t.cPPc1.deserialize(q + 1, bufSize - 1);
+		default: return false;
+		}
+	});
 }

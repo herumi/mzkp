@@ -7,7 +7,10 @@
 #if MCL_USE_GRUMPKIN != 0
 #include <mzkp/mzkp.h>
 #endif
-#include <new>
+#include "capi_util.hpp"
+
+using mzkp::capi::guard;
+using mzkp::capi::create;
 
 typedef mcl::Fr Fr;
 
@@ -30,38 +33,6 @@ inline const Fr *cast(const mclBnFr *p) { return reinterpret_cast<const Fr*>(p);
 inline Fr *cast(mclBnFr *p) { return reinterpret_cast<Fr*>(p); }
 inline const mzkp::groth16::Proof *cast(const mzkpGroth16Proof *p) { return reinterpret_cast<const mzkp::groth16::Proof*>(p); }
 inline mzkp::groth16::Proof *cast(mzkpGroth16Proof *p) { return reinterpret_cast<mzkp::groth16::Proof*>(p); }
-
-// call f and return its value, or err if f throws an exception (std::bad_alloc etc.): no exception goes out of the C API
-template<class T, class Func>
-T guard(T err, const Func& f)
-{
-	try {
-		return f();
-	} catch (...) {
-		return err;
-	}
-}
-
-// new T and f(*p). delete it and return NULL if f returns false
-template<class T, class Func>
-T *create(const Func& f)
-{
-	return guard<T*>(0, [&]() -> T* {
-		T *p = new(std::nothrow) T();
-		if (p == 0) return 0;
-		bool b = false;
-		try {
-			b = f(*p);
-		} catch (...) {
-			b = false;
-		}
-		if (!b) {
-			delete p;
-			return 0;
-		}
-		return p;
-	});
-}
 
 // the rule of GetJson: write s with NUL and return its length, 0 if the buffer is small. buf = NULL only returns the length
 mclSize copyStr(char *buf, mclSize maxBufSize, const std::string& s)
