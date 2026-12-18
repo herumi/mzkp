@@ -11,7 +11,7 @@
 	mzkp has no thread of its own.
 	A parallelFor called from a chunk (nested) runs serially on the caller.
 	The number of threads is MZKP_NUM_THREADS (environment variable) or the hardware concurrency; setNumThreads() overrides it.
-	mclParallelFor is registered to mcl (mcl::ec::setParallelFor by registerMclParallelFor, called by initAll and setNumThreads),
+	mclParallelFor is registered to mcl (mcl::ec::setParallelFor by registerMclParallelFor, called by init, initCurve and setNumThreads),
 	so the MSM of mcl (mulVec) uses the same number of threads and runs serially if it is called from a chunk.
 
 	ThreadLimit (a guard on the calling thread) lowers the number of threads of parallelFor and of the MSM of mcl in its scope.

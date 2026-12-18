@@ -16,9 +16,7 @@ static double now() { return std::chrono::duration<double, std::milli>(std::chro
 
 CYBOZU_TEST_AUTO(init)
 {
-	bool b;
-	init(&b);
-	CYBOZU_TEST_ASSERT(b);
+	CYBOZU_TEST_ASSERT(initCurve());
 }
 
 // a value in [-2^(n-1), 2^(n-1)) (0 if n = 0)

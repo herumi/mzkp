@@ -50,7 +50,7 @@ struct CubicCircuit : StepCircuit<mcl::Fr> {
 	}
 };
 
-initAll();
+init(); // mzkp::init() : call it once at first
 CubicCircuit step;
 PublicParams pp;
 pp.setup(step);
@@ -105,7 +105,7 @@ bool ok = ds.verify(vk, pp, X);
 #include <mzkp/groth16.hpp>
 using namespace mzkp;
 
-initAll();
+init(); // mzkp::init() : call it once at first
 // the prover
 groth16::ProvingKey pk;
 pk.loadZkey("circuit.zkey");
@@ -141,6 +141,7 @@ See [Samples](api.md#samples) for the options and the other samples, and [Timing
 ## Files
 
 - `include/mzkp/mzkp.hpp`: includes the IVC and DirectSNARK
+- `include/mzkp/init.hpp`: `mzkp::init()`, the initialization (every header of mzkp includes it)
 - `include/mzkp/mzkp.h`: the [C API](api.md#c-api) of the IVC
 - `include/mzkp/common.h`: the C API common to all the libraries (the number of threads, the kept buffers). `mzkp.h` and `groth16.h` include it
 - `include/mzkp/groth16.hpp`, `include/mzkp/groth16.h`: [Groth16](api.md#groth16) and its [C API](api.md#groth16-c-api)

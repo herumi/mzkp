@@ -30,7 +30,7 @@ typedef mcl::G2 G2;
 
 CYBOZU_TEST_AUTO(init)
 {
-	CYBOZU_TEST_ASSERT(initAll());
+	CYBOZU_TEST_ASSERT(init());
 }
 
 static bool readFile(std::string& s, const char *path)

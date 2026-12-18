@@ -15,7 +15,7 @@ typedef E::Point G;
 
 CYBOZU_TEST_AUTO(init)
 {
-	CYBOZU_TEST_ASSERT(initAll());
+	CYBOZU_TEST_ASSERT(init());
 }
 
 static double now()

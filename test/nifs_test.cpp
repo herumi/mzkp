@@ -11,9 +11,7 @@ void setRand(F& x) { x.setByCSPRNG(g_rg); }
 
 CYBOZU_TEST_AUTO(init)
 {
-	bool b;
-	init(&b);
-	CYBOZU_TEST_ASSERT(b);
+	CYBOZU_TEST_ASSERT(initCurve());
 	CYBOZU_TEST_ASSERT(initPoseidon());
 }
 

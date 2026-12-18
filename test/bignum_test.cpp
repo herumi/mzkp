@@ -18,7 +18,7 @@ double msec(const cybozu::CpuClock& clk) { return clk.getClock() / 1e6; }
 
 CYBOZU_TEST_AUTO(init)
 {
-	CYBOZU_TEST_ASSERT(initAll());
+	CYBOZU_TEST_ASSERT(init());
 }
 
 // a random integer less than 2^bits

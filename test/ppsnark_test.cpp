@@ -12,9 +12,7 @@ template<class T> void setRand(T& x) { x.setByCSPRNG(g_rg); }
 
 CYBOZU_TEST_AUTO(init)
 {
-	bool b;
-	init(&b);
-	CYBOZU_TEST_ASSERT(b);
+	CYBOZU_TEST_ASSERT(initCurve());
 }
 
 std::vector<F> bitsOf(size_t i, size_t n)

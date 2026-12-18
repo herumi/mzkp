@@ -17,6 +17,8 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 
 `mzkp/mzkp.hpp` includes the IVC, the compressed SNARK and DirectSNARK. Include the other headers explicitly.
 
+Call `mzkp::init()` (`mzkp/init.hpp`, included by the headers of mzkp) once before any other function. It initializes mcl for the curves of the build and the Poseidon parameters, and returns true if success. `initCurve()` is the low-level one which initializes only the curves, without the Poseidon parameters. The C API has `mzkpInit` and `mzkpGroth16Init` instead. These functions are not thread safe.
+
 ## Build configurations
 
 | command | curve | `MZKP_CURVE` | IVC | suffix | compile options |

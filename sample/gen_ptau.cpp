@@ -24,8 +24,8 @@ int main(int argc, char *argv[])
 		fprintf(stderr, "power must be in [2, 28]\n");
 		return 1;
 	}
-	if (!mzkp::initAll()) {
-		fprintf(stderr, "initAll failed\n");
+	if (!mzkp::init()) {
+		fprintf(stderr, "init failed\n");
 		return 1;
 	}
 	char name[64];

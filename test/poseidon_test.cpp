@@ -1,4 +1,5 @@
 #include <mzkp/poseidon.hpp>
+#include <mzkp/init.hpp>
 #include <cybozu/test.hpp>
 
 using namespace mzkp;
@@ -17,6 +18,19 @@ CYBOZU_TEST_AUTO(init)
 #endif
 	CYBOZU_TEST_ASSERT(b);
 	CYBOZU_TEST_ASSERT(initPoseidon());
+}
+
+// mzkp::init() initializes the Poseidon parameters and mzkp::initCurve() does not
+CYBOZU_TEST_AUTO(mzkpInit)
+{
+	PoseidonFr::inited_ = false;
+	PoseidonFp::inited_ = false;
+	CYBOZU_TEST_ASSERT(initCurve());
+	CYBOZU_TEST_ASSERT(!PoseidonFr::inited_);
+	CYBOZU_TEST_ASSERT(!PoseidonFp::inited_);
+	CYBOZU_TEST_ASSERT(mzkp::init());
+	CYBOZU_TEST_ASSERT(PoseidonFr::inited_);
+	CYBOZU_TEST_ASSERT(PoseidonFp::inited_);
 }
 
 template<class P>

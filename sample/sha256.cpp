@@ -193,8 +193,8 @@ try {
 		opt.usage();
 		return 1;
 	}
-	if (!initAll()) {
-		fprintf(stderr, "initAll failed\n");
+	if (!init()) {
+		fprintf(stderr, "init failed\n");
 		return 1;
 	}
 	const char *kzgArg = kzg ? "kzg" : ptau.empty() ? 0 : ptau.c_str();

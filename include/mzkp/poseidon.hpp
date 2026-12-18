@@ -47,7 +47,7 @@ struct PoseidonNativeOps {
 /*
 	Poseidon permutation and sponge
 	F : field, Param : poseidon_param::BnFr or BnFp
-	Poseidon<F, Param>::init() must be called once (mzkp::init() does it).
+	Poseidon<F, Param>::init() must be called once (mzkp::init() of mzkp/init.hpp does it for both fields ; mzkp::initCurve() does not).
 */
 template<class F, class Param>
 struct Poseidon {

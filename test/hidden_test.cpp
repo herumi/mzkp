@@ -14,7 +14,7 @@ typedef Lin<F> L;
 
 CYBOZU_TEST_AUTO(init)
 {
-	CYBOZU_TEST_ASSERT(initAll());
+	CYBOZU_TEST_ASSERT(init());
 }
 
 /*

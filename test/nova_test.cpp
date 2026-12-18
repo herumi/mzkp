@@ -10,7 +10,7 @@ typedef Lin<F> L;
 
 CYBOZU_TEST_AUTO(init)
 {
-	CYBOZU_TEST_ASSERT(initAll());
+	CYBOZU_TEST_ASSERT(init());
 }
 
 // z_{i+1} = z_i^3 + z_i + 5
