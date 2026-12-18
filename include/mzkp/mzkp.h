@@ -6,11 +6,8 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 */
-#if defined(MCL_USE_GRUMPKIN) && MCL_USE_GRUMPKIN == 2
-#include <mcl/bn_c384.h>
-#else
-#include <mcl/bn_c256.h>
-#endif
+// the C API of mcl of the curve, mzkpSetNumThreads and mzkpFreeBuffers
+#include <mzkp/common.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,19 +59,6 @@ typedef struct {
 	This function is not thread safe. Do not call it while other functions are running.
 */
 MCL_DLL_API int mzkpInit(int compiledTimeVar);
-
-/*
-	set the number of threads used by the prover and the verifier (the thread pool of mcl, which the MSM of mcl also uses)
-	n = 0 : the default (the environment variable MZKP_NUM_THREADS if it is set, otherwise the hardware concurrency)
-	The results do not depend on the number of threads.
-	This function is not thread safe. Do not call it while other functions are running.
-*/
-MCL_DLL_API void mzkpSetNumThreads(uint32_t n);
-/*
-	free the buffers kept for the reuse across the proofs (the pool of the work vectors of mzkp and the slots of the MSM of mcl).
-	The next proof allocates them again. This function is not thread safe as mzkpSetNumThreads.
-*/
-MCL_DLL_API void mzkpFreeBuffers(void);
 
 // return NULL if the circuit is invalid (an index out of range)
 MCL_DLL_API mzkpStepCircuit *mzkpStepCircuitCreate(const mzkpStepCircuitR1CS *c);

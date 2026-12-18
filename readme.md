@@ -142,6 +142,7 @@ See [Samples](api.md#samples) for the options and the other samples, and [Timing
 
 - `include/mzkp/mzkp.hpp`: includes the IVC and DirectSNARK
 - `include/mzkp/mzkp.h`: the [C API](api.md#c-api) of the IVC
+- `include/mzkp/common.h`: the C API common to all the libraries (the number of threads, the kept buffers). `mzkp.h` and `groth16.h` include it
 - `include/mzkp/groth16.hpp`, `include/mzkp/groth16.h`: [Groth16](api.md#groth16) and its [C API](api.md#groth16-c-api)
 - `include/mzkp/binfile.hpp`: the binary files of iden3 / snarkjs (`.r1cs`, `.wtns`, `.zkey`, `.ptau`)
 - `include/mzkp/config.hpp`: the constants which depend on the curve

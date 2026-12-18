@@ -44,7 +44,10 @@ if not exist %LIB_DIR% mkdir %LIB_DIR%
 if not exist bin%MZKP_DIR_SUF% mkdir bin%MZKP_DIR_SUF%
 del /q %MZKP_LIB% 2>nul
 rem the objects are the same as MZKP_OBJ of Makefile
-set MZKP_OBJ=
+rem mzkp_common.cpp (mzkp/common.h) is in every library
+set MZKP_OBJ=%OBJ_DIR%\mzkp_common.obj
+%CXX% /c %LOCAL_CFLAGS% src\mzkp_common.cpp /Fo%OBJ_DIR%\mzkp_common.obj
+if errorlevel 1 exit /b 1
 rem mzkp.cpp (the IVC) needs the partner curve
 if "%MZKP_SUF%"=="384_256" goto skip_ivc
 set MZKP_OBJ=%MZKP_OBJ% %OBJ_DIR%\mzkp.obj

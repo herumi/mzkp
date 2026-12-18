@@ -11,11 +11,8 @@
 #if defined(MCL_FR_BIT) && MCL_FR_BIT == 384
 	#error "Groth16 of mzkp does not support bn382"
 #endif
-#if defined(MCL_FP_BIT) && MCL_FP_BIT == 384
-#include <mcl/bn_c384_256.h>
-#else
-#include <mcl/bn_c256.h>
-#endif
+// the C API of mcl of the curve, mzkpSetNumThreads and mzkpFreeBuffers
+#include <mzkp/common.h>
 
 #ifdef __cplusplus
 extern "C" {

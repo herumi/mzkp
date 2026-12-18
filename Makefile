@@ -58,10 +58,10 @@ MCL_EXT_DIR=$(MCL_BUILD_DIR)/ext
 
 # libmzkp$(MZKP_SUF).a is the only library to link. It contains
 # - libmcl.a (with the C API mclBn_* of MCL_FP_BIT)
-# - the C API of mzkp: mzkp.h (the IVC, needs the 2-cycle) and groth16.h (Groth16, BN254 and BLS12-381)
+# - the C API of mzkp: common.h (all the configurations), mzkp.h (the IVC, needs the 2-cycle) and groth16.h (Groth16, BN254 and BLS12-381)
 # - the BBS signature of mcl (mcl/bbs.h) for bbs.hpp (BLS12-381 only)
 MZKP_LIB=$(LIB_DIR)/libmzkp$(MZKP_SUF).a
-MZKP_OBJ=
+MZKP_OBJ=$(OBJ_DIR)/mzkp_common.o
 ifneq ($(MCL_USE_GRUMPKIN),0)
   MZKP_OBJ+=$(OBJ_DIR)/mzkp.o
 endif
@@ -87,11 +87,8 @@ ifeq ($(MCL_USE_GRUMPKIN),0)
   TEST_SRC:=$(filter-out nova_test.cpp compressed_test.cpp mzkp_c_test.cpp gadget_test.cpp pbkdf2_test.cpp,$(TEST_SRC))
   SAMPLE_SRC:=$(filter-out hashchain.cpp pbkdf2.cpp,$(SAMPLE_SRC))
 endif
-# c_header_test.c is compiled as C11 to check that the C headers (mzkp.h, groth16.h) are valid C
-# BN382 without the partner curve has neither of them
-ifneq ($(MCL_USE_GRUMPKIN)_$(MCL_FR_BIT),0_384)
-  TEST_SRC+=c_header_test.c
-endif
+# c_header_test.c is compiled as C11 to check that the C headers (common.h, mzkp.h, groth16.h) are valid C
+TEST_SRC+=c_header_test.c
 TEST_EXE=$(addprefix $(EXE_DIR)/,$(addsuffix .exe,$(basename $(TEST_SRC))))
 SAMPLE_EXE=$(addprefix $(EXE_DIR)/,$(SAMPLE_SRC:.cpp=.exe))
 

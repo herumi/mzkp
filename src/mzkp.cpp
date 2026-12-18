@@ -142,16 +142,6 @@ int mzkpInit(int compiledTimeVar)
 	return mzkp::initPoseidon() ? 1 : 0;
 }
 
-void mzkpSetNumThreads(uint32_t n)
-{
-	mzkp::setNumThreads(n);
-}
-
-void mzkpFreeBuffers(void)
-{
-	mzkp::freeBuffers();
-}
-
 mzkpStepCircuit *mzkpStepCircuitCreate(const mzkpStepCircuitR1CS *c)
 {
 	if (c == 0 || c->arity == 0) return 0;

@@ -424,7 +424,8 @@ If the number of threads is more than 16, `prove` and `verify` of `DirectSNARK*`
 
 `include/mzkp/mzkp.h` (`lib/libmzkp256.a` or `lib/libmzkp384.a`). See `test/mzkp_c_test.cpp`.
 
-- `mzkpInit`, `mzkpSetNumThreads(n)` (0: the default)
+- `mzkpInit`
+- `mzkpSetNumThreads(n)` (0: the default), `mzkpFreeBuffers()`: they are in `include/mzkp/common.h`, which `mzkp.h` and `groth16.h` include, and are available in every library
 - `mzkpStepCircuitCreate` (from `mzkpStepCircuitR1CS`: matrices and a witness callback)
 - `mzkpPublicParamsCreate`, `mzkpRecursiveSNARKCreate`, `mzkpProveStep`, `mzkpVerify`
 - `mzkpPublicParams{Serialize,Deserialize}` / `mzkpRecursiveSNARK{Serialize,Deserialize}`
@@ -454,6 +455,8 @@ int ok = mzkpGroth16Verify(vk, &proof, z + 1, mzkpGroth16GetVkNumPublicSignals(v
 #### Initialization
 
 - `int mzkpGroth16Init(int compiledTimeVar)`: initialize the library. Give `MCLBN_COMPILED_TIME_VAR`. It returns 1 if success. It is compatible with Ethereum for BLS12-381. In the build of the 2-cycle the IVC of `mzkp/mzkp.h` can also be used after it. It is not thread safe: do not call it while other functions are running.
+
+- `mzkpSetNumThreads(n)` and `mzkpFreeBuffers()` of `mzkp/common.h` can be used (see [C API](#c-api)).
 
 #### Keys
 

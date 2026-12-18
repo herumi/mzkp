@@ -269,6 +269,18 @@ CYBOZU_TEST_AUTO(prove)
 	CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&proof2, pk, z, NUM_WIRES), 1);
 	CYBOZU_TEST_ASSERT(!mclBnG1_isEqual(&proof.A, &proof2.A));
 	CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &proof2, z + 1, NUM_PUBLIC), 1);
+	// mzkp/common.h: the number of threads and the kept buffers (available without the IVC)
+	{
+		const uint32_t tbl[] = { 1, 3, 0 };
+		for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+			mzkpSetNumThreads(tbl[i]);
+			CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&proof2, pk, z, NUM_WIRES), 1);
+			CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &proof2, z + 1, NUM_PUBLIC), 1);
+		}
+		mzkpFreeBuffers();
+		CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&proof2, pk, z, NUM_WIRES), 1);
+		CYBOZU_TEST_EQUAL(mzkpGroth16Verify(vk, &proof2, z + 1, NUM_PUBLIC), 1);
+	}
 	// the JSON of the proof of mzkp
 	{
 		char buf[4096];
