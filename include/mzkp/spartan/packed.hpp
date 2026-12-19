@@ -342,9 +342,16 @@ struct PackedOpening {
 	// C = sum_i g^i comm[i], eval = sum_i g^i evals[i]
 	static void combine(G& C, F& eval, const std::vector<G>& comm, const std::vector<F>& evals, const F& g)
 	{
-		C.clear();
-		eval.clear();
-		for (size_t i = comm.size(); i > 0; i--) {
+		const size_t n = comm.size();
+		if (n == 0) {
+			C.clear();
+			eval.clear();
+			return;
+		}
+		// Horner from the last element
+		C = comm[n - 1];
+		eval = evals[n - 1];
+		for (size_t i = n - 1; i > 0; i--) {
 			G::mul(C, C, g);
 			C += comm[i - 1];
 			eval *= g;
