@@ -261,6 +261,53 @@ CYBOZU_TEST_AUTO(packed)
 	}
 }
 
+/*
+	The commitments, the evaluations and the point must be bound to the challenge g of PackedOpening.
+	If g does not depend on the commitments, then a prover chooses poly0 = (-g, 0) and poly1 = (1, 0) after g:
+	the claims poly0~(0) = 0 and poly1~(0) = 0 are false, but poly0 + g poly1 = 0, so the opening of the combination was accepted.
+	This test takes g from the transcript which does not absorb them:
+	it is that of the verifier (and the false claims are accepted) if PackedOpening does not absorb them.
+*/
+CYBOZU_TEST_AUTO(packedOpeningBinding)
+{
+	typedef mcl::Fr F;
+	typedef mcl::G1 G;
+	typedef IPA<G> EE;
+	typedef PackedOpening<F, G, EE> PO;
+	CommitmentKey<G> ck;
+	ck.setup("po", 2);
+	EE::ProverKey pk;
+	EE::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(EE::setup(pk, vk, ck));
+	const std::vector<F> evals(2, F(0)), rho(1, F(0));
+	// the transcript which has the evaluations and the point
+	Transcript<F> T0("po");
+	T0.absorb("v", evals);
+	T0.absorb("r", rho);
+	F g;
+	{
+		Transcript<F> T = T0;
+		T.squeeze("og", g);
+	}
+	std::vector<F> poly0(2), poly1(2);
+	poly0[0] = -g;
+	poly0[1] = 0;
+	poly1[0] = 1;
+	poly1[1] = 0;
+	std::vector<G> comm(2);
+	CYBOZU_TEST_ASSERT(ck.commit(comm[0], poly0, F(0)));
+	CYBOZU_TEST_ASSERT(ck.commit(comm[1], poly1, F(0)));
+	// the two claims are false
+	CYBOZU_TEST_ASSERT(MultilinearPoly<F>(poly0).evaluate(rho) != evals[0]);
+	CYBOZU_TEST_ASSERT(MultilinearPoly<F>(poly1).evaluate(rho) != evals[1]);
+	const std::vector<const std::vector<F>*> poly = { &poly0, &poly1 };
+	EE::Proof ee;
+	Transcript<F> tp = T0;
+	const bool proved = PO::prove(ee, ck, pk, rho, evals, poly, comm, tp);
+	Transcript<F> tv = T0;
+	CYBOZU_TEST_ASSERT(!(proved && PO::verify(ee, vk, ck, rho, evals, comm, tv)));
+}
+
 struct LayerDef {
 	size_t numOut;
 	bool relu;

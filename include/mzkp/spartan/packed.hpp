@@ -345,11 +345,20 @@ public:
 	one opening for several commitments after PackedOpenMulti: the evaluation argument for sum_i g^i poly_i at rho,
 	where evals[i] is the evaluation of poly_i (padded by zeros to 2^rho.size() elements) at rho.
 	EE: the evaluation argument (IPA<G> or HyperKZG<E>). The size of the key must be >= 2^rho.size().
-	The evaluations must be fixed by the transcript before prove / verify.
+	The commitments, the evaluations and rho are absorbed into the transcript before the challenge g, so the caller need not bind them in advance.
+	(If a prover can choose the commitments after g, then false evaluations cancel each other: poly0 = (-g, 0) and poly1 = (1, 0) give poly0 + g poly1 = 0.)
 */
 template<class F, class G, class EE>
 struct PackedOpening {
 	// C = sum_i g^i comm[i], eval = sum_i g^i evals[i]
+	// g is taken after the statement is absorbed
+	static void start(F& g, const std::vector<G>& comm, const std::vector<F>& evals, const std::vector<F>& rho, Transcript<F>& T)
+	{
+		for (size_t i = 0; i < comm.size(); i++) T.absorbPoint("oc", comm[i]);
+		T.absorb("oe", evals);
+		T.absorb("or", rho);
+		T.squeeze("og", g);
+	}
 	static void combine(G& C, F& eval, const std::vector<G>& comm, const std::vector<F>& evals, const F& g)
 	{
 		const size_t n = comm.size();
@@ -389,7 +398,7 @@ struct PackedOpening {
 	{
 		if (comm.size() != poly.size() || evals.size() != poly.size()) return false;
 		F g;
-		T.squeeze("og", g);
+		start(g, comm, evals, rho, T);
 		std::vector<F> p;
 		local::PoolGuard<F> gp(p);
 		combinePoly(p, rho.size(), poly, g);
@@ -402,7 +411,7 @@ struct PackedOpening {
 	{
 		if (comm.size() != evals.size()) return false;
 		F g;
-		T.squeeze("og", g);
+		start(g, comm, evals, rho, T);
 		G C;
 		F eval;
 		combine(C, eval, comm, evals, g);
