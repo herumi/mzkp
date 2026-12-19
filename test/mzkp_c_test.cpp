@@ -119,6 +119,33 @@ CYBOZU_TEST_AUTO(cubic)
 		bad = c;
 		bad.Arow = 0;
 		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+		bad = c;
+		bad.zInIdx = 0;
+		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+		bad = c;
+		bad.zOutIdx = 0;
+		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+	}
+	// the getters return 0 for a null handle
+	{
+		CYBOZU_TEST_EQUAL(mzkpStepCircuitGetArity(0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpPublicParamsIsKZG(0), 0);
+		CYBOZU_TEST_EQUAL(mzkpPublicParamsIsPreprocessing(0), 0);
+		CYBOZU_TEST_EQUAL(mzkpPublicParamsGetArity(0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpPublicParamsGetNumCons(0, 1), 0u);
+		CYBOZU_TEST_EQUAL(mzkpPublicParamsGetNumVars(0, 0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpPublicParamsGetSerializedByteSize(0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpGetNumSteps(0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpRecursiveSNARKGetArity(0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpRecursiveSNARKGetSerializedByteSize(0), 0u);
+		CYBOZU_TEST_EQUAL(mzkpCompressedSNARKGetSerializedByteSize(0), 0u);
+		mclBnFr t;
+		mclBnFr_setInt(&t, 123);
+		mzkpPublicParamsGetDigest(&t, 0);
+		mzkpGetOutputs(&t, 0);
+		mclBnFr e;
+		mclBnFr_setInt(&e, 123);
+		CYBOZU_TEST_ASSERT(mclBnFr_isEqual(&t, &e)); // not changed
 	}
 	mzkpPublicParams *pp = mzkpPublicParamsCreate(step);
 	CYBOZU_TEST_ASSERT(pp != 0);

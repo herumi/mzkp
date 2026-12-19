@@ -86,6 +86,40 @@ CYBOZU_TEST_AUTO(keys)
 	CYBOZU_TEST_ASSERT(mzkpGroth16LoadPkFromZkeyBuf(g_cubicWtns, sizeof(g_cubicWtns)) == 0);
 }
 
+// null handles and pointers are rejected
+CYBOZU_TEST_AUTO(null)
+{
+	mzkpGroth16Proof proof;
+	memset(&proof, 0, sizeof(proof));
+	mclBnFr X[1];
+	mclBnFr_setInt(&X[0], 1);
+	char buf[16];
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetPkNumWires(0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetPkNumPublicSignals(0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetPkDomainSize(0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetVkNumPublicSignals(0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetVkJson(0, 0, 0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetVkSerializedByteSize(0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializeVk(buf, sizeof(buf), 0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializeVkArk(buf, sizeof(buf), 0, 1), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16Prove(&proof, 0, X, 1), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16Verify(0, &proof, X, 1), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProof(buf, sizeof(buf), 0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializeProofArk(buf, sizeof(buf), 0, 1), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(0, buf, sizeof(buf)), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProof(&proof, 0, 0), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializeProofArk(0, buf, sizeof(buf), 1), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetProofJson(buf, sizeof(buf), 0), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetProofJson(0, "{}", 2), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetProofJson(&proof, 0, 2), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetPublicJson(buf, sizeof(buf), 0, 1), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetPublicJson(0, 1, "[\"1\"]", 5), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SetPublicJson(X, 1, 0, 5), 0);
+	CYBOZU_TEST_EQUAL(mzkpGroth16GetSolidityCalldata(buf, sizeof(buf), 0, X, 1), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16SerializePublicArk(buf, sizeof(buf), 0, 1), 0u);
+	CYBOZU_TEST_EQUAL(mzkpGroth16DeserializePublicArk(0, 1, buf, sizeof(buf)), 0);
+}
+
 CYBOZU_TEST_AUTO(wtns)
 {
 	mclBnFr z[NUM_WIRES + 1];

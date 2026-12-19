@@ -167,6 +167,18 @@ CYBOZU_TEST_AUTO(serialize)
 		bad[100] ^= 1;
 		CYBOZU_TEST_ASSERT(!pp2.deserialize(bad.data(), bad.size()));
 	}
+	{
+		// arity with a consistent digest: it must fit the primary shape
+		PublicParams t = pp;
+		const size_t tbl[] = { pp.shape1.numVars / 2 + 1, size_t(1) << 40 };
+		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+			t.arity = tbl[i];
+			t.computeDigest();
+			std::vector<uint8_t> b(t.getSerializedByteSize());
+			CYBOZU_TEST_EQUAL(t.serialize(b.data(), b.size()), b.size());
+			CYBOZU_TEST_ASSERT(!pp2.deserialize(b.data(), b.size()));
+		}
+	}
 	// RecursiveSNARK : save after 2 steps, continue from the loaded one
 	std::vector<F> z0(1);
 	z0[0] = 3;

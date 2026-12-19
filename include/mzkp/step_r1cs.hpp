@@ -46,6 +46,7 @@ struct R1CSStepCircuit : StepCircuit<F> {
 		if (!A.setCOO(numCons, n, Arow, Acol, Aval, Annz)) return false;
 		if (!B.setCOO(numCons, n, Brow, Bcol, Bval, Bnnz)) return false;
 		if (!C.setCOO(numCons, n, Crow, Ccol, Cval, Cnnz)) return false;
+		if (arity > 0 && (_zInIdx == 0 || _zOutIdx == 0)) return false;
 		zInIdx.assign(_zInIdx, _zInIdx + arity);
 		zOutIdx.assign(_zOutIdx, _zOutIdx + arity);
 		for (size_t k = 0; k < arity; k++) {

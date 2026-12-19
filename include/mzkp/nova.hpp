@@ -528,6 +528,8 @@ public:
 		if (!r.isEnd()) return false;
 		if (t.shape1.numIO != NUM_IO || t.shape2.numIO != Circuit2::NUM_IO) return false;
 		if (t.ck1.size() < local::nextPow2((std::max)(t.shape1.numVars, t.shape1.numCons)) || t.ck2.size() < local::nextPow2((std::max)(t.shape2.numVars, t.shape2.numCons))) return false;
+		// z0 and zi are variables of the primary circuit
+		if (a > t.shape1.numVars / 2) return false;
 		t.arity = size_t(a);
 		t.computeDigest();
 		if (memcmp(d, t.digest, 32) != 0) return false;

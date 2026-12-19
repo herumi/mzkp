@@ -149,7 +149,7 @@ int mzkpInit(int compiledTimeVar)
 
 mzkpStepCircuit *mzkpStepCircuitCreate(const mzkpStepCircuitR1CS *c)
 {
-	if (c == 0 || c->arity == 0) return 0;
+	if (c == 0 || c->arity == 0 || c->zInIdx == 0 || c->zOutIdx == 0) return 0;
 	return create<mzkpStepCircuit>([&](mzkpStepCircuit& t) {
 		t.witnessC = c->witness;
 		t.userDataC = c->userData;
@@ -168,6 +168,7 @@ void mzkpStepCircuitDestroy(mzkpStepCircuit *c)
 
 uint32_t mzkpStepCircuitGetArity(const mzkpStepCircuit *c)
 {
+	if (c == 0) return 0;
 	return uint32_t(c->c.arity());
 }
 
@@ -224,11 +225,13 @@ int mzkpPublicParamsGetKZGOpening(const mzkpPublicParams *pp)
 
 int mzkpPublicParamsIsKZG(const mzkpPublicParams *pp)
 {
+	if (pp == 0) return 0;
 	return pp->pp.isKZG() ? 1 : 0;
 }
 
 int mzkpPublicParamsIsPreprocessing(const mzkpPublicParams *pp)
 {
+	if (pp == 0) return 0;
 	return (pp->kind == KIND_PP || pp->kind == KIND_PPC1) ? 1 : 0;
 }
 
@@ -239,26 +242,31 @@ void mzkpPublicParamsDestroy(mzkpPublicParams *pp)
 
 uint32_t mzkpPublicParamsGetArity(const mzkpPublicParams *pp)
 {
+	if (pp == 0) return 0;
 	return uint32_t(pp->pp.arity);
 }
 
 uint32_t mzkpPublicParamsGetNumCons(const mzkpPublicParams *pp, int primary)
 {
+	if (pp == 0) return 0;
 	return primary ? pp->pp.shape1.numCons : pp->pp.shape2.numCons;
 }
 
 uint32_t mzkpPublicParamsGetNumVars(const mzkpPublicParams *pp, int primary)
 {
+	if (pp == 0) return 0;
 	return primary ? pp->pp.shape1.numVars : pp->pp.shape2.numVars;
 }
 
 void mzkpPublicParamsGetDigest(mclBnFr *digest, const mzkpPublicParams *pp)
 {
+	if (digest == 0 || pp == 0) return;
 	*cast(digest) = pp->pp.digest1;
 }
 
 mclSize mzkpPublicParamsGetSerializedByteSize(const mzkpPublicParams *pp)
 {
+	if (pp == 0) return 0;
 	return guard<mclSize>(0, [&]() { return pp->pp.getSerializedByteSize(); });
 }
 
@@ -314,21 +322,25 @@ int mzkpVerify(mclBnFr *zOut, const mzkpRecursiveSNARK *s, const mzkpPublicParam
 
 uint64_t mzkpGetNumSteps(const mzkpRecursiveSNARK *s)
 {
+	if (s == 0) return 0;
 	return s->s.numSteps();
 }
 
 uint32_t mzkpRecursiveSNARKGetArity(const mzkpRecursiveSNARK *s)
 {
+	if (s == 0) return 0;
 	return uint32_t(s->s.zi.size());
 }
 
 void mzkpGetOutputs(mclBnFr *zi, const mzkpRecursiveSNARK *s)
 {
+	if (zi == 0 || s == 0) return;
 	for (size_t k = 0; k < s->s.zi.size(); k++) cast(zi)[k] = s->s.zi[k];
 }
 
 mclSize mzkpRecursiveSNARKGetSerializedByteSize(const mzkpRecursiveSNARK *s)
 {
+	if (s == 0) return 0;
 	return guard<mclSize>(0, [&]() { return s->s.getSerializedByteSize(); });
 }
 
@@ -392,6 +404,7 @@ int mzkpCompressedSNARKVerify(mclBnFr *zOut, const mzkpCompressedSNARK *c, const
 // the serialized form is one byte of the kind (KIND_*) followed by the proof
 mclSize mzkpCompressedSNARKGetSerializedByteSize(const mzkpCompressedSNARK *c)
 {
+	if (c == 0) return 0;
 	return guard<mclSize>(0, [&]() -> mclSize {
 		switch (c->kind) {
 		case KIND_IPA: return 1 + c->c.getSerializedByteSize();
