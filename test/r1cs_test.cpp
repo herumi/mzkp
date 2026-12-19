@@ -26,6 +26,21 @@ CYBOZU_TEST_AUTO(sparseMatrix)
 	const uint32_t col[] = { 2, 1, 2, 0, 0 };
 	const F val[] = { 5, 2, 3, 1, 4 };
 	SparseMatrix<F> M;
+	// numRows + 1 must not wrap around, the arrays must not be null
+	CYBOZU_TEST_ASSERT(!M.setCOO(0xffffffff, 3, row, col, val, 0));
+	CYBOZU_TEST_ASSERT(!M.setCOO(0xffffffff, 3, row, col, val, 5));
+	CYBOZU_TEST_ASSERT(!M.setCOO(3, 3, 0, col, val, 5));
+	CYBOZU_TEST_ASSERT(!M.setCOO(3, 3, row, 0, val, 5));
+	CYBOZU_TEST_ASSERT(!M.setCOO(3, 3, row, col, 0, 5));
+	CYBOZU_TEST_ASSERT(M.setCOO(3, 3, 0, 0, 0, 0));
+	{
+		R1CSShape<F> S;
+		CYBOZU_TEST_ASSERT(!S.set(0xffffffff, 4, 1, row, col, val, 5, row, col, val, 5, row, col, val, 5));
+		// numVars + 1 + numIO must not wrap around
+		CYBOZU_TEST_ASSERT(!S.set(3, 0xffffffff, 0, row, col, val, 5, row, col, val, 5, row, col, val, 5));
+		CYBOZU_TEST_ASSERT(!S.set(3, 0xfffffffe, 1, row, col, val, 5, row, col, val, 5, row, col, val, 5));
+		CYBOZU_TEST_ASSERT(!S.set(3, 2, 0xfffffffd, row, col, val, 5, row, col, val, 5, row, col, val, 5));
+	}
 	CYBOZU_TEST_ASSERT(M.setCOO(3, 3, row, col, val, 5));
 	CYBOZU_TEST_EQUAL(M.nnz(), 5u);
 	const F z[] = { 7, 11, 13 };

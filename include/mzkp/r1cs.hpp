@@ -274,14 +274,17 @@ struct SparseMatrix {
 	/*
 		set from the COO triples (row[i], col[i], v[i]) for i < n
 		the triples need not be sorted. duplicate entries are added.
-		return false if an index is out of range
+		return false if an index is out of range, numRows or n does not fit the counters (uint32_t) of rowPtr, or an array is null for n > 0
 	*/
 	bool setCOO(uint32_t _numRows, uint32_t _numCols, const uint32_t *row, const uint32_t *col, const F *v, size_t n)
 	{
 		clear();
+		// rowPtr has numRows + 1 counters of uint32_t
+		if (_numRows == UINT32_MAX || n > UINT32_MAX) return false;
+		if (n > 0 && (row == 0 || col == 0 || v == 0)) return false;
 		numRows = _numRows;
 		numCols = _numCols;
-		rowPtr.resize(numRows + 1, 0);
+		rowPtr.resize(size_t(numRows) + 1, 0);
 		for (size_t i = 0; i < n; i++) {
 			if (row[i] >= numRows || col[i] >= numCols) return false;
 			rowPtr[row[i] + 1]++;
@@ -636,11 +639,13 @@ struct R1CSShape {
 
 	R1CSShape() : numCons(0), numVars(0), numIO(0) {}
 	uint32_t numCols() const { return numVars + 1 + numIO; }
+	// numCols() does not wrap around
+	bool fitsCols() const { return uint64_t(numVars) + numIO + 1 <= UINT32_MAX; }
 	uint32_t uIdx() const { return numVars; }
 	uint32_t xIdx(uint32_t i) const { return numVars + 1 + i; }
 	/*
 		set from the COO triples of A, B, C
-		return false if an index is out of range
+		return false if an index is out of range or the number of the columns does not fit uint32_t
 	*/
 	bool set(uint32_t _numCons, uint32_t _numVars, uint32_t _numIO,
 		const uint32_t *Arow, const uint32_t *Acol, const F *Aval, size_t Annz,
@@ -650,6 +655,7 @@ struct R1CSShape {
 		numCons = _numCons;
 		numVars = _numVars;
 		numIO = _numIO;
+		if (!fitsCols()) return false;
 		const uint32_t n = numCols();
 		if (!A.setCOO(numCons, n, Arow, Acol, Aval, Annz)) return false;
 		if (!B.setCOO(numCons, n, Brow, Bcol, Bval, Bnnz)) return false;
@@ -776,6 +782,7 @@ struct R1CSShape {
 	}
 	bool isValid() const
 	{
+		if (!fitsCols()) return false;
 		const uint32_t n = numCols();
 		return A.numRows == numCons && A.numCols == n && B.numRows == numCons && B.numCols == n && C.numRows == numCons && C.numCols == n;
 	}

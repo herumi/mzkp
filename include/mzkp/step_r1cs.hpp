@@ -41,6 +41,7 @@ struct R1CSStepCircuit : StepCircuit<F> {
 	{
 		numCons = _numCons;
 		numVars = _numVars;
+		if (numVars == UINT32_MAX) return false; // numVars + 1 columns
 		const uint32_t n = numVars + 1;
 		if (!A.setCOO(numCons, n, Arow, Acol, Aval, Annz)) return false;
 		if (!B.setCOO(numCons, n, Brow, Bcol, Bval, Bnnz)) return false;

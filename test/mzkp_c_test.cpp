@@ -104,6 +104,22 @@ CYBOZU_TEST_AUTO(cubic)
 		bad.zOutIdx = badIdx;
 		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
 	}
+	// numCons + 1 and numVars + 1 must not wrap around, the arrays must not be null
+	{
+		mzkpStepCircuitR1CS bad = c;
+		bad.numCons = 0xffffffff;
+		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+		bad.Annz = 0;
+		bad.Bnnz = 0;
+		bad.Cnnz = 0;
+		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+		bad = c;
+		bad.numVars = 0xffffffff;
+		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+		bad = c;
+		bad.Arow = 0;
+		CYBOZU_TEST_ASSERT(mzkpStepCircuitCreate(&bad) == 0);
+	}
 	mzkpPublicParams *pp = mzkpPublicParamsCreate(step);
 	CYBOZU_TEST_ASSERT(pp != 0);
 	CYBOZU_TEST_EQUAL(mzkpPublicParamsGetArity(pp), 1u);
