@@ -419,9 +419,7 @@ struct PublicParamsT {
 	// the size of the primary commitment key for the preprocessing SNARK
 	size_t primaryKeySizeForPreprocessing() const
 	{
-		R1CSShape<F1> P;
-		shape1.getPadded(P);
-		return P.sparkSize();
+		return shape1.paddedSparkSize();
 	}
 private:
 	bool setupInternal(const StepCircuit<F1>& step, const KZGSRS *srs, bool preprocessing)

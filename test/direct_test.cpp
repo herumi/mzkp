@@ -235,6 +235,13 @@ void testCubic()
 	CYBOZU_TEST_ASSERT(pp2.deserialize(pbuf.data(), pbuf.size()));
 	CYBOZU_TEST_ASSERT(pp2 == pp);
 	CYBOZU_TEST_ASSERT(ds.verify(vk, pp2, X));
+	{
+		// keySize is that of the padded shape
+		R1CSShape<F> P;
+		pp.shape.getPadded(P);
+		CYBOZU_TEST_EQUAL(pp.keySize(false), P.numCons);
+		CYBOZU_TEST_EQUAL(pp.keySize(true), P.sparkSize());
+	}
 	printf("cubic proof %zu bytes pp %zu bytes\n", buf.size(), pbuf.size());
 }
 
@@ -368,6 +375,40 @@ void testForgeEmptyRound()
 	CYBOZU_TEST_ASSERT(!pr.scOuter.verify(e, rr, zero, nx, 3, T2));
 	CYBOZU_TEST_ASSERT(!pr.scInner.verify(e, rr, zero, ny, 2, T2));
 	CYBOZU_TEST_ASSERT(!pr.scBatch.verify(e, rr, zero, n, 2, T2));
+}
+
+// the sizes in the header of the parameters are checked before any allocation of the padded size
+CYBOZU_TEST_AUTO(ppHeader)
+{
+	typedef mcl::Fr Fr;
+	const uint32_t row[1] = { 0 };
+	const uint32_t col[1] = { 0 };
+	const Fr val[1] = { Fr(1) };
+	const struct {
+		uint32_t numCons;
+		uint32_t numVars;
+		uint32_t numIO;
+		bool ok;
+	} tbl[] = {
+		{ 1, 4, 1, true },
+		{ 4, 3, 3, true },
+		{ 1, 8, 1, false }, // the key is short
+		{ 1, uint32_t(1) << 30, 1, false },
+		{ 1, uint32_t(1) << 31, 1, false },
+		{ 1, (uint32_t(1) << 31) + 1, 1, false }, // the padded size does not fit uint32_t
+		{ 1, 0xfffffff0, 1, false },
+		{ 1, 0, 1, false },
+	};
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+		DirectPublicParams pp;
+		CYBOZU_TEST_ASSERT(pp.shape.set(tbl[i].numCons, tbl[i].numVars, tbl[i].numIO, row, col, val, 1, row, col, val, 1, row, col, val, 1));
+		CYBOZU_TEST_ASSERT(pp.ck.setup("mzkp.direct.ck", 4));
+		pp.computeDigest();
+		std::vector<uint8_t> buf(pp.getSerializedByteSize());
+		CYBOZU_TEST_EQUAL(pp.serialize(buf.data(), buf.size()), buf.size());
+		DirectPublicParams q;
+		CYBOZU_TEST_EQUAL(q.deserialize(buf.data(), buf.size()), tbl[i].ok);
+	}
 }
 
 CYBOZU_TEST_AUTO(forgeEmptyRound)

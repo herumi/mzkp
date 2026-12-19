@@ -124,9 +124,7 @@ struct DirectPublicParamsT {
 	// the number of generators of the commitment key (the padded size, or sparkSize() if preprocessing)
 	size_t keySize(bool preprocessing) const
 	{
-		R1CSShape<F> P;
-		shape.getPadded(P);
-		return preprocessing ? P.sparkSize() : P.numCons;
+		return preprocessing ? shape.paddedSparkSize() : shape.paddedNumCons();
 	}
 	// the number of generators of the commitment key of setupRows(rowBits) (0 if rowBits is invalid for the shape)
 	size_t rowKeySize(size_t rowBits) const
@@ -151,7 +149,7 @@ private:
 	// make the commitment key and the digest for shape
 	bool setupKey(const KZGSRS *srs, bool preprocessing)
 	{
-		if (shape.numCons == 0 || shape.numVars == 0) return false;
+		if (shape.numCons == 0 || shape.numVars == 0 || !shape.canPad()) return false;
 		if (shape.numIO + 1 > local::nextPow2(shape.numVars)) return false; // (u, X) must fit in the second half of z (Spartan)
 		const size_t n = keySize(preprocessing);
 		if (srs) {
@@ -165,7 +163,7 @@ private:
 	}
 	bool setupRowsKey(size_t rowBits)
 	{
-		if (shape.numCons == 0 || shape.numVars == 0) return false;
+		if (shape.numCons == 0 || shape.numVars == 0 || !shape.canPad()) return false;
 		if (shape.numIO + 1 > local::nextPow2(shape.numVars)) return false;
 		const size_t n = rowKeySize(rowBits);
 		if (n == 0) return false;
@@ -233,6 +231,7 @@ public:
 		uint8_t d[32];
 		r.read(d, 32);
 		if (!r.isEnd()) return false;
+		if (t.shape.numCons == 0 || t.shape.numVars == 0 || !t.shape.canPad()) return false;
 		if (t.shape.numIO + 1 > local::nextPow2(t.shape.numVars)) return false;
 		// the length of the key is that of the way of the setup
 		if (t.rowBits == 0) {
