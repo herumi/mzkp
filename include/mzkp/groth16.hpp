@@ -31,12 +31,13 @@ namespace mzkp {
 namespace local {
 
 /*
-	the next "decimal digits" (a JSON string of a non-negative integer) of s[pos, n)
+	the next "decimal digits" (a JSON string of a non-negative integer) of s[pos, s.size())
 	pos is moved to the next of the closing quote
 	return false if there is no such string before the end or a character of term (if term is not null)
 */
-inline bool nextJsonDec(std::string& out, const char *s, size_t n, size_t& pos, const char *term = 0)
+inline bool nextJsonDec(std::string& out, std::string_view s, size_t& pos, const char *term = 0)
 {
+	const size_t n = s.size();
 	while (pos < n) {
 		const char c = s[pos];
 		if (term && strchr(term, c) != 0) return false;
@@ -45,7 +46,7 @@ inline bool nextJsonDec(std::string& out, const char *s, size_t n, size_t& pos, 
 			while (q < n && '0' <= s[q] && s[q] <= '9') q++;
 			if (q == n) return false;
 			if (s[q] == '"' && q > pos + 1) {
-				out.assign(s + pos + 1, q - pos - 1);
+				out.assign(s.data() + pos + 1, q - pos - 1);
 				pos = q + 1;
 				return true;
 			}
@@ -63,12 +64,13 @@ inline bool nextJsonDec(std::string& out, const char *s, size_t n, size_t& pos, 
 	return false;
 }
 
-// the position after "key": of s[0, n)
-inline bool findJsonKey(size_t& pos, const char *s, size_t n, const char *key)
+// the position after "key": of s
+inline bool findJsonKey(size_t& pos, std::string_view s, std::string_view key)
 {
-	const size_t keyLen = strlen(key);
+	const size_t n = s.size();
+	const size_t keyLen = key.size();
 	for (size_t i = 0; i + keyLen + 2 <= n; i++) {
-		if (s[i] != '"' || memcmp(s + i + 1, key, keyLen) != 0 || s[i + 1 + keyLen] != '"') continue;
+		if (s[i] != '"' || s.compare(i + 1, keyLen, key) != 0 || s[i + 1 + keyLen] != '"') continue;
 		size_t q = i + keyLen + 2;
 		while (q < n && mcl::fp::isSpace(s[q])) q++;
 		if (q < n && s[q] == ':') {
@@ -81,13 +83,13 @@ inline bool findJsonKey(size_t& pos, const char *s, size_t n, const char *key)
 
 // num decimal strings of the value of key
 template<class F>
-inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char *key)
+inline bool readJsonDecs(F *out, size_t num, std::string_view s, std::string_view key)
 {
 	size_t pos;
-	if (!findJsonKey(pos, s, n, key)) return false;
+	if (!findJsonKey(pos, s, key)) return false;
 	std::string str;
 	for (size_t i = 0; i < num; i++) {
-		if (!nextJsonDec(str, s, n, pos, "}")) return false;
+		if (!nextJsonDec(str, s, pos, "}")) return false;
 		bool b;
 		out[i].setStr(&b, str.c_str(), 10);
 		if (!b) return false;
@@ -96,24 +98,26 @@ inline bool readJsonDecs(F *out, size_t num, const char *s, size_t n, const char
 }
 
 // the string value of key (no escape)
-inline bool readJsonStr(std::string& out, const char *s, size_t n, const char *key)
+inline bool readJsonStr(std::string& out, std::string_view s, std::string_view key)
 {
+	const size_t n = s.size();
 	size_t pos;
-	if (!findJsonKey(pos, s, n, key)) return false;
+	if (!findJsonKey(pos, s, key)) return false;
 	while (pos < n && mcl::fp::isSpace(s[pos])) pos++;
 	if (pos == n || s[pos] != '"') return false;
 	size_t q = pos + 1;
 	while (q < n && s[q] != '"' && s[q] != '\\') q++;
 	if (q == n || s[q] != '"') return false;
-	out.assign(s + pos + 1, q - pos - 1);
+	out.assign(s.data() + pos + 1, q - pos - 1);
 	return true;
 }
 
 // the number value of key (a decimal integer which is not a string)
-inline bool readJsonU32(uint32_t& out, const char *s, size_t n, const char *key)
+inline bool readJsonU32(uint32_t& out, std::string_view s, std::string_view key)
 {
+	const size_t n = s.size();
 	size_t pos;
-	if (!findJsonKey(pos, s, n, key)) return false;
+	if (!findJsonKey(pos, s, key)) return false;
 	while (pos < n && mcl::fp::isSpace(s[pos])) pos++;
 	uint64_t v = 0;
 	size_t q = pos;
@@ -598,9 +602,10 @@ namespace groth16 {
 	ws '[' ws ']' ws or ws '[' ws str ws (',' ws str ws)* ']' ws where str is '"0"' or '"' [1-9][0-9]* '"'
 	return false if a value is not less than r or the text is not such an array. X is empty then.
 */
-inline bool setPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
+inline bool setPublicJson(std::vector<mcl::Fr>& X, std::string_view str)
 {
 	X.clear();
+	const size_t size = str.size();
 	size_t pos = 0;
 	auto skipSpace = [&] {
 		while (pos < size && (str[pos] == ' ' || str[pos] == '\t' || str[pos] == '\r' || str[pos] == '\n')) pos++;
@@ -624,7 +629,7 @@ inline bool setPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
 				if (n == 0 || (n > 1 && str[top] == '0')) return false;
 				if (pos == size || str[pos] != '"') return false;
 				pos++;
-				s.assign(str + top, n);
+				s.assign(str.data() + top, n);
 				mcl::Fr x;
 				bool b;
 				x.setStr(&b, s.c_str(), 10);
@@ -641,7 +646,6 @@ inline bool setPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
 	X.clear();
 	return false;
 }
-inline bool setPublicJson(std::vector<mcl::Fr>& X, std::string_view str) { return setPublicJson(X, str.data(), str.size()); }
 
 /*
 	the wires z of a .wtns file of snarkjs (version 2): z[0] = 1, z[1 .. numPublic] are the public signals
@@ -1061,12 +1065,12 @@ struct Proof {
 		where the values are decimal strings
 		return false if the text is not this form or the points are not valid
 	*/
-	bool setJson(const char *str, size_t size)
+	bool setJson(std::string_view str)
 	{
 		mcl::Fp a[3], b[6], c[3];
-		if (!local::readJsonDecs(a, 3, str, size, "pi_a")) return false;
-		if (!local::readJsonDecs(b, 6, str, size, "pi_b")) return false;
-		if (!local::readJsonDecs(c, 3, str, size, "pi_c")) return false;
+		if (!local::readJsonDecs(a, 3, str, "pi_a")) return false;
+		if (!local::readJsonDecs(b, 6, str, "pi_b")) return false;
+		if (!local::readJsonDecs(c, 3, str, "pi_c")) return false;
 		if (!a[2].isOne() || !b[4].isOne() || !b[5].isZero() || !c[2].isOne()) return false;
 		bool ok;
 		A.set(&ok, a[0], a[1]);
@@ -1077,7 +1081,6 @@ struct Proof {
 		if (!ok) return false;
 		return isValid();
 	}
-	bool setJson(std::string_view str) { return setJson(str.data(), str.size()); }
 	// proof.json of snarkjs (the proof must be valid)
 	std::string getJson() const
 	{
@@ -1194,28 +1197,29 @@ struct VerifyingKey {
 		vk_alphabeta_12 is not read (it is computed from vk_alpha_1 and vk_beta_2).
 		return false if the text is not this form, the curve is not that of the build or a point is not valid (the key is not changed)
 	*/
-	bool setJson(const char *str, size_t size)
+	bool setJson(std::string_view str)
 	{
+		const size_t size = str.size();
 		std::string s;
-		if (!local::readJsonStr(s, str, size, "protocol") || s != "groth16") return false;
-		if (!local::readJsonStr(s, str, size, "curve") || s != MZKP_GROTH16_CURVE_NAME) return false;
+		if (!local::readJsonStr(s, str, "protocol") || s != "groth16") return false;
+		if (!local::readJsonStr(s, str, "curve") || s != MZKP_GROTH16_CURVE_NAME) return false;
 		uint32_t n;
-		if (!local::readJsonU32(n, str, size, "nPublic")) return false;
+		if (!local::readJsonU32(n, str, "nPublic")) return false;
 		// a point of IC has at least 12 characters
 		if (size_t(n) + 1 > size / 12) return false;
 		mcl::Fp a[3], f[6];
 		G1 alpha;
 		G2 beta, gamma, delta;
-		if (!local::readJsonDecs(a, 3, str, size, "vk_alpha_1") || !local::setJsonG1(alpha, a) || alpha.isZero()) return false;
-		if (!local::readJsonDecs(f, 6, str, size, "vk_beta_2") || !local::setJsonG2(beta, f)) return false;
-		if (!local::readJsonDecs(f, 6, str, size, "vk_gamma_2") || !local::setJsonG2(gamma, f)) return false;
-		if (!local::readJsonDecs(f, 6, str, size, "vk_delta_2") || !local::setJsonG2(delta, f)) return false;
+		if (!local::readJsonDecs(a, 3, str, "vk_alpha_1") || !local::setJsonG1(alpha, a) || alpha.isZero()) return false;
+		if (!local::readJsonDecs(f, 6, str, "vk_beta_2") || !local::setJsonG2(beta, f)) return false;
+		if (!local::readJsonDecs(f, 6, str, "vk_gamma_2") || !local::setJsonG2(gamma, f)) return false;
+		if (!local::readJsonDecs(f, 6, str, "vk_delta_2") || !local::setJsonG2(delta, f)) return false;
 		std::vector<G1> ic(size_t(n) + 1);
 		size_t pos;
-		if (!local::findJsonKey(pos, str, size, "IC")) return false;
+		if (!local::findJsonKey(pos, str, "IC")) return false;
 		for (size_t i = 0; i < ic.size(); i++) {
 			for (int j = 0; j < 3; j++) {
-				if (!local::nextJsonDec(s, str, size, pos, "}")) return false;
+				if (!local::nextJsonDec(s, str, pos, "}")) return false;
 				bool b;
 				a[j].setStr(&b, s.c_str(), 10);
 				if (!b) return false;
@@ -1236,7 +1240,6 @@ struct VerifyingKey {
 		update();
 		return true;
 	}
-	bool setJson(std::string_view str) { return setJson(str.data(), str.size()); }
 	// verification_key.json of snarkjs (the same text as snarkjs zkey export verificationkey). the key must be valid
 	std::string getJson() const
 	{

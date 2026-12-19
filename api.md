@@ -222,7 +222,7 @@ See [readme.md](readme.md#groth16) for an example of the prover and the verifier
 
 - `proof.prove(pk, z)` does not check that the wires z satisfy the R1CS. The proof is not valid if they do not.
 - The public signals are z[1], ..., z[numPublic] (the public outputs and then the public inputs of Circom).
-- `setJson` / `getJson` of `VerifyingKey` and `Proof`, and `setPublicJson` / `getPublicJson` are for verification_key.json, proof.json and public.json of snarkjs. The set functions take `std::string_view` or a pair of a pointer and a size.
+- `setJson` / `getJson` of `VerifyingKey` and `Proof`, and `setPublicJson` / `getPublicJson` are for verification_key.json, proof.json and public.json of snarkjs. The set functions take `std::string_view`.
 - `serialize` / `deserialize` of `VerifyingKey` and `Proof` are the compact binary form of mzkp.
 - The namespace `groth16::ark` is the form of [arkworks](https://github.com/arkworks-rs/groth16) (ark-groth16 with ark-serialize 0.5): `ark::serialize(buf, maxBufSize, x, compressed)` / `ark::deserialize(x, buf, bufSize, compressed)` for `x` of `VerifyingKey` (`ark_groth16::VerifyingKey`) or `Proof` (`ark_groth16::Proof`), and `ark::serializePublic` / `ark::deserializePublic` for `Vec<Fr>` of the public inputs. `compressed` is true for `serialize_compressed` (default) and false for `serialize_uncompressed`. A proof of mzkp is verified by arkworks and a proof of arkworks by mzkp. The proving key of arkworks is not supported.
 - `proof.getSolidityCalldata(X)` (bn254 only) is the arguments of `verifyProof` of the Solidity verifier of snarkjs for the public signals `X`: the same text as `snarkjs zkey export soliditycalldata`.

@@ -143,7 +143,7 @@ mzkpGroth16Vk *mzkpGroth16LoadVkFromZkeyBuf(const void *buf, mclSize bufSize)
 mzkpGroth16Vk *mzkpGroth16CreateVkFromJson(const char *str, mclSize size)
 {
 	if (str == 0) return 0;
-	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.setJson(str, size); });
+	return create<mzkpGroth16Vk>([&](mzkpGroth16Vk& p) { return p.vk.setJson(std::string_view(str, size)); });
 }
 
 mclSize mzkpGroth16GetVkJson(char *buf, mclSize maxBufSize, const mzkpGroth16Vk *vk)
@@ -261,7 +261,7 @@ int mzkpGroth16SetProofJson(mzkpGroth16Proof *proof, const char *str, mclSize si
 {
 	return guard<int>(0, [&]() {
 		mzkp::groth16::Proof p;
-		if (!p.setJson(str, size)) return 0;
+		if (!p.setJson(std::string_view(str, size))) return 0;
 		*cast(proof) = p;
 		return 1;
 	});
@@ -276,7 +276,7 @@ int mzkpGroth16SetPublicJson(mclBnFr *X, mclSize n, const char *str, mclSize siz
 {
 	return guard<int>(0, [&]() {
 		std::vector<Fr> v;
-		if (!mzkp::groth16::setPublicJson(v, str, size) || v.size() != n) return 0;
+		if (!mzkp::groth16::setPublicJson(v, std::string_view(str, size)) || v.size() != n) return 0;
 		Fr *out = cast(X);
 		for (size_t i = 0; i < n; i++) out[i] = v[i];
 		return 1;

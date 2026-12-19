@@ -53,8 +53,8 @@ struct Cubic {
 	bool load()
 	{
 		if (!vk.loadZkey(g_cubicZkey, sizeof(g_cubicZkey))) return false;
-		if (!proof.setJson(g_cubicProofJson, strlen(g_cubicProofJson))) return false;
-		return groth16::setPublicJson(X, g_cubicPublicJson, strlen(g_cubicPublicJson));
+		if (!proof.setJson(g_cubicProofJson)) return false;
+		return groth16::setPublicJson(X, g_cubicPublicJson);
 	}
 };
 
@@ -204,9 +204,9 @@ CYBOZU_TEST_AUTO(serialize)
 		// a truncated text (the part after the value of pi_c is not read)
 		const size_t last = s.rfind("\"1\"") + 3;
 		for (size_t i = 0; i < last; i++) {
-			CYBOZU_TEST_ASSERT(!p.setJson(s.c_str(), i));
+			CYBOZU_TEST_ASSERT(!p.setJson(std::string_view(s).substr(0, i)));
 		}
-		CYBOZU_TEST_ASSERT(p.setJson(s.c_str(), last));
+		CYBOZU_TEST_ASSERT(p.setJson(std::string_view(s).substr(0, last)));
 		// string_view which is not terminated by 0
 		CYBOZU_TEST_ASSERT(p.setJson(std::string_view(s).substr(0, last)));
 		CYBOZU_TEST_ASSERT(!p.setJson(std::string_view(s).substr(0, last - 1)));
@@ -221,7 +221,7 @@ CYBOZU_TEST_AUTO(serialize)
 		CYBOZU_TEST_ASSERT(!p.setJson(t));
 		// the order of the keys does not matter
 		const char *swapped = "{\"pi_c\":[\"1\",\"2\",\"1\"],\"pi_b\":[],\"pi_a\":[]}";
-		CYBOZU_TEST_ASSERT(!p.setJson(swapped, strlen(swapped)));
+		CYBOZU_TEST_ASSERT(!p.setJson(swapped));
 	}
 	// the public signals
 	{
@@ -229,7 +229,7 @@ CYBOZU_TEST_AUTO(serialize)
 		const char *ok[] = { "[]", " [ ] ", "[\"0\"]", "[\"1\",\"2\",\"3\"]", "[\n \"35\",\n \"5\"\n]\n" };
 		const size_t okN[] = { 0, 0, 1, 3, 2 };
 		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(ok); i++) {
-			CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, ok[i], strlen(ok[i])));
+			CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, ok[i]));
 			CYBOZU_TEST_EQUAL(X.size(), okN[i]);
 		}
 		CYBOZU_TEST_EQUAL(X[0], 35);
@@ -243,12 +243,12 @@ CYBOZU_TEST_AUTO(serialize)
 			"[\"" R_STR "\"]",
 		};
 		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(ng); i++) {
-			CYBOZU_TEST_ASSERT(!groth16::setPublicJson(X, ng[i], strlen(ng[i])));
+			CYBOZU_TEST_ASSERT(!groth16::setPublicJson(X, ng[i]));
 			CYBOZU_TEST_ASSERT(X.empty()); // no partial values
 		}
 		// r - 1
 		const char *max = "[\"" R_MINUS1_STR "\"]";
-		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, max, strlen(max)));
+		CYBOZU_TEST_ASSERT(groth16::setPublicJson(X, max));
 		CYBOZU_TEST_EQUAL(X[0], -1);
 		// std::string, a literal and string_view
 		const std::string s = "[\"35\",\"5\"]";
@@ -375,7 +375,7 @@ CYBOZU_TEST_AUTO(vkJson)
 		}
 		// truncated
 		for (size_t n = 0; n + 3 < json.size(); n++) {
-			CYBOZU_TEST_ASSERT(!v.setJson(json.c_str(), n));
+			CYBOZU_TEST_ASSERT(!v.setJson(std::string_view(json).substr(0, n)));
 		}
 		CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
 	}
@@ -1380,7 +1380,7 @@ CYBOZU_TEST_AUTO(bench)
 	groth16::Proof p;
 	std::vector<Fr> X;
 	CYBOZU_BENCH_C("loadZkey", 100, vk.loadZkey, g_cubicZkey, sizeof(g_cubicZkey));
-	CYBOZU_BENCH_C("setJson", 100, p.setJson, g_cubicProofJson, strlen(g_cubicProofJson));
+	CYBOZU_BENCH_C("setJson", 100, p.setJson, g_cubicProofJson);
 	CYBOZU_BENCH_C("isValid", 100, c.proof.isValid);
 	CYBOZU_BENCH_C("verify", 100, c.vk.verify, c.proof, c.X);
 }
