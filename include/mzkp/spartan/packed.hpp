@@ -92,8 +92,18 @@ struct PackedClaim {
 };
 
 /*
+	The reductions of this file (PackedOpenProof, PackedOpenMulti) take the batching challenge without absorbing the claims.
+	The caller must fix the following by the transcript before prove / verify:
+	- the commitment of each packed polynomial and the layout,
+	- the slot, the point and the value of each claim, and the order of the claims.
+	The values are not enough: if a prover can choose the points after the challenge c, then false claims cancel each other,
+	e.g. P(t) = t with the claims P(-c) = 0 and P(1) = 0 gives P(-c) + c P(1) = 0.
+	It is enough that they are derived from the data which are already in the transcript (the challenges, the parameters of the verifier).
+*/
+
+/*
 	the reduction of the claims of the slots to packed~(rho) = eval, which the caller checks by the commitment.
-	The values of the claims must be fixed by the transcript before prove / verify.
+	The claims must be fixed by the transcript before prove / verify (see above).
 */
 template<class F>
 struct PackedOpenProof {
@@ -199,7 +209,7 @@ public:
 	The polynomial i has lay[i]->numVars variables, and rho has n = max of them elements.
 	evals[i] is the evaluation at rho of the table of the polynomial i padded by zeros to 2^n elements,
 	whose commitment is the same as that of the polynomial.
-	The values of the claims must be fixed by the transcript before prove / verify.
+	The claims must be fixed by the transcript before prove / verify (see the comment before PackedOpenProof).
 */
 template<class F>
 struct PackedOpenMulti {
