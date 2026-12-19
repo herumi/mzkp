@@ -10,6 +10,8 @@
 	The extra generator Q = r h uses the blinding generator h of the commitment key (the committed polynomials are derandomized).
 	The prover folds the generators every 3 rounds : L and R of the rounds between the foldings are MSMs over the current generators with the accumulated weights.
 	MZKP_IPA_FOLD=K or K1,K2,... (experimental) changes the numbers of rounds (0 : never fold). The proof does not depend on it.
+	The statement (comm, eval, point) is absorbed into the transcript before the first challenge, so the caller need not bind them in advance.
+	The commitment key is not absorbed : the verifier must fix it.
 */
 #include <string.h>
 #include <mzkp/transcript.hpp>
@@ -81,6 +83,7 @@ struct IPA {
 		T.domSep("IPA");
 		T.absorbPoint("U", comm);
 		T.absorb("U", eval);
+		T.absorb("U", point);
 		F rq;
 		T.squeeze("r", rq);
 		G Q;
@@ -243,6 +246,7 @@ struct IPA {
 		T.domSep("IPA");
 		T.absorbPoint("U", comm);
 		T.absorb("U", eval);
+		T.absorb("U", point);
 		F rq;
 		T.squeeze("r", rq);
 		G Q;

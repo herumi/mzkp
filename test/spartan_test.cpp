@@ -449,6 +449,76 @@ void testIPA(size_t n)
 	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t5, comm, point, eval, proof));
 }
 
+/*
+	The point must be bound to the challenges of IPA.
+	If it is not, then the proof for (u, v) is accepted for another point (u', v') such that bHat is the same,
+	where bHat(u, v) = f_0(u) f_1(v), f_j(t) = r_j^-1 + (r_j - r_j^-1) t for the challenges r_j of the rounds.
+	This test makes (u', v') from the challenges of the transcript which does not absorb the point :
+	they are those of the verifier (and (u', v') is accepted) if IPA does not absorb the point.
+*/
+template<class E>
+void testIPAPoint()
+{
+	typedef typename E::Scalar S;
+	typedef typename E::Point G;
+	CommitmentKey<G> ck;
+	ck.setup("ipa", 4);
+	// poly~(u, v) = u
+	std::vector<S> poly(4), point(2);
+	poly[0] = 0;
+	poly[1] = 0;
+	poly[2] = 1;
+	poly[3] = 1;
+	point[0] = 2;
+	point[1] = 3;
+	G comm;
+	CYBOZU_TEST_ASSERT(ck.commit(comm, poly, S(0)));
+	const S eval = MultilinearPoly<S>(poly).evaluate(point);
+	CYBOZU_TEST_EQUAL(eval, point[0]);
+	typename IPA<G>::Proof proof;
+	typename IPA<G>::ProverKey pk;
+	typename IPA<G>::VerifierKey vk;
+	Transcript<S> tp("ipa");
+	CYBOZU_TEST_ASSERT(IPA<G>::prove(proof, ck, pk, tp, comm, poly, point, eval));
+	Transcript<S> tv("ipa");
+	CYBOZU_TEST_ASSERT(IPA<G>::verify(vk, ck, tv, comm, point, eval, proof));
+	// the challenges of the rounds without absorbing the point
+	S r[2], rInv[2];
+	{
+		Transcript<S> T("ipa");
+		T.domSep("IPA");
+		T.absorbPoint("U", comm);
+		T.absorb("U", eval);
+		S rq;
+		T.squeeze("r", rq);
+		for (size_t j = 0; j < 2; j++) {
+			T.absorbPoint("L", proof.L[j]);
+			T.absorbPoint("R", proof.R[j]);
+			T.squeeze("r", r[j]);
+			S::inv(rInv[j], r[j]);
+		}
+	}
+	auto f = [&](size_t j, const S& t) { return rInv[j] + (r[j] - rInv[j]) * t; };
+	const S bHat = f(0, point[0]) * f(1, point[1]);
+	std::vector<S> point2(2);
+	point2[0] = 3;
+	point2[1] = (bHat / f(0, point2[0]) - rInv[1]) / (r[1] - rInv[1]);
+	CYBOZU_TEST_EQUAL(f(0, point2[0]) * f(1, point2[1]), bHat);
+	CYBOZU_TEST_ASSERT(point2[1] != point[1]);
+	// eval is not the value at point2
+	CYBOZU_TEST_ASSERT(MultilinearPoly<S>(poly).evaluate(point2) != eval);
+	Transcript<S> t2("ipa");
+	CYBOZU_TEST_ASSERT(!IPA<G>::verify(vk, ck, t2, comm, point2, eval, proof));
+}
+
+CYBOZU_TEST_AUTO(ipaPoint)
+{
+	testIPAPoint<BnEngine>();
+#if MCL_USE_GRUMPKIN != 0
+	testIPAPoint<GrumpkinEngine>();
+#endif
+}
+
 CYBOZU_TEST_AUTO(ipa)
 {
 	testIPA<BnEngine>(4);
