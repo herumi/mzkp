@@ -435,25 +435,6 @@ struct CommitmentKey {
 		return true;
 	}
 	/*
-		extend to n generators (the first generators are unchanged)
-		return false (and leave the key empty) if derive fails for some generator
-	*/
-	bool extend(std::string_view label, size_t n)
-	{
-		assert(!isKZG());
-		if (n <= gen.size()) return true;
-		size_t old = gen.size();
-		gen.resize(n);
-		for (size_t i = old; i < n; i++) {
-			if (!derive(gen[i], label, i)) {
-				clear();
-				return false;
-			}
-		}
-		G::normalizeVec(gen.data() + old, gen.data() + old, n - old);
-		return true;
-	}
-	/*
 		out = sum_{i<n} v[i] gen[i] + r h
 		return false if n > size()
 	*/

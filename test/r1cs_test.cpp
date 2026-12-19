@@ -61,8 +61,6 @@ void testCommitmentKey()
 	CYBOZU_TEST_ASSERT(ck2.setup("test", 10));
 	for (size_t i = 0; i < 10; i++) CYBOZU_TEST_EQUAL(ck.gen[i], ck2.gen[i]);
 	CYBOZU_TEST_ASSERT(ck.h != ck2.h); // h depends on n
-	CYBOZU_TEST_ASSERT(ck2.extend("test", n));
-	for (size_t i = 0; i < n; i++) CYBOZU_TEST_EQUAL(ck.gen[i], ck2.gen[i]);
 	// derive with a limit of trials : the same point as without the limit if a trial succeeds, false and zero otherwise
 	{
 		size_t fail = 0;
