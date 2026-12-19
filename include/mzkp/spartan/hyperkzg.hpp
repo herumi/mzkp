@@ -28,6 +28,8 @@
 	The prover of HyperKZGc1 does not compute L, the second division and the second MSM of the size of the polynomial.
 
 	The commitment key must be a KZG key (CommitmentKey::isKZG). The committed polynomial has no blinding factor.
+	The statement (comm, eval, point) is absorbed into the transcript before the first challenge, so the caller need not bind them in advance.
+	(prove must be given the same comm and eval as verify.) The commitment key is not absorbed: the verifier must fix it.
 */
 #include <mzkp/transcript.hpp>
 #include <mzkp/spartan/poly.hpp>
@@ -160,15 +162,23 @@ struct HyperKZGBase {
 		Rz += c[0];
 		Zz = t0 * t1 * t2;
 	}
+	// the statement is absorbed before the first challenge
+	static void absorbStatement(Transcript<F>& T, const G& comm, const std::vector<F>& point, const F& eval)
+	{
+		T.absorbPoint("U", comm);
+		T.absorb("U", eval);
+		T.absorb("U", point);
+	}
 	/*
 		the prover up to the batching :
 		fold poly, commit the folded ones (com), evaluate them at u[] = { r, -r, r^2 } (v) and B = sum q^i P_i
 	*/
-	static bool proveBatch(std::vector<G>& com, std::vector<F>& v, std::vector<F>& B, F u[3], const CommitmentKey<G>& ck, Transcript<F>& T, const std::vector<F>& poly, const std::vector<F>& point)
+	static bool proveBatch(std::vector<G>& com, std::vector<F>& v, std::vector<F>& B, F u[3], const CommitmentKey<G>& ck, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
 	{
 		const size_t ell = point.size();
 		const size_t n = poly.size();
 		if (ell == 0 || n != (size_t(1) << ell) || ck.size() < n || !ck.isKZG()) return false;
+		absorbStatement(T, comm, point, eval);
 		F zero;
 		zero.clear();
 		// fold
@@ -271,6 +281,7 @@ struct HyperKZGBase {
 	{
 		const size_t ell = point.size();
 		if (ell == 0 || ell >= 32 || com.size() != ell - 1 || v.size() != 3 * ell) return false;
+		absorbStatement(T, comm, point, eval);
 		for (size_t i = 0; i < com.size(); i++) T.absorbPoint("c", com[i]);
 		F r;
 		T.squeeze("c", r);
@@ -381,12 +392,12 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 		vk.tauH = Q[1];
 		return true;
 	}
-	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& /*comm*/, const std::vector<F>& poly, const std::vector<F>& point, const F& /*eval*/)
+	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
 	{
 		std::vector<F> B;
 		local::PoolGuard<F> gB(B);
 		F u[3];
-		if (!Base::proveBatch(proof.com, proof.v, B, u, ck, T, poly, point)) return false;
+		if (!Base::proveBatch(proof.com, proof.v, B, u, ck, T, comm, poly, point, eval)) return false;
 		const size_t n = B.size();
 		F zero;
 		zero.clear();
@@ -515,12 +526,12 @@ struct HyperKZGc1 : local::HyperKZGBase<E> {
 		}
 		return true;
 	}
-	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& /*comm*/, const std::vector<F>& poly, const std::vector<F>& point, const F& /*eval*/)
+	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
 	{
 		std::vector<F> B;
 		local::PoolGuard<F> gB(B);
 		F u[3];
-		if (!Base::proveBatch(proof.com, proof.v, B, u, ck, T, poly, point)) return false;
+		if (!Base::proveBatch(proof.com, proof.v, B, u, ck, T, comm, poly, point, eval)) return false;
 		const size_t n = B.size();
 		F zero;
 		zero.clear();

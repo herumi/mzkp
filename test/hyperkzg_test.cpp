@@ -536,6 +536,81 @@ CYBOZU_TEST_AUTO(otherGenerator)
 	}
 }
 
+/*
+	The statement (comm, point, eval) must be bound to the challenges of HyperKZG.
+	If r does not depend on the point, then a prover commits to P_1 which is not the folding of P_0, gets r,
+	and chooses the point and eval so that the consistency check of the foldings holds for the evaluations of P_0, P_1.
+	All the openings are true, so the proof was accepted though eval is not the value of P_0 at the point.
+	This test makes such a proof by the transcript which does not absorb the statement:
+	it is that of the verifier (and the proof is accepted) if HyperKZG does not absorb the statement.
+*/
+CYBOZU_TEST_AUTO(statement)
+{
+	typedef HyperKZGc1<BnEngine> HK;
+	typedef HK::Base Base;
+	const size_t ell = 2;
+	const size_t n = size_t(1) << ell;
+	KZGSRS srs;
+	srs.setupInsecure(n);
+	std::vector<uint8_t> g2;
+	srs.getG2Bytes(g2);
+	CommitmentKey<mcl::G1> ck;
+	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, n, "hk"));
+	HK::ProverKey pk;
+	HK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(HK::setup(pk, vk, ck));
+	std::vector<F> P0(n), P1(n / 2);
+	for (size_t i = 0; i < n; i++) setRand(P0[i]);
+	for (size_t i = 0; i < n / 2; i++) setRand(P1[i]);
+	F zero;
+	zero.clear();
+	mcl::G1 comm;
+	CYBOZU_TEST_ASSERT(ck.commit(comm, P0, zero));
+	HK::Proof proof;
+	proof.com.resize(1);
+	CYBOZU_TEST_ASSERT(ck.commit(proof.com[0], P1, zero));
+	Transcript<F> T("hk");
+	T.absorbPoint("c", proof.com[0]);
+	F r;
+	T.squeeze("c", r);
+	F u[3];
+	CYBOZU_TEST_ASSERT(Base::setPoints(u, r));
+	proof.v.resize(3 * ell);
+	for (int k = 0; k < 3; k++) {
+		proof.v[k] = Base::evalUni(P0, u[k]);
+		proof.v[3 + k] = Base::evalUni(P1, u[k]);
+	}
+	// 2 r Y = r (1 - x)(ypos + yneg) + x (ypos - yneg)
+	std::vector<F> point(ell);
+	F eval;
+	{
+		// Y = P_1(r^2), x = point[1]
+		const F s = proof.v[0] + proof.v[1];
+		const F d = proof.v[0] - proof.v[1];
+		point[1] = (r * proof.v[5] * 2 - r * s) / (d - r * s);
+	}
+	{
+		// Y = eval, x = point[0]
+		const F s = proof.v[3] + proof.v[4];
+		const F d = proof.v[3] - proof.v[4];
+		point[0] = 5;
+		eval = (r * (F(1) - point[0]) * s + point[0] * d) / (r * 2);
+	}
+	// eval is not the value at the point
+	CYBOZU_TEST_ASSERT(MultilinearPoly<F>(P0).evaluate(point) != eval);
+	T.absorb("v", proof.v);
+	F q;
+	T.squeeze("r", q);
+	// B = P_0 + q P_1
+	std::vector<F> B = P0;
+	for (size_t i = 0; i < n / 2; i++) B[i] += q * P1[i];
+	F c[3];
+	Base::divideByZ(c, B.data(), n, u);
+	CYBOZU_TEST_ASSERT(ck.commit(proof.w, B.data() + 3, n - 3, zero));
+	Transcript<F> tv("hk");
+	CYBOZU_TEST_ASSERT(!HK::verify(vk, ck, tv, comm, point, eval, proof));
+}
+
 CYBOZU_TEST_AUTO(hyperkzg)
 {
 	typedef HyperKZGc2<BnEngine> HK2;
