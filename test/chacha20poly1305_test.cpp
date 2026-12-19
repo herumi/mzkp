@@ -130,7 +130,7 @@ CYBOZU_TEST_AUTO(native)
 		const std::vector<uint8_t> key = fromHex(v.key), nonce = fromHex(v.nonce), pt = fromHex(v.pt), aad = fromHex(v.aad);
 		std::vector<uint8_t> ct(pt.size()), dec(pt.size());
 		uint8_t tag[16];
-		chacha20Poly1305Encrypt(ct.data(), tag, key.data(), nonce.data(), pt.data(), pt.size(), aad.data(), aad.size());
+		CYBOZU_TEST_ASSERT(chacha20Poly1305Encrypt(ct.data(), tag, key.data(), nonce.data(), pt.data(), pt.size(), aad.data(), aad.size()));
 		CYBOZU_TEST_EQUAL(toHex(ct.data(), ct.size()), v.ct);
 		CYBOZU_TEST_EQUAL(toHex(tag, 16), v.tag);
 		CYBOZU_TEST_ASSERT(chacha20Poly1305Decrypt(dec.data(), key.data(), nonce.data(), ct.data(), ct.size(), tag, aad.data(), aad.size()));
@@ -221,7 +221,7 @@ CYBOZU_TEST_AUTO(gadget)
 			ConstraintSystem<F> cs2(true);
 			uint8_t tag2[16], expectedTag[16];
 			CYBOZU_TEST_ASSERT(gadgetEncrypt(ct2, tag2, cs2, key2.data(), nonce2.data(), pt2, aad2));
-			chacha20Poly1305Encrypt(expected.data(), expectedTag, key2.data(), nonce2.data(), pt2.data(), pt2.size(), aad2.data(), aad2.size());
+			CYBOZU_TEST_ASSERT(chacha20Poly1305Encrypt(expected.data(), expectedTag, key2.data(), nonce2.data(), pt2.data(), pt2.size(), aad2.data(), aad2.size()));
 			CYBOZU_TEST_ASSERT(ct2 == expected);
 			CYBOZU_TEST_EQUAL_ARRAY(tag2, expectedTag, 16);
 			R1CSShape<F> S2;
@@ -245,6 +245,63 @@ CYBOZU_TEST_AUTO(gadget)
 }
 
 // the parts : the key of Poly1305, the decryption from a block in the middle
+/*
+	The counter of ChaCha20 is 32 bits and the block 0 is the key of Poly1305,
+	so the AEAD must reject a message of more than (2^32 - 1) 64 bytes.
+*/
+CYBOZU_TEST_AUTO(maxLen)
+{
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(0));
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(0, 0));
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(0, UINT32_MAX));
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(1, UINT32_MAX));
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(64, UINT32_MAX));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(65, UINT32_MAX));
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(128, UINT32_MAX - 1));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(129, UINT32_MAX - 1));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(SIZE_MAX, UINT32_MAX));
+	const uint8_t key[32] = {}, nonce[12] = {};
+	uint8_t tag[16] = {};
+#if SIZE_MAX > UINT32_MAX
+	const size_t maxLen = size_t(UINT32_MAX) * 64;
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(maxLen));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(maxLen + 1));
+	CYBOZU_TEST_ASSERT(chacha20IsValidLen(maxLen + 64, 0));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(maxLen + 65, 0));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(SIZE_MAX));
+	CYBOZU_TEST_ASSERT(!chacha20IsValidLen(SIZE_MAX, 0));
+	// the buffers are not touched if the length is rejected
+	{
+		uint8_t buf[1] = {};
+		const uint8_t zero[16] = {};
+		CYBOZU_TEST_ASSERT(!chacha20Poly1305Encrypt(buf, tag, key, nonce, buf, maxLen + 1, 0, 0));
+		CYBOZU_TEST_ASSERT(!chacha20Poly1305Decrypt(buf, key, nonce, buf, maxLen + 1, tag, 0, 0));
+		CYBOZU_TEST_EQUAL(buf[0], 0);
+		CYBOZU_TEST_EQUAL_ARRAY(tag, zero, 16);
+	}
+#endif
+	// the gadget: the last block of the counter is accepted and the next one is rejected
+	{
+		ConstraintSystem<F> cs(true);
+		Word k[8], n[3];
+		ChaCha::allocWords(cs, k, key, 8);
+		ChaCha::allocWords(cs, n, nonce, 3);
+		const uint8_t pt[65] = {};
+		std::vector<L> ptBits, ctBits(8 * 65);
+		Sha256Gadget<F>::allocBytes(cs, ptBits, pt, 65);
+		const uint32_t n0 = cs.numCons();
+		CYBOZU_TEST_ASSERT(!Aead::xorStream(cs, ctBits.data(), ptBits.data(), 65, k, n, UINT32_MAX));
+		CYBOZU_TEST_EQUAL(cs.numCons(), n0);
+		CYBOZU_TEST_ASSERT(Aead::xorStream(cs, ctBits.data(), ptBits.data(), 64, k, n, UINT32_MAX));
+		CYBOZU_TEST_ASSERT(cs.numCons() > n0);
+		uint8_t ct[64], expected[64];
+		getBytes(ct, ctBits.data(), 64);
+		chacha20Xor(expected, pt, 64, key, nonce, UINT32_MAX);
+		CYBOZU_TEST_EQUAL_ARRAY(ct, expected, 64);
+		CYBOZU_TEST_ASSERT(isSat(cs));
+	}
+}
+
 CYBOZU_TEST_AUTO(parts)
 {
 	const Vec& v = g_vec[0];
@@ -268,7 +325,7 @@ CYBOZU_TEST_AUTO(parts)
 	std::vector<L> ctBits, ptBits(8 * 50);
 	Sha256Gadget<F>::allocBytes(cs, ctBits, ct.data() + 64, 50);
 	n0 = cs.numCons();
-	Aead::xorStream(cs, ptBits.data(), ctBits.data(), 50, k, n, 2);
+	CYBOZU_TEST_ASSERT(Aead::xorStream(cs, ptBits.data(), ctBits.data(), 50, k, n, 2));
 	printf("xorStream of 50 bytes %u constraints\n", cs.numCons() - n0);
 	uint8_t dec[50];
 	getBytes(dec, ptBits.data(), 50);
@@ -321,7 +378,7 @@ struct EncCircuit : Circuit<F> {
 	{
 		std::vector<uint8_t> ct(pt.size());
 		uint8_t tag[16];
-		chacha20Poly1305Encrypt(ct.data(), tag, key, nonce, pt.data(), pt.size(), aad.data(), aad.size());
+		CYBOZU_TEST_ASSERT(chacha20Poly1305Encrypt(ct.data(), tag, key, nonce, pt.data(), pt.size(), aad.data(), aad.size()));
 		std::vector<F> X;
 		getX(X, nonce, aad, ct, tag);
 		std::vector<L> x(X.size());
@@ -376,7 +433,7 @@ void testSnark(const char *name, const KZGSRS *srs, size_t len, size_t aadLen)
 	// the public inputs of the verifier are made from the ciphertext
 	std::vector<uint8_t> ct(len);
 	uint8_t tag[16];
-	chacha20Poly1305Encrypt(ct.data(), tag, c.key, c.nonce, c.pt.data(), len, c.aad.data(), aadLen);
+	CYBOZU_TEST_ASSERT(chacha20Poly1305Encrypt(ct.data(), tag, c.key, c.nonce, c.pt.data(), len, c.aad.data(), aadLen));
 	EncCircuit::getX(X2, c.nonce, c.aad, ct, tag);
 	CYBOZU_TEST_ASSERT(X == X2);
 	cybozu::CpuClock vclk;

@@ -373,7 +373,7 @@ The salt is at most 51 bytes and the DK is one block (32 bytes).
 
 ### `mzkp/chacha20poly1305.hpp`
 
-`ChaCha20Poly1305Gadget`, the AEAD of RFC 8439 (`encrypt`, or its parts `polyKey`, `xorStream`, `updatePad`, `updateLen`, `tag`), and the native `chacha20Poly1305Encrypt` / `chacha20Poly1305Decrypt`.
+`ChaCha20Poly1305Gadget`, the AEAD of RFC 8439 (`encrypt`, or its parts `polyKey`, `xorStream`, `updatePad`, `updateLen`, `tag`), and the native `chacha20Poly1305Encrypt` / `chacha20Poly1305Decrypt`. They return false for a message of more than $(2^{32} - 1) \cdot 64$ bytes (the limit of the RFC).
 
 ### `mzkp/aes.hpp`
 

@@ -54,16 +54,23 @@ inline void chacha20Poly1305Tag(uint8_t tag[16], const uint8_t key[32], const ui
 	poly1305(tag, pk, m.data(), m.size());
 }
 
-// ct[0..len), tag[16] = the encryption of pt[0..len) with aad[0..aadLen)
-inline void chacha20Poly1305Encrypt(uint8_t *ct, uint8_t tag[16], const uint8_t key[32], const uint8_t nonce[12], const void *pt, size_t len, const void *aad, size_t aadLen)
+/*
+	ct[0..len), tag[16] = the encryption of pt[0..len) with aad[0..aadLen)
+	return false (and nothing is written) if len is larger than (2^32 - 1) 64:
+	the counter would wrap around to the block 0, which is the key of Poly1305.
+*/
+[[nodiscard]] inline bool chacha20Poly1305Encrypt(uint8_t *ct, uint8_t tag[16], const uint8_t key[32], const uint8_t nonce[12], const void *pt, size_t len, const void *aad, size_t aadLen)
 {
+	if (!chacha20IsValidLen(len, 1)) return false;
 	chacha20Xor(ct, static_cast<const uint8_t*>(pt), len, key, nonce, 1);
 	chacha20Poly1305Tag(tag, key, nonce, ct, len, aad, aadLen);
+	return true;
 }
 
-// pt[0..len) = the decryption of ct[0..len). return false (and pt is not written) if the tag is wrong
-inline bool chacha20Poly1305Decrypt(uint8_t *pt, const uint8_t key[32], const uint8_t nonce[12], const void *ct, size_t len, const uint8_t tag[16], const void *aad, size_t aadLen)
+// pt[0..len) = the decryption of ct[0..len). return false (and pt is not written) if the tag is wrong or len is larger than (2^32 - 1) 64
+[[nodiscard]] inline bool chacha20Poly1305Decrypt(uint8_t *pt, const uint8_t key[32], const uint8_t nonce[12], const void *ct, size_t len, const uint8_t tag[16], const void *aad, size_t aadLen)
 {
+	if (!chacha20IsValidLen(len, 1)) return false;
 	uint8_t t[16];
 	chacha20Poly1305Tag(t, key, nonce, ct, len, aad, aadLen);
 	uint8_t d = 0;
@@ -104,9 +111,11 @@ struct ChaCha20Poly1305Gadget {
 		out[0..8 len) = in[0..8 len) xor the key stream from the block of the counter (a constant)
 		in: the boolean values. The encryption and the decryption are the same (the counter is 1 for the head of the data).
 		one ChaCha20 block and 512 constraints per 64 bytes
+		return false (and no constraint is added) if the counter would wrap around (chacha20IsValidLen)
 	*/
-	static void xorStream(CS& cs, L *out, const L *in, size_t len, const Word key[8], const Word nonce[3], uint32_t counter = 1)
+	[[nodiscard]] static bool xorStream(CS& cs, L *out, const L *in, size_t len, const Word key[8], const Word nonce[3], uint32_t counter = 1)
 	{
+		if (!chacha20IsValidLen(len, counter)) return false;
 		for (size_t pos = 0; pos < len; pos += 64) {
 			const size_t n = len - pos < 64 ? len - pos : 64;
 			Word c, ks[16];
@@ -116,6 +125,7 @@ struct ChaCha20Poly1305Gadget {
 				out[8 * pos + i] = ChaCha::Gadget::bitXor(cs, T(in[8 * pos + i]), ks[i / 32][i % 32]).v;
 			}
 		}
+		return true;
 	}
 	/*
 		Poly1305 of the data of len bytes padded with zeros to a multiple of 16 bytes
@@ -162,7 +172,7 @@ struct ChaCha20Poly1305Gadget {
 	*/
 	static bool encrypt(CS& cs, L *ctBits, L tagBits[128], const Word key[8], const Word nonce[3], const L *ptBits, size_t len, const L *aadBits, size_t aadLen)
 	{
-		xorStream(cs, ctBits, ptBits, len, key, nonce, 1);
+		if (!xorStream(cs, ctBits, ptBits, len, key, nonce, 1)) return false;
 		return tag(cs, tagBits, key, nonce, ctBits, len, aadBits, aadLen);
 	}
 };

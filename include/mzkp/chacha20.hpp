@@ -93,8 +93,21 @@ inline void chacha20Block(uint8_t out[64], const uint8_t key[32], uint32_t count
 }
 
 /*
+	true if the key stream of len bytes from the block counter does not wrap around the 32-bit counter,
+	i.e. the number of the blocks is at most 2^32 - counter.
+	For the AEAD (counter = 1, the block 0 is reserved for the key of Poly1305) it is len <= (2^32 - 1) 64 of RFC 8439.
+	It is always true for counter = 1 if size_t is 32 bits.
+*/
+inline bool chacha20IsValidLen(size_t len, uint32_t counter = 1)
+{
+	const uint64_t numBlocks = uint64_t(len) / 64 + (len % 64 != 0);
+	return numBlocks <= (uint64_t(1) << 32) - counter;
+}
+
+/*
 	out[0..len) = in[0..len) xor the key stream from the block counter (the encryption and the decryption)
 	The counter is 32 bits and wraps around (RFC 8439 uses at most 2^32 blocks).
+	This function does not check it: see chacha20IsValidLen.
 */
 inline void chacha20Xor(uint8_t *out, const uint8_t *in, size_t len, const uint8_t key[32], const uint8_t nonce[12], uint32_t counter = 1)
 {
