@@ -594,30 +594,52 @@ namespace groth16 {
 
 /*
 	the public signals of snarkjs (public.json): an array of the decimal strings such as ["35", "5"]
-	return false if a value is not less than r or the text is not such an array
+	Only the following text is accepted (ws is a sequence of space, tab, CR and LF):
+	ws '[' ws ']' ws or ws '[' ws str ws (',' ws str ws)* ']' ws where str is '"0"' or '"' [1-9][0-9]* '"'
+	return false if a value is not less than r or the text is not such an array. X is empty then.
 */
 inline bool setPublicJson(std::vector<mcl::Fr>& X, const char *str, size_t size)
 {
 	X.clear();
 	size_t pos = 0;
-	while (pos < size && str[pos] != '[') pos++;
-	if (pos == size) return false;
-	pos++;
-	std::string s;
-	for (;;) {
-		// the next string or the end of the array
-		while (pos < size && str[pos] != '"' && str[pos] != ']') pos++;
-		if (pos == size) return false;
-		if (str[pos] == ']') return true;
-		const size_t top = pos;
-		// the string at top must be the decimal one (nextJsonDec skips the other strings)
-		if (!local::nextJsonDec(s, str, size, pos) || pos - top != s.size() + 2) return false;
-		mcl::Fr x;
-		bool b;
-		x.setStr(&b, s.c_str(), 10);
-		if (!b) return false;
-		X.push_back(x);
-	}
+	auto skipSpace = [&] {
+		while (pos < size && (str[pos] == ' ' || str[pos] == '\t' || str[pos] == '\r' || str[pos] == '\n')) pos++;
+	};
+	// the next character after spaces is c
+	auto expect = [&](char c) {
+		skipSpace();
+		if (pos == size || str[pos] != c) return false;
+		pos++;
+		return true;
+	};
+	auto parse = [&] {
+		if (!expect('[')) return false;
+		if (!expect(']')) {
+			std::string s;
+			for (;;) {
+				if (!expect('"')) return false;
+				const size_t top = pos;
+				while (pos < size && '0' <= str[pos] && str[pos] <= '9') pos++;
+				const size_t n = pos - top;
+				if (n == 0 || (n > 1 && str[top] == '0')) return false;
+				if (pos == size || str[pos] != '"') return false;
+				pos++;
+				s.assign(str + top, n);
+				mcl::Fr x;
+				bool b;
+				x.setStr(&b, s.c_str(), 10);
+				if (!b) return false;
+				X.push_back(x);
+				if (expect(']')) break;
+				if (!expect(',')) return false;
+			}
+		}
+		skipSpace();
+		return pos == size;
+	};
+	if (parse()) return true;
+	X.clear();
+	return false;
 }
 inline bool setPublicJson(std::vector<mcl::Fr>& X, std::string_view str) { return setPublicJson(X, str.data(), str.size()); }
 

@@ -236,11 +236,15 @@ CYBOZU_TEST_AUTO(serialize)
 		CYBOZU_TEST_EQUAL(X[1], 5);
 		const char *ng[] = {
 			"", "\"1\"", "[\"1\"", "[\"1", "[\"abc\"]", "[\"1a\"]", "[\"\"]", "[\"-1\"]", "[\"0x10\"]",
+			// not the strict form
+			"[35, \"35\", 5, \"5\"]", "[\"035\",\"05\"]", "[\"00\"]", "[\"35\" \"5\"]", "[\"35\",\"5\"] x", "[\"35\",\"5\"]]", "{\"a\": [\"35\",\"5\"]}",
+			"[\"35\",\"5\",]", "[,\"35\"]", "[true,null,\"35\",1e9,\"5\"]", "x[\"35\"]", "[[\"35\"]]", "[\"35\",\"5\",\"\"]", "[\"3 5\"]", "[\" 35\"]",
 			// r
 			"[\"" R_STR "\"]",
 		};
 		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(ng); i++) {
 			CYBOZU_TEST_ASSERT(!groth16::setPublicJson(X, ng[i], strlen(ng[i])));
+			CYBOZU_TEST_ASSERT(X.empty()); // no partial values
 		}
 		// r - 1
 		const char *max = "[\"" R_MINUS1_STR "\"]";
