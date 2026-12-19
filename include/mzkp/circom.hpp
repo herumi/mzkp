@@ -41,15 +41,27 @@ struct CircomR1CST {
 
 	CircomR1CST() : numWires(0), numPubOut(0), numPubIn(0), numPrvIn(0) {}
 	uint32_t numPublic() const { return numPubOut + numPubIn; }
+	void clear()
+	{
+		shape.clear();
+		numWires = 0;
+		numPubOut = 0;
+		numPubIn = 0;
+		numPrvIn = 0;
+	}
+	// the object is empty if load fails
 	bool load(std::string_view path)
 	{
+		clear();
 		return local::withMappedFile(path, [&](const void *buf, size_t size) { return load(buf, size); });
 	}
 	/*
-		return false if the data is not an .r1cs file of the field F or it is broken
+		return false if the data is not a valid .r1cs file of the field F. The object is empty then.
 	*/
 	bool load(const void *data, size_t size)
 	{
+		clear();
+		local::ScopeFail guard([&] { clear(); });
 		const uint8_t *buf = static_cast<const uint8_t*>(data);
 		// 1: header, 2: constraints (3: wire to label map, not used)
 		local::BinSection sec[3];
@@ -101,10 +113,12 @@ struct CircomR1CST {
 			}
 			if (!r.ok) return false;
 		}
-		return shape.set(numCons, numVars, numIO,
+		if (!shape.set(numCons, numVars, numIO,
 			row[0].data(), col[0].data(), val[0].data(), val[0].size(),
 			row[1].data(), col[1].data(), val[1].data(), val[1].size(),
-			row[2].data(), col[2].data(), val[2].data(), val[2].size());
+			row[2].data(), col[2].data(), val[2].data(), val[2].size())) return false;
+		guard.release();
+		return true;
 	}
 	bool loadWitness(std::vector<F>& W, std::vector<F>& X, std::string_view path) const
 	{
@@ -117,6 +131,8 @@ struct CircomR1CST {
 	bool loadWitness(std::vector<F>& W, std::vector<F>& X, const void *data, size_t size) const
 	{
 		const uint8_t *buf = static_cast<const uint8_t*>(data);
+		// W and X are of the sizes of shape and the loop is over numWires
+		if (uint64_t(shape.numVars) + shape.numIO + 1 != numWires) return false;
 		// 1: header, 2: the values
 		local::BinSection sec[3];
 		if (!local::readBinSections(sec, 3, buf, size, "wtns", 2)) return false;

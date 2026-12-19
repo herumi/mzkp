@@ -199,6 +199,21 @@ struct Reader {
 	}
 };
 
+/*
+	calls f at the end of the scope unless release() is called
+	ScopeFail guard([&] { clear(); }); at the top of a function leaves the object empty at every return before guard.release()
+*/
+template<class Func>
+struct ScopeFail {
+	Func f;
+	bool active;
+	explicit ScopeFail(Func _f) : f(_f), active(true) {}
+	~ScopeFail() { if (active) f(); }
+	void release() { active = false; }
+	ScopeFail(const ScopeFail&) = delete;
+	ScopeFail& operator=(const ScopeFail&) = delete;
+};
+
 // the smallest power of two >= n (n >= 1)
 inline size_t nextPow2(size_t n)
 {
@@ -638,6 +653,15 @@ struct R1CSShape {
 	SparseMatrix<F> A, B, C;
 
 	R1CSShape() : numCons(0), numVars(0), numIO(0) {}
+	void clear()
+	{
+		numCons = 0;
+		numVars = 0;
+		numIO = 0;
+		A.clear();
+		B.clear();
+		C.clear();
+	}
 	uint32_t numCols() const { return numVars + 1 + numIO; }
 	// numCols() does not wrap around
 	bool fitsCols() const { return uint64_t(numVars) + numIO + 1 <= UINT32_MAX; }

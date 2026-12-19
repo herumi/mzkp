@@ -310,6 +310,81 @@ void testDirect(const char *name, const DirectPublicParams& pp, const CubicFiles
 	}
 }
 
+// a failure of load leaves the object empty, so loadWitness does not use numWires of the rejected file
+CYBOZU_TEST_AUTO(loadFail)
+{
+	CubicFiles f;
+	f.make(3, 5);
+	const uint32_t N = 100000;
+	// rejected after the header is read: numCons is larger than the section of the constraints
+	std::vector<uint8_t> bad;
+	{
+		BinWriter header;
+		header.u32(32);
+		header.prime();
+		header.u32(N); // nWires
+		header.u32(1);
+		header.u32(1);
+		header.u32(1);
+		header.u64(N);
+		header.u32(0x7fffffff); // nConstraints
+		BinWriter cons;
+		cons.u32(0);
+		BinWriter w;
+		w.put("r1cs", 4);
+		w.u32(1);
+		w.u32(2);
+		w.section(1, header);
+		w.section(2, cons);
+		bad = w.buf;
+	}
+	// the witness of N wires
+	std::vector<uint8_t> wtns;
+	{
+		BinWriter header;
+		header.u32(32);
+		header.prime();
+		header.u32(N);
+		BinWriter vals;
+		vals.buf.resize(size_t(N) * 32, 0);
+		for (uint32_t i = 0; i < N; i++) vals.buf[size_t(i) * 32] = 1;
+		BinWriter w;
+		w.put("wtns", 4);
+		w.u32(2);
+		w.u32(2);
+		w.section(1, header);
+		w.section(2, vals);
+		wtns = w.buf;
+	}
+	std::vector<Fr> W, X;
+	for (int mode = 0; mode < 3; mode++) {
+		CircomR1CS r;
+		if (mode != 1) CYBOZU_TEST_ASSERT(r.load(f.r1cs.data(), f.r1cs.size()));
+		if (mode == 2) {
+			CYBOZU_TEST_ASSERT(!r.load("no-such-file.r1cs"));
+		} else {
+			CYBOZU_TEST_ASSERT(!r.load(bad.data(), bad.size()));
+		}
+		CYBOZU_TEST_EQUAL(r.numWires, 0u);
+		CYBOZU_TEST_EQUAL(r.numPublic(), 0u);
+		CYBOZU_TEST_EQUAL(r.numPrvIn, 0u);
+		CYBOZU_TEST_ASSERT(r.shape == R1CSShape<Fr>());
+		CYBOZU_TEST_ASSERT(!r.loadWitness(W, X, wtns.data(), wtns.size()));
+		CYBOZU_TEST_ASSERT(!r.loadWitness(W, X, f.wtns.data(), f.wtns.size()));
+		// the object is usable again
+		CYBOZU_TEST_ASSERT(r.load(f.r1cs.data(), f.r1cs.size()));
+		CYBOZU_TEST_EQUAL(r.numWires, 6u);
+		CYBOZU_TEST_ASSERT(r.loadWitness(W, X, f.wtns.data(), f.wtns.size()));
+	}
+	// numWires which does not match shape
+	{
+		CircomR1CS r;
+		CYBOZU_TEST_ASSERT(r.load(f.r1cs.data(), f.r1cs.size()));
+		r.numWires = N;
+		CYBOZU_TEST_ASSERT(!r.loadWitness(W, X, wtns.data(), wtns.size()));
+	}
+}
+
 CYBOZU_TEST_AUTO(direct)
 {
 	CubicFiles f;
