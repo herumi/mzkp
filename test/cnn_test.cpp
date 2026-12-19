@@ -379,6 +379,12 @@ void testCNN(const char *name, const CommitmentKey<G>& ck, const TensorShape& in
 				bad = proof;
 				bad.core.layer[l].sc.polys.back().back() += 1;
 				CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
+			} else {
+				// sc is not used (a Dense layer with a flat input): it must be empty
+				CYBOZU_TEST_EQUAL(proof.core.layer[l].sc.numRounds(), 0u);
+				bad = proof;
+				bad.core.layer[l].sc.polys.push_back(std::vector<F>(3, F(1)));
+				CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
 			}
 		}
 		bad = proof;

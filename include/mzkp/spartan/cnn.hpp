@@ -641,6 +641,7 @@ struct CNNCore {
 				continue;
 			}
 			if (!L.relu && ev[1] != ev[0]) return false; // out = q
+			if (!L.hasReindex() && p.sc.numRounds() != 0) return false; // not used
 			Vec rj;
 			if (!p.mm.verify(rj, claimOfProduct(L, model.bits, ev, ri[l]), L.colVars(), T)) return false;
 			cm.push_back(Claim(model.slotW[l], weightPoint(L, ri[l], rj), p.mm.evalA));
