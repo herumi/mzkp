@@ -1224,7 +1224,7 @@ struct R1CS {
 	/*
 		a uniformly random satisfying relaxed pair: Z = (W, u, X) random, E = AZ o BZ - u CZ, rW and rE random (for the zero-knowledge folding)
 		abc (optional) receives AZ, BZ, CZ
-		zeroX: X = 0 instead of random (W and u are still random ; see DirectSNARK)
+		zeroX: X = 0 instead of random (W and u are still random; see DirectSNARK)
 		numRandomX: the last numRandomX elements of X are random even if zeroX (see HiddenInputSNARK)
 	*/
 	static bool sampleRandomInstanceWitness(RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w, const Shape& S, const CK& ck, R1CSProducts<F> *abc = 0, bool zeroX = false, size_t numRandomX = 0)
@@ -1267,7 +1267,7 @@ struct R1CS {
 	}
 	/*
 		cross term of two relaxed pairs
-		abc1, abc2 (optional): Az, Bz, Cz of the pairs ; used if they are set (the caller guarantees that they are those of the pairs), computed into them if they are empty
+		abc1, abc2 (optional): Az, Bz, Cz of the pairs; used if they are set (the caller guarantees that they are those of the pairs), computed into them if they are empty
 	*/
 	static bool commitTrelaxed(std::vector<F>& T, G& commT, const Shape& S, const CK& ck,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSWitness<E>& w1,
@@ -1359,7 +1359,7 @@ struct RandomRelaxedPair {
 		if (!ready) clear();
 		return ready;
 	}
-	// move the pair to (outU, outW) ; false if it is not ready or it is not for S (then nothing is changed)
+	// move the pair to (outU, outW); false if it is not ready or it is not for S (then nothing is changed)
 	bool take(RelaxedR1CSInstance<E>& outU, RelaxedR1CSWitness<E>& outW, const R1CSShape<F>& S)
 	{
 		if (!ready) return false;

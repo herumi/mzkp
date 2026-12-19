@@ -37,13 +37,13 @@ struct Sum3 {
 
 /*
 	the minimum chunk of the parallel loops of the rounds
-	An element costs 50 to 150 nsec (several multiplications), so this is smaller than PAR_MIN_CHUNK :
-	the rounds of half < 4096 * numThreads get more chunks (128k constraints, 64 threads : the three sum-checks of Spartan 25 -> 10 msec with the one-pass binding).
+	An element costs 50 to 150 nsec (several multiplications), so this is smaller than PAR_MIN_CHUNK:
+	the rounds of half < 4096 * numThreads get more chunks (128k constraints, 64 threads: the three sum-checks of Spartan 25 -> 10 msec with the one-pass binding).
 */
 static const size_t SC_MIN_CHUNK = 256;
 
 /*
-	bind the top variable of a table z of size 4 h to r, only for the entries i and h + i (i < h) :
+	bind the top variable of a table z of size 4 h to r, only for the entries i and h + i (i < h):
 	z[k] <- z[k] + r (z[2 h + k] - z[k]) for k = i, h + i
 	The loop of a round calls this for all i < h and then reads z[i] and z[h + i] of the bound table (size 2 h),
 	so that the binding of the previous round and the sums of the current round are done by one pass.
@@ -93,9 +93,9 @@ struct SumcheckProof {
 	}
 
 	/*
-		verifier : check the rounds and return the final claim e and the challenges r
+		verifier: check the rounds and return the final claim e and the challenges r
 		return false if the number of rounds or a degree is wrong
-		A round polynomial must not be empty : decompress recovers the linear coefficient from p(0) + p(1) = e,
+		A round polynomial must not be empty: decompress recovers the linear coefficient from p(0) + p(1) = e,
 		but it returns the zero polynomial for the empty one, which would replace the claim by 0 without this check.
 	*/
 	bool verify(F& e, std::vector<F>& r, const F& claim, size_t numRounds_, size_t degreeBound, Transcript<F>& T) const
@@ -114,7 +114,7 @@ struct SumcheckProof {
 		return true;
 	}
 	/*
-		verifier of the batched sum-check : claim = sum_i coeffs[i] 2^(n - numRounds[i]) claims[i], n = max numRounds[i]
+		verifier of the batched sum-check: claim = sum_i coeffs[i] 2^(n - numRounds[i]) claims[i], n = max numRounds[i]
 	*/
 	bool verifyBatch(F& e, std::vector<F>& r, const std::vector<F>& claims, const std::vector<size_t>& numRounds_, const std::vector<F>& coeffs, size_t degreeBound, Transcript<F>& T) const
 	{
@@ -130,7 +130,7 @@ struct SumcheckProof {
 		return verify(e, r, claim, n, degreeBound, T);
 	}
 private:
-	// one round : absorb the polynomial, squeeze the challenge, update the claim
+	// one round: absorb the polynomial, squeeze the challenge, update the claim
 	void round(F& claim, F& rj, const UniPoly<F>& p, Transcript<F>& T)
 	{
 		std::vector<F> comp;
@@ -142,7 +142,7 @@ private:
 	}
 public:
 	/*
-		a layer of the fractional sum-check (the GKR of LogUp, spartan/logup.hpp) :
+		a layer of the fractional sum-check (the GKR of LogUp, spartan/logup.hpp):
 		sum_x eq~(tau, x) (p0(x) q1(x) + p1(x) q0(x) + lambda q0(x) q1(x)) = claim (degree 3)
 		p = (p0 | p1) and q = (q0 | q1) are tables of size 2^(n + 1) for n = tau.size() >= 1, and they are consumed.
 		evals = (p0(r), p1(r), q0(r), q1(r)).
@@ -191,7 +191,7 @@ public:
 					F::sub(dQ0, q0[half + i], q0[i]);
 					F::sub(dQ1, q1[half + i], q1[i]);
 					F::sub(dE, ez[half + i], ez[i]);
-					// at X = -1 : v(-1) = v(0) - d
+					// at X = -1: v(-1) = v(0) - d
 					F::sub(a0, p0[i], dP0);
 					F::sub(a1, p1[i], dP1);
 					F::sub(b0, q0[i], dQ0);
@@ -219,7 +219,7 @@ public:
 			UniPoly<F> up = UniPoly<F>::fromEvalsDeg3(acc.v[0], e1, acc.v[2], acc.v[1]);
 			round(cur, r[j], up, T);
 		}
-		// the last binding : the tables of size 2
+		// the last binding: the tables of size 2
 		F *tbl[4] = { p0, p1, q0, q1 };
 		for (size_t k = 0; k < 4; k++) {
 			F t;
@@ -230,12 +230,12 @@ public:
 		return true;
 	}
 	/*
-		outer sum-check of Spartan : sum_x eq~(tau, x) (A(x) B(x) - C(x)) = claim (degree 3)
+		outer sum-check of Spartan: sum_x eq~(tau, x) (A(x) B(x) - C(x)) = claim (degree 3)
 		A, B, C are consumed (bound to r). evals = (A(r), B(r), C(r)).
-		zeroOnCube : the caller guarantees A(x) B(x) = C(x) for all x of the cube (a satisfied R1CS, then claim = 0).
+		zeroOnCube: the caller guarantees A(x) B(x) = C(x) for all x of the cube (a satisfied R1CS, then claim = 0).
 		The sum of the first round at X = 0 is 0 then and it is not computed. The proof is the same with or without it for such tables.
 
-		The table of eq~(tau, x) of size 2^n is not made (the split eq of Dao-Thaler / Bagad-Domb-Thaler, ePrint 2024/1210, 2025/1117) :
+		The table of eq~(tau, x) of size 2^n is not made (the split eq of Dao-Thaler / Bagad-Domb-Thaler, ePrint 2024/1210, 2025/1117):
 		in the round j the round polynomial is
 		  s(X) = scale l(X) t(X), scale = prod_{k<j} eq~(tau_k, r_k), l(X) = eq~(tau_j, X),
 		  t(X) = sum_{x1, x2} e1[x1] e2[x2] (A B - C)(X, x1, x2),
@@ -256,7 +256,7 @@ public:
 			return true;
 		}
 		/*
-			e1 = eq~(tau[j + 1..n1), .) and e2 = eq~(tau[n1..n), .) in the round j < n1 ;
+			e1 = eq~(tau[j + 1..n1), .) and e2 = eq~(tau[n1..n), .) in the round j < n1;
 			after e1 becomes one element, e2 = eq~(tau[j + 1..n), .).
 			The table of tau[k + 1..) is the sum of the two halves of the table of tau[k..) (the bits are MSB first).
 		*/
@@ -268,7 +268,7 @@ public:
 		F cur = claim;
 		F scale = 1;
 		/*
-			The tables are bound to r[j - 1] by the loop of the round j (see local::bindPair), not at the end of the round j - 1 :
+			The tables are bound to r[j - 1] by the loop of the round j (see local::bindPair), not at the end of the round j - 1:
 			one parallel loop for a round instead of four.
 		*/
 		for (size_t j = 0; j < n; j++) {
@@ -339,7 +339,7 @@ public:
 				F::sub(t1, cur, s0);
 				t1 /= d;
 			} else {
-				// s(1) does not give t(1) (the probability is negligible for the random tau and r) : sum it
+				// s(1) does not give t(1) (the probability is negligible for the random tau and r): sum it
 				t1.clear();
 				for (size_t i = 0; i < half; i++) {
 					F t;
@@ -379,11 +379,11 @@ public:
 		return true;
 	}
 	/*
-		inner sum-check : sum_y A(y) B(y) = claim (degree 2). evals = (A(r), B(r))
-		loLen, hiLen (optional) : the caller guarantees that both tables are zero outside of the two prefixes,
+		inner sum-check: sum_y A(y) B(y) = claim (degree 2). evals = (A(r), B(r))
+		loLen, hiLen (optional): the caller guarantees that both tables are zero outside of the two prefixes,
 		A.Z[i] = B.Z[i] = 0 for loLen <= i < h and for h + hiLen <= i < 2 h, where h is the half of the size.
-		(z = (W, u, X) of Spartan : loLen = the number of the variables before the padding, hiLen = 1 + numIO.)
-		The zeros are not read : the loops run over the nonzero prefix, a pair with the zero upper element needs one multiplication
+		(z = (W, u, X) of Spartan: loLen = the number of the variables before the padding, hiLen = 1 + numIO.)
+		The zeros are not read: the loops run over the nonzero prefix, a pair with the zero upper element needs one multiplication
 		for the two sums (the product of the differences is the product of the lower elements) and one for the binding.
 		The proof is the same as that without the lengths.
 	*/
@@ -424,7 +424,7 @@ public:
 			F *az = A.Z.data();
 			F *bz = B.Z.data();
 			/*
-				bind the element e of the new table (size 2 half) : z[e] <- z[e] + r (z[2 half + e] - z[e])
+				bind the element e of the new table (size 2 half): z[e] <- z[e] + r (z[2 half + e] - z[e])
 				z[2 half + e] = 0 if e >= pHI and z[e] = 0 if e >= pLO
 			*/
 			auto bindOne = [&](F *z, size_t e) {
@@ -466,7 +466,7 @@ public:
 							s.v[1] += t;
 						}
 					} else {
-						// the upper elements are zero : (-a)(-b) = a b
+						// the upper elements are zero: (-a)(-b) = a b
 						F::mul(t, az[i], bz[i]);
 						s.v[0] += t;
 						s.v[1] += t;
@@ -494,7 +494,7 @@ public:
 	}
 	/*
 		sum_i sum_x A_i(x) B_i(x) = sum_i claims[i] (degree 2) for the pairs of the different sizes, n = max n_i rounds.
-		A pair with n_i < n is extended to n variables by the top variables y : A_i(y, x) = A_i(x) and B_i(y, x) = B_i(x) if y = 0, 0 otherwise,
+		A pair with n_i < n is extended to n variables by the top variables y: A_i(y, x) = A_i(x) and B_i(y, x) = B_i(x) if y = 0, 0 otherwise,
 		so B_i is the table padded by zeros. claims[i] = sum_x A_i(x) B_i(x).
 		evA[i] = A_i(the last n_i elements of r), evB[i] = the padded B_i at r = prod_{k < n - n_i} (1 - r[k]) B_i(the last n_i elements of r).
 		The verifier checks e = sum_i evA[i] evB[i] for e of verify with degreeBound = 2. A and B are consumed.
@@ -524,7 +524,7 @@ public:
 			a2.clear();
 			for (size_t i = 0; i < m; i++) {
 				if (remain > nv[i]) {
-					// not joined : (1 - X) wt claims[i]
+					// not joined: (1 - X) wt claims[i]
 					e0 += wt[i] * claims[i];
 					continue;
 				}
@@ -594,7 +594,7 @@ public:
 		std::vector<F> eqZ;
 		local::PoolGuard<F> gEq(eqZ);
 		EqPoly<F>::evals(eqZ, tau);
-		// the tables : eq and D[k]
+		// the tables: eq and D[k]
 		F *tbl[MaxProd + 1];
 		tbl[0] = eqZ.data();
 		for (size_t k = 0; k < K; k++) tbl[k + 1] = D[k].data();
@@ -646,7 +646,7 @@ public:
 		return true;
 	}
 	/*
-		batched sum-check over the claims of several instances of the same size : sum_k coeffs[k] claim_k (degree 3, numRounds rounds)
+		batched sum-check over the claims of several instances of the same size: sum_k coeffs[k] claim_k (degree 3, numRounds rounds)
 		The order of the claims is the order of the instances and of their claims.
 	*/
 	bool proveBatched(std::vector<F>& r, size_t numRounds, const std::vector<F>& claims, const std::vector<F>& coeffs, std::vector<SumcheckInstance<F>*>& insts, Transcript<F>& T)
@@ -684,7 +684,7 @@ public:
 		return true;
 	}
 	/*
-		batched evaluation sum-check : for instances i with polynomials P_i (n_i variables), points x_i and claimed evaluations e_i,
+		batched evaluation sum-check: for instances i with polynomials P_i (n_i variables), points x_i and claimed evaluations e_i,
 		prove sum_i coeffs[i] 2^(n - n_i) e_i = sum over the n-cube of sum_i coeffs[i] eq~(x_i, y_low) P_i(y_low) (degree 2), n = max n_i.
 		An instance with n_i < n is constant in the first n - n_i rounds and joins the last n_i rounds.
 		evals[i] = P_i(r[n - n_i ..]).
@@ -718,13 +718,13 @@ public:
 			for (size_t i = 0; i < m; i++) {
 				const size_t remain = n - j; // variables not yet bound
 				if (remain > nv[i]) {
-					// inactive : constant 2^(remain - 1 - nv[i]) e_i
+					// inactive: constant 2^(remain - 1 - nv[i]) e_i
 					t = claims[i] * coeffs[i];
 					for (size_t k = nv[i] + 1; k < remain; k++) t += t;
 					e0 += t;
-					// s(1) gets the same constant : handled by e1 = cur - e0, and a2 += 0
+					// s(1) gets the same constant: handled by e1 = cur - e0, and a2 += 0
 				} else {
-					// the instance joined at the round n - nv[i] ; after that its tables are bound to r[j - 1] by this loop as proveCubicWithEq
+					// the instance joined at the round n - nv[i]; after that its tables are bound to r[j - 1] by this loop as proveCubicWithEq
 					const size_t half = size_t(1) << (remain - 1);
 					const bool bind = remain < nv[i];
 					const F *rPrev = bind ? &r[j - 1] : 0;

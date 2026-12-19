@@ -46,8 +46,8 @@ struct PoseidonNativeOps {
 
 /*
 	Poseidon permutation and sponge
-	F : field, Param : poseidon_param::BnFr or BnFp
-	Poseidon<F, Param>::init() must be called once (mzkp::init() of mzkp/init.hpp does it for both fields ; mzkp::initCurve() does not).
+	F: field, Param: poseidon_param::BnFr or BnFp
+	Poseidon<F, Param>::init() must be called once (mzkp::init() of mzkp/init.hpp does it for both fields; mzkp::initCurve() does not).
 */
 template<class F, class Param>
 struct Poseidon {
@@ -110,7 +110,7 @@ struct Poseidon {
 		permute(ops, s);
 	}
 	/*
-		sponge : out = hash(in[0], ..., in[n-1])
+		sponge: out = hash(in[0], ..., in[n-1])
 		s = (n, 0, ..., 0), absorb RATE elements at a time (the last chunk is padded with zeros) and output s[1]
 		The length n in the capacity element separates inputs of different lengths.
 	*/

@@ -1,12 +1,12 @@
 #pragma once
 /**
 	@file
-	@brief HyperKZG : the evaluation argument of a multilinear polynomial committed by KZG (BN254 side)
+	@brief HyperKZG: the evaluation argument of a multilinear polynomial committed by KZG (BN254 side)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The protocol follows src/provider/hyperkzg.rs of microsoft/Nova :
+	The protocol follows src/provider/hyperkzg.rs of microsoft/Nova:
 	- fold the polynomial ell - 1 times by the point (P_{i+1}[j] = P_i[2j] + x[ell-1-i] (P_i[2j+1] - P_i[2j])) and commit the folded ones,
 	- open all P_i at r, -r, r^2 (the verifier checks P_{i+1}(r^2) from P_i(r), P_i(-r)),
 	- batch the openings by q (over i) into B = sum q^i P_i.
@@ -14,15 +14,15 @@
 	Shplonk (Boneh-Drake-Fisch-Gabizon, ePrint 2020/081) instead of the three quotients of Nova.
 	Z(X) = (X - r)(X + r)(X - r^2), R(X) = the polynomial of degree < 3 such that R(u) = B(u) for u in S, h = (B - R) / Z.
 
-	HyperKZGc2 (two commitments, the scheme of section 4 of Shplonk) :
+	HyperKZGc2 (two commitments, the scheme of section 4 of Shplonk):
 	- the prover sends Com(h), and gets z,
 	- L(X) = B(X) - R(z) - Z(z) h(X) vanishes at z, and the prover sends Com(w) for w = L / (X - z),
 	- the verifier makes Com(L) = sum q^i Com(P_i) - R(z) G - Z(z) Com(h) and checks e(Com(L) + z Com(w), H) = e(Com(w), tau H).
 
-	HyperKZGc1 (one commitment, the default : HyperKZG is its alias, the scheme of section 3 of Shplonk = the batch opening of KZG10 section 3.4) :
+	HyperKZGc1 (one commitment, the default: HyperKZG is its alias, the scheme of section 3 of Shplonk = the batch opening of KZG10 section 3.4):
 	- the prover sends only W = Com(h),
 	- the verifier checks e(Com(B) - Com(R), H) = e(W, Z(tau) H).
-	  Z(X) = X^3 - r^2 (X^2 + X) + r^4, so it is e(Com(B) - Com(R) - r^4 W, H) e(r^2 W, tau H + tau^2 H) e(-W, tau^3 H) = 1 :
+	  Z(X) = X^3 - r^2 (X^2 + X) + r^4, so it is e(Com(B) - Com(R) - r^4 W, H) e(r^2 W, tau H + tau^2 H) e(-W, tau^3 H) = 1:
 	  three Miller loops with fixed G2 points and no scalar multiplication of G2.
 	  Com(R) needs G, tau G, tau^2 G and the verifier key needs tau^2 H, tau^3 H.
 	The prover of HyperKZGc1 does not compute L, the second division and the second MSM of the size of the polynomial.
@@ -79,9 +79,9 @@ struct HyperKZGBase {
 		return s;
 	}
 	/*
-		the synthetic division of f[0..n) by X - u in place : f[0] = f(u) (the remainder) and f[1..n) = the quotient
+		the synthetic division of f[0..n) by X - u in place: f[0] = f(u) (the remainder) and f[1..n) = the quotient
 		(g[i] = f[i] + u g[i + 1] from the top)
-		The chunks are processed in parallel : the value carried into a chunk from the above is
+		The chunks are processed in parallel: the value carried into a chunk from the above is
 		the value at u of the part above it, which is computed from the Horner values of the chunks.
 	*/
 	static void divideByLinear(F *f, size_t n, const F& u)
@@ -170,7 +170,7 @@ struct HyperKZGBase {
 		T.absorb("U", point);
 	}
 	/*
-		the prover up to the batching :
+		the prover up to the batching:
 		fold poly, commit the folded ones (com), evaluate them at u[] = { r, -r, r^2 } (v) and B = sum q^i P_i
 	*/
 	static bool proveBatch(std::vector<G>& com, std::vector<F>& v, std::vector<F>& B, F u[3], const CommitmentKey<G>& ck, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
@@ -258,7 +258,7 @@ struct HyperKZGBase {
 		return true;
 	}
 	/*
-		D[0..n) is divided by X - u[0], X - u[1], X - u[2] one after another in place :
+		D[0..n) is divided by X - u[0], X - u[1], X - u[2] one after another in place:
 		c[k] = the coefficients of the remainder R in the Newton form and D[3..n) = h = (D - R) / Z
 	*/
 	static void divideByZ(F c[3], F *D, size_t n, const F u[3])
@@ -273,7 +273,7 @@ struct HyperKZGBase {
 		}
 	}
 	/*
-		the verifier up to the batching :
+		the verifier up to the batching:
 		check the folding by v, and set u[], c[] (R in the Newton form made from B(u[k]) = sum q^i v[3 i + k]) and
 		(pts, sc) such that Com(B) = sum sc[i] pts[i]
 	*/
@@ -286,7 +286,7 @@ struct HyperKZGBase {
 		F r;
 		T.squeeze("c", r);
 		if (!setPoints(u, r)) return false;
-		// consistency : 2 r Y = r (1 - x)(ypos + yneg) + x (ypos - yneg)
+		// consistency: 2 r Y = r (1 - x)(ypos + yneg) + x (ypos - yneg)
 		for (size_t i = 0; i < ell; i++) {
 			const F& ypos = v[3 * i];
 			const F& yneg = v[3 * i + 1];
@@ -348,7 +348,7 @@ struct HyperKZGBase {
 
 } // mzkp::local
 
-// the opening by two commitments (two pairings). c2 / c1 : the number of the commitments of the opening
+// the opening by two commitments (two pairings). c2 / c1: the number of the commitments of the opening
 template<class E>
 struct HyperKZGc2 : local::HyperKZGBase<E> {
 	typedef local::HyperKZGBase<E> Base;

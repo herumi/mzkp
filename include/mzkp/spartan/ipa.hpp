@@ -8,10 +8,10 @@
 
 	Proves <a, b> = eval for comm = <a, G> (no blinding factor) where a is the polynomial (evaluations on the cube) and b = eq~(point, .).
 	The extra generator Q = r h uses the blinding generator h of the commitment key (the committed polynomials are derandomized).
-	The prover folds the generators every 3 rounds : L and R of the rounds between the foldings are MSMs over the current generators with the accumulated weights.
-	MZKP_IPA_FOLD=K or K1,K2,... (experimental) changes the numbers of rounds (0 : never fold). The proof does not depend on it.
+	The prover folds the generators every 3 rounds: L and R of the rounds between the foldings are MSMs over the current generators with the accumulated weights.
+	MZKP_IPA_FOLD=K or K1,K2,... (experimental) changes the numbers of rounds (0: never fold). The proof does not depend on it.
 	The statement (comm, eval, point) is absorbed into the transcript before the first challenge, so the caller need not bind them in advance.
-	The commitment key is not absorbed : the verifier must fix it.
+	The commitment key is not absorbed: the verifier must fix it.
 */
 #include <string.h>
 #include <mzkp/transcript.hpp>
@@ -49,7 +49,7 @@ struct IPA {
 		out = local::innerProduct(a, b, n);
 	}
 	/*
-		the MSM for the sizes mcl does not run in parallel (n < 2048 = MCL_MSM_PAR_MIN_CHUNK) :
+		the MSM for the sizes mcl does not run in parallel (n < 2048 = MCL_MSM_PAR_MIN_CHUNK):
 		split the points into at most getActiveNumThreads() chunks of at least 16 points and add the partial MSMs
 	*/
 	static void msmSmall(G& out, const G *pts, const F *sc, size_t n)
@@ -73,7 +73,7 @@ struct IPA {
 		for (size_t c = 1; c < numChunk; c++) out += part[c];
 	}
 	/*
-		prove : comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
+		prove: comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
 		return false if the sizes do not match
 	*/
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)
@@ -94,7 +94,7 @@ struct IPA {
 		EqPoly<F>::evals(b, point);
 		/*
 			The current generators are base[0..nb), nb = cnt m where m is the current size of a and b.
-			The folded generator i (i < m) is sum_{t < cnt} wt[t] base[i + t m] :
+			The folded generator i (i < m) is sum_{t < cnt} wt[t] base[i + t m]:
 			the weight depends only on the block t because the folding halves the index each round.
 		*/
 		std::vector<F> wt(1, F(1)), wt2;
@@ -107,7 +107,7 @@ struct IPA {
 		local::PoolGuard<F> gs(sc);
 		local::poolTake(pts, n / 2);
 		local::poolTake(sc, n / 2);
-		// fold the generators after K rounds (default 3. MZKP_IPA_FOLD=K or K1,K2,... : the last one repeats, 0 : never)
+		// fold the generators after K rounds (default 3. MZKP_IPA_FOLD=K or K1,K2,...: the last one repeats, 0: never)
 		static const std::vector<size_t> Ks = []{
 			std::vector<size_t> v;
 			const char *e = getenv("MZKP_IPA_FOLD");
@@ -171,7 +171,7 @@ struct IPA {
 			F::inv(rInv, r);
 			proof.L[j] = L;
 			proof.R[j] = R;
-			// fold : a = r aL + rInv aR, b = rInv bL + r bR, G = rInv G_L + r G_R
+			// fold: a = r aL + rInv aR, b = rInv bL + r bR, G = rInv G_L + r G_R
 			{
 				F *pa = a.data();
 				F *pb = b.data();
@@ -220,7 +220,7 @@ struct IPA {
 					});
 					wt.resize(1);
 				} else {
-					// the scalars are common to all i : G::foldVec uses the batch affine addition over i
+					// the scalars are common to all i: G::foldVec uses the batch affine addition over i
 					// (it needs c2 <= 16 and at least 32 outputs. Otherwise foldVec is an MSM of c2 points per output, so split [0, m) finely)
 					parallelFor(m, c2 <= 16 ? 32 : 1, [&](size_t begin, size_t end, size_t) {
 						G::foldVec(png + begin, base + begin, pw, c2, end - begin, m);

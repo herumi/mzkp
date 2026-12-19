@@ -1,15 +1,15 @@
 #pragma once
 /**
 	@file
-	@brief DirectSNARK : a zero-knowledge SNARK of one R1CS circuit (without IVC) by the random folding and Spartan
+	@brief DirectSNARK: a zero-knowledge SNARK of one R1CS circuit (without IVC) by the random folding and Spartan
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The construction follows the DirectSNARK of microsoft/Nova (src/spartan/direct.rs) :
+	The construction follows the DirectSNARK of microsoft/Nova (src/spartan/direct.rs):
 	1. the prover synthesizes the circuit, commits the witness W with a random blinding factor (the strict instance u = (Com(W), X)),
-	2. folds a uniformly random satisfying relaxed pair into (u, w) by NIFSRelaxed : the folded witness is uniformly random (zero knowledge),
-	   (the challenge is made by SHA-256 (ROTranscript) because no circuit verifies this folding ; the cost of Poseidon is linear in the number of the public inputs)
+	2. folds a uniformly random satisfying relaxed pair into (u, w) by NIFSRelaxed: the folded witness is uniformly random (zero knowledge),
+	   (the challenge is made by SHA-256 (ROTranscript) because no circuit verifies this folding; the cost of Poseidon is linear in the number of the public inputs)
 	3. takes out the blinding factors of the folded witness and derandomizes the instance,
 	4. proves the derandomized relaxed pair by the SNARK S (RelaxedR1CSSNARK or PreprocessedR1CSSNARK).
 	The verifier replays the folding from the public input X, derandomizes and verifies the SNARK.
@@ -17,9 +17,9 @@
 
 	The public inputs X_r of the random pair are zero and they are not a part of the proof (microsoft/Nova takes random ones),
 	so the size of the proof does not depend on the number of the public inputs.
-	- soundness : the verifier never checked that X_r is random, so a prover of the original scheme can take X_r = 0 ;
+	- soundness: the verifier never checked that X_r is random, so a prover of the original scheme can take X_r = 0;
 	  the verifier here is that of the original scheme with X_r = 0, and an accepted proof here is accepted there.
-	- zero knowledge : X_r hides nothing. X, X_r and the challenge r are public, so is the folded X + r X_r.
+	- zero knowledge: X_r hides nothing. X, X_r and the challenge r are public, so is the folded X + r X_r.
 	  The SNARK depends only on the folded pair (W + r W_r, E'), where W + r W_r is uniform because W_r is, and E' is determined by (W + r W_r, 1 + r u_r, X).
 */
 #include <mzkp/cs.hpp>
@@ -48,7 +48,7 @@ inline bool setupKeyFromSRS(CommitmentKey<mcl::G1>& ck, const KZGSRS& srs, size_
 } // mzkp::local
 
 /*
-	a circuit for DirectSNARK : synthesize allocates the public inputs by cs.allocInput / cs.allocInputLin (in the order of X)
+	a circuit for DirectSNARK: synthesize allocates the public inputs by cs.allocInput / cs.allocInputLin (in the order of X)
 	and the private witness by cs.alloc / cs.allocLin.
 	It is called with recordShape = true at setup (the values of the circuit object may be dummy) and with recordShape = false at prove,
 	so the constraints must not depend on the values.
@@ -60,7 +60,7 @@ struct Circuit {
 };
 
 /*
-	the public parameters of DirectSNARK : the shape of the circuit, the commitment key and the digest
+	the public parameters of DirectSNARK: the shape of the circuit, the commitment key and the digest
 */
 template<class E>
 struct DirectPublicParamsT {
@@ -72,19 +72,19 @@ struct DirectPublicParamsT {
 	uint8_t digest[32]; // HASH_BIT bits
 	F digestF;
 	/*
-		0 : the key of setup / setupKZG (keySize(false) generators or more)
-		otherwise : the key of setupRows(rowBits), which has only rowKeySize(rowBits) generators
+		0: the key of setup / setupKZG (keySize(false) generators or more)
+		otherwise: the key of setupRows(rowBits), which has only rowKeySize(rowBits) generators
 		It is kept by serialize / deserialize.
 	*/
 	uint32_t rowBits = 0;
 
 	/*
 		setup from the circuit with the Pedersen commitment key
-		preprocessing = true : the key has sparkSize() generators for PreprocessedR1CSSNARK
+		preprocessing = true: the key has sparkSize() generators for PreprocessedR1CSSNARK
 	*/
 	bool setup(const Circuit<F>& c, bool preprocessing = false) { return setupInternal(c, 0, preprocessing); }
 	/*
-		setup with the KZG SRS (BN254 only) : the commitments become KZG commitments for HyperKZG
+		setup with the KZG SRS (BN254 only): the commitments become KZG commitments for HyperKZG
 		srs.size() must be at least keySize(preprocessing)
 	*/
 	bool setupKZG(const Circuit<F>& c, const KZGSRS& srs, bool preprocessing = false) { return setupInternal(c, &srs, preprocessing); }
@@ -103,7 +103,7 @@ struct DirectPublicParamsT {
 		return setupKey(&srs, preprocessing);
 	}
 	/*
-		setup for DirectSNARKZT with rowBits or more : the Pedersen key has only the generators of a row (2^-rowBits of the padded number of variables).
+		setup for DirectSNARKZT with rowBits or more: the Pedersen key has only the generators of a row (2^-rowBits of the padded number of variables).
 		The other SNARKs can not use these parameters.
 		rowBits must be positive and 2^rowBits must be less than the padded number of variables.
 	*/
@@ -195,8 +195,8 @@ public:
 	}
 	static constexpr uint32_t MAGIC = 0x7070646e; // "ndpp"
 	/*
-		VERSION : the parameters of setup / setupKZG (the format is not changed)
-		VERSION_ROWS : those of setupRows, which have rowBits after the version
+		VERSION: the parameters of setup / setupKZG (the format is not changed)
+		VERSION_ROWS: those of setupRows, which have rowBits after the version
 	*/
 	static constexpr uint32_t VERSION = 1;
 	static constexpr uint32_t VERSION_ROWS = 2;
@@ -249,7 +249,7 @@ public:
 };
 
 /*
-	S : the SNARK of the relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
+	S: the SNARK of the relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
 */
 template<class E, class S = RelaxedR1CSSNARK<E> >
 struct DirectSNARKT {
@@ -267,7 +267,7 @@ struct DirectSNARKT {
 
 	// the proof
 	G commW; // the commitment of the witness (blinded)
-	RelaxedR1CSInstance<E> Ur; // the random relaxed instance (Ur.X is empty : X_r = 0)
+	RelaxedR1CSInstance<E> Ur; // the random relaxed instance (Ur.X is empty: X_r = 0)
 	G T; // the cross term of folding Ur into (commW, X)
 	F blindW, blindE; // the blinding factors taken out of the folded witness
 	typename S::Proof snark;
@@ -283,7 +283,7 @@ struct DirectSNARKT {
 		return S::convertKeys(pk.pk, vk.vk, pkFrom.pk, vkFrom.vk, pp.ck);
 	}
 	/*
-		the part of prove which does not depend on the witness (the random relaxed pair : two MSMs of the size of the circuit).
+		the part of prove which does not depend on the witness (the random relaxed pair: two MSMs of the size of the circuit).
 		precompute() can be called before the witness is known, and prove(..., &pre) uses it and clears it (a pair is used only once).
 		prove with pre = null or with a used pre samples the pair by itself.
 		Precomputed can not be copied (see RandomRelaxedPair). It can be moved, and then the source is not ready.
@@ -300,7 +300,7 @@ struct DirectSNARKT {
 		return pre.pair.make(pp.shape, pp.ck, true);
 	}
 	/*
-		prove : the circuit c holds the values of the public inputs and the private witness
+		prove: the circuit c holds the values of the public inputs and the private witness
 		X (optional) receives the public inputs
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0, Precomputed *pre = 0)
@@ -325,7 +325,7 @@ struct DirectSNARKT {
 	/*
 		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape (for a shape made outside)
 		return false if (W, X) does not satisfy the shape
-		rW (optional) : the blinding factor of commW, which must be uniformly random and used only once.
+		rW (optional): the blinding factor of commW, which must be uniformly random and used only once.
 		It is for a caller who needs commW = Com(W, rW) before the shape is fixed.
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, Precomputed *pre = 0, const F *rW = 0)
@@ -344,7 +344,7 @@ struct DirectSNARKT {
 private:
 	/*
 		u.X and w.W are set (w.W is moved out)
-		abc (optional) : Az, Bz, Cz of (w.W, 1, u.X)
+		abc (optional): Az, Bz, Cz of (w.W, 1, u.X)
 		Az, Bz, Cz are linear in z, so they are computed once for the witness and once for the random pair,
 		and those of the folded pair are their linear combination.
 	*/
@@ -366,7 +366,7 @@ private:
 		RelaxedR1CSWitness<E> W1;
 		U1.setFromR1CS(u);
 		W1.setFromR1CS(pp.shape, std::move(w));
-		// 2. fold a random relaxed pair (in place : (U1, W1) becomes the folded pair)
+		// 2. fold a random relaxed pair (in place: (U1, W1) becomes the folded pair)
 		{
 			RelaxedR1CSWitness<E> Wr;
 			if (pre && pre->isReady()) {
@@ -460,7 +460,7 @@ public:
 };
 
 /*
-	DirectSNARK with ZkR1CSSNARK (spartan/zksnark.hpp) : the witness is not folded with a random pair of the size of the circuit.
+	DirectSNARK with ZkR1CSSNARK (spartan/zksnark.hpp): the witness is not folded with a random pair of the size of the circuit.
 	The statement, the public parameters and the keys are those of DirectSNARKT<E, RelaxedR1CSSNARK<E, EE> >.
 	The proof is larger by the folded messages of the sum-checks.
 */
@@ -483,14 +483,14 @@ struct DirectSNARKZT {
 	typename S::Proof snark;
 
 	/*
-		rowBits : the witness is committed by 2^rowBits rows (see spartan/zksnark.hpp). 0 is one commitment.
+		rowBits: the witness is committed by 2^rowBits rows (see spartan/zksnark.hpp). 0 is one commitment.
 		pp of setup has enough generators for any rowBits, and that of setupRows(c, rowBits) has those for rowBits or more.
 	*/
 	static bool setup(ProverKey& pk, VerifierKey& vk, const PP& pp, size_t rowBits = 0)
 	{
 		return S::setup(pk.pk, vk.vk, pp.ck, pp.shape, rowBits);
 	}
-	// prove : the circuit c holds the values of the public inputs and the private witness. X (optional) receives the public inputs
+	// prove: the circuit c holds the values of the public inputs and the private witness. X (optional) receives the public inputs
 	bool prove(const PP& pp, const ProverKey& pk, const Circuit<F>& c, std::vector<F> *X = 0)
 	{
 		const ThreadLimit threadLimit(numThreadsForCons(pp.shape.numCons));
@@ -513,7 +513,7 @@ struct DirectSNARKZT {
 	/*
 		prove with the witness W[numVars] and the public inputs X[numIO] of pp.shape
 		return false if (W, X) does not satisfy the shape
-		rW (optional) : the blinding factors of commW (2^rowBits elements), which must be uniformly random and used only once
+		rW (optional): the blinding factors of commW (2^rowBits elements), which must be uniformly random and used only once
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const std::vector<F>& W, const std::vector<F>& X, const std::vector<F> *rW = 0)
 	{
@@ -573,20 +573,20 @@ public:
 typedef DirectPublicParamsT<BnEngine> DirectPublicParams;
 // Pedersen + IPA (no trusted setup)
 typedef DirectSNARKT<BnEngine> DirectSNARK;
-// HyperKZG (DirectPublicParams::setupKZG). c1 (the default) : the opening by one commitment
+// HyperKZG (DirectPublicParams::setupKZG). c1 (the default): the opening by one commitment
 typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKKZGc1;
 typedef DirectSNARKKZGc1 DirectSNARKKZG;
 // the preprocessing SNARK with HyperKZG (DirectPublicParams::setupKZG(c, srs, true))
 typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKPPc1;
 typedef DirectSNARKPPc1 DirectSNARKPP;
-// the same with HyperKZGc2 (the opening by two commitments : the prover has one more MSM, the verifier has one Miller loop less)
+// the same with HyperKZGc2 (the opening by two commitments: the prover has one more MSM, the verifier has one Miller loop less)
 typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKKZGc2;
 typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKPPc2;
-// ZkR1CSSNARK : the sum-checks run on the original witness (Pedersen + IPA, and HyperKZG)
+// ZkR1CSSNARK: the sum-checks run on the original witness (Pedersen + IPA, and HyperKZG)
 typedef DirectSNARKZT<BnEngine> DirectSNARKZ;
 typedef DirectSNARKZT<BnEngine, HyperKZGc1<BnEngine> > DirectSNARKZKZG;
 /*
-	the linear-size opening (spartan/linear.hpp) : the proof has 2^(numVarsLog - rowBits) more scalars and the prover does not run the IPA.
+	the linear-size opening (spartan/linear.hpp): the proof has 2^(numVarsLog - rowBits) more scalars and the prover does not run the IPA.
 	Use it with rowBits about the half of numVarsLog (rowBits = 0 sends a vector as long as the witness).
 */
 typedef DirectSNARKZT<BnEngine, LinearEE<BnEngine::Point> > DirectSNARKZL;

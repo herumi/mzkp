@@ -8,9 +8,9 @@
 
 	A word is 32 bits (little endian). A bit is an allocated variable, a constant or a linear combination of them.
 	- the rotations and the shifts are free,
-	- xor : 1 constraint, Ch : 1 constraint per bit, Maj : 2 constraints per bit,
-	- the addition of k words mod 2^32 : the sum (a linear combination) is decomposed into 32 + ceil(log2 k) bits
-	  (one boolean constraint per bit ; the top bit is a linear combination of the sum and the other bits).
+	- xor: 1 constraint, Ch: 1 constraint per bit, Maj: 2 constraints per bit,
+	- the addition of k words mod 2^32: the sum (a linear combination) is decomposed into 32 + ceil(log2 k) bits
+	  (one boolean constraint per bit; the top bit is a linear combination of the sum and the other bits).
 	The operations with constants (the initial value of the first block, the padding) make no constraint.
 	One block needs about 26k constraints.
 */
@@ -99,7 +99,7 @@ struct Sha256Gadget {
 	}
 	// 1 - a
 	static T bitNot(const T& a) { return T(CS::one() - a.v, a.c); }
-	// a xor b for bits : 2a b = a + b - z
+	// a xor b for bits: 2a b = a + b - z
 	static T bitXor(CS& cs, const T& a, const T& b)
 	{
 		if (a.c) return a.isZero() ? b : bitNot(b);
@@ -140,7 +140,7 @@ struct Sha256Gadget {
 	{
 		for (size_t i = 0; i < 32; i++) z[i] = g[i] + mul(cs, e[i], f[i] - g[i]);
 	}
-	// the majority : t = b c, z = t + a (b + c - 2t)
+	// the majority: t = b c, z = t + a (b + c - 2t)
 	static void maj(CS& cs, Word& z, const Word& a, const Word& b, const Word& c)
 	{
 		for (size_t i = 0; i < 32; i++) {
@@ -153,7 +153,7 @@ struct Sha256Gadget {
 	{
 		T x;
 		if (!L::trackTerms()) {
-			// the values only : pack the bits into an integer (the general path below if a value is not 0 or 1)
+			// the values only: pack the bits into an integer (the general path below if a value is not 0 or 1)
 			uint32_t v = 0;
 			bool isBit = true;
 			for (size_t i = 0; i < 32; i++) {
@@ -184,7 +184,7 @@ struct Sha256Gadget {
 	/*
 		z = sum mod 2^32 where sum is the sum of num words (the integer is less than num 2^32)
 		sum = sum_{i < 32} 2^i z[i] + 2^32 carry, carry < 2^cb for cb = ceil(log2(num))
-		The bits except the top one are allocated and the top one is determined by sum : 32 + cb constraints.
+		The bits except the top one are allocated and the top one is determined by sum: 32 + cb constraints.
 	*/
 	static void reduce(CS& cs, Word& z, const T& sum, size_t num)
 	{
@@ -204,7 +204,7 @@ struct Sha256Gadget {
 		bool small = !L::trackTerms();
 		for (size_t i = 8; small && i < sizeof(buf); i++) small = buf[i] == 0;
 		if (small) {
-			// the values only : sum is the integer v, so (sum - sum_i 2^i b_i) / 2^(n-1) = v >> (n-1)
+			// the values only: sum is the integer v, so (sum - sum_i 2^i b_i) / 2^(n-1) = v >> (n-1)
 			for (size_t i = 0; i + 1 < n; i++) {
 				const L b = cs.allocBit((v >> i) & 1);
 				if (i < 32) z[i] = T(b);
@@ -238,7 +238,7 @@ struct Sha256Gadget {
 	{
 		reduce(cs, z, toLin(a) + toLin(b), 2);
 	}
-	// the compression function : H is updated by the block M (M[i] is the i-th big endian word of the block)
+	// the compression function: H is updated by the block M (M[i] is the i-th big endian word of the block)
 	static void compress(CS& cs, Word H[8], const Word M[16])
 	{
 		std::vector<Word> W(64);
@@ -286,7 +286,7 @@ struct Sha256Gadget {
 		}
 	}
 	/*
-		allocate the bits of m[0..len) : bits[8 i + j] = the j-th bit (little endian) of m[i]
+		allocate the bits of m[0..len): bits[8 i + j] = the j-th bit (little endian) of m[i]
 		8 len constraints
 	*/
 	static void allocBytes(CS& cs, std::vector<L>& bits, const uint8_t *m, size_t len)
@@ -327,7 +327,7 @@ struct Sha256Gadget {
 		for (size_t blk = 0; blk < numBlocks; blk++) {
 			Word M[16];
 			for (size_t w = 0; w < 16; w++) {
-				// big endian : the bit k of the word is the bit k % 8 of the byte 3 - k / 8
+				// big endian: the bit k of the word is the bit k % 8 of the byte 3 - k / 8
 				for (size_t k = 0; k < 32; k++) M[w][k] = getBit(blk * BLOCK_BYTE + w * 4 + 3 - k / 8, k % 8);
 			}
 			compress(cs, H, M);
@@ -354,10 +354,10 @@ struct Sha256Gadget {
 	}
 	/*
 		digest = SHA-256(the first len bytes of the message) where len is secret (only the bound maxBlocks is public)
-		padded : the boolean bits of the padded message of maxBlocks blocks (see makePadded, allocated by allocBytes)
-		len : the value of the length (the hint for the witness)
-		lenOut : the length as a linear combination
-		The following are enforced for the byte B_i of padded, the one-hot eq_i of len and the one-hot e_k of the number of the blocks K :
+		padded: the boolean bits of the padded message of maxBlocks blocks (see makePadded, allocated by allocBytes)
+		len: the value of the length (the hint for the witness)
+		lenOut: the length as a linear combination
+		The following are enforced for the byte B_i of padded, the one-hot eq_i of len and the one-hot e_k of the number of the blocks K:
 		- B_len = 0x80,
 		- B_i = 0 for i > len except the last 8 bytes of the block K, which are the big endian of 8 len,
 		- 64 (K - 1) < len + 9 <= 64 K,

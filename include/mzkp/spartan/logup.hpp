@@ -1,21 +1,21 @@
 #pragma once
 /**
 	@file
-	@brief lookup argument : LogUp with the fractional sum-check by GKR
+	@brief lookup argument: LogUp with the fractional sum-check by GKR
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	LogUp (Haboeck, ePrint 2022/1530) : all the rows w_i (i < n) are in the table { t_j } (j < N) iff there are multiplicities m_j such that
+	LogUp (Haboeck, ePrint 2022/1530): all the rows w_i (i < n) are in the table { t_j } (j < N) iff there are multiplicities m_j such that
 	  sum_i 1 / (alpha - w_i) = sum_j m_j / (alpha - t_j)
 	as rational functions of alpha (if the characteristic is greater than n), so the equality at a random alpha is checked.
-	The two sums of fractions are proved by the GKR protocol of Papini and Haboeck (ePrint 2023/1284) :
-	the prover does not commit the inverses 1 / (alpha - w_i) ; the only new commitment is that of the multiplicities.
+	The two sums of fractions are proved by the GKR protocol of Papini and Haboeck (ePrint 2023/1284):
+	the prover does not commit the inverses 1 / (alpha - w_i); the only new commitment is that of the multiplicities.
 
-	- FracSumProof : the fractional sum-check. sum_i p_i / q_i = P / Q is reduced to the claims p~(r) and q~(r) of the multilinear extensions.
-	- LogUpProof : the interactive part of the lookup. It reduces the lookup to the claims of the evaluations of the columns of the witness at rw
+	- FracSumProof: the fractional sum-check. sum_i p_i / q_i = P / Q is reduced to the claims p~(r) and q~(r) of the multilinear extensions.
+	- LogUpProof: the interactive part of the lookup. It reduces the lookup to the claims of the evaluations of the columns of the witness at rw
 	  and that of the multiplicities at rt. The commitments are outside (the caller absorbs them to the transcript before prove / verify).
-	- LookupArgumentT : LogUpProof with the commitments and the evaluation arguments (IPA / HyperKZG). It is not zero-knowledge.
+	- LookupArgumentT: LogUpProof with the commitments and the evaluation arguments (IPA / HyperKZG). It is not zero-knowledge.
 
 	The order of the variables is that of spartan/poly.hpp (the first variable is the most significant bit of the index).
 */
@@ -35,7 +35,7 @@ inline F prefixIndicatorEval(const F *r, size_t k, size_t n)
 {
 	assert(n <= (size_t(1) << k));
 	if (n == (size_t(1) << k)) return F(1);
-	// n < 2^k : walk from the top bit. acc = the weight of the blocks on the left which are entirely in [0, n)
+	// n < 2^k: walk from the top bit. acc = the weight of the blocks on the left which are entirely in [0, n)
 	F acc, w;
 	acc.clear();
 	w = 1; // eq of the prefix of the bits of n
@@ -60,8 +60,8 @@ inline F prefixIndicatorEval(const F *r, size_t k, size_t n)
 } // mzkp::local
 
 /*
-	fractional sum-check : sum_{i < 2^n} p_i / q_i = P / Q
-	The layer k (k = 0, ..., n) has 2^k fractions and the fraction x of the layer k is the sum of the fractions x and x + 2^k of the layer k + 1 :
+	fractional sum-check: sum_{i < 2^n} p_i / q_i = P / Q
+	The layer k (k = 0, ..., n) has 2^k fractions and the fraction x of the layer k is the sum of the fractions x and x + 2^k of the layer k + 1:
 	  p_k(x) = p_{k+1}(0, x) q_{k+1}(1, x) + p_{k+1}(1, x) q_{k+1}(0, x), q_k(x) = q_{k+1}(0, x) q_{k+1}(1, x)
 	(the new variable is the top one, so the two halves of a table are the two children).
 	The claims p_k(r_k) and q_k(r_k) are batched by lambda and reduced by a sum-check of k variables to the four values
@@ -71,8 +71,8 @@ inline F prefixIndicatorEval(const F *r, size_t k, size_t n)
 template<class F>
 struct FracSumProof {
 	F P, Q; // the root
-	std::vector<SumcheckProof<F> > sc; // sc[k - 1] : the sum-check of the layer k (k rounds), k = 1, ..., n - 1
-	std::vector<F> evals; // 4 n values : p(0, rho), p(1, rho), q(0, rho), q(1, rho) of the layer k + 1 for k = 0, ..., n - 1
+	std::vector<SumcheckProof<F> > sc; // sc[k - 1]: the sum-check of the layer k (k rounds), k = 1, ..., n - 1
+	std::vector<F> evals; // 4 n values: p(0, rho), p(1, rho), q(0, rho), q(1, rho) of the layer k + 1 for k = 0, ..., n - 1
 
 	void save(local::Writer& w) const
 	{
@@ -96,7 +96,7 @@ struct FracSumProof {
 		r.readVec(evals);
 	}
 	/*
-		prover : p and q (the size is 2^n) are consumed.
+		prover: p and q (the size is 2^n) are consumed.
 		r (n elements), evalP = p~(r), evalQ = q~(r)
 		return false if the sizes are wrong
 	*/
@@ -105,7 +105,7 @@ struct FracSumProof {
 		const size_t N = p.size();
 		if (N == 0 || local::nextPow2(N) != N || q.size() != N) return false;
 		const size_t n = log2ceil(N);
-		// lp[k], lq[k] : the layer k
+		// lp[k], lq[k]: the layer k
 		std::vector<std::vector<F> > lp(n + 1), lq(n + 1);
 		lp[n].swap(p);
 		lq[n].swap(q);
@@ -177,7 +177,7 @@ struct FracSumProof {
 		return true;
 	}
 	/*
-		verifier : the root (P, Q) of 2^n fractions is reduced to evalP = p~(r) and evalQ = q~(r), which the caller must check.
+		verifier: the root (P, Q) of 2^n fractions is reduced to evalP = p~(r) and evalQ = q~(r), which the caller must check.
 		Q != 0 is not checked here.
 	*/
 	bool verify(std::vector<F>& r, F& evalP, F& evalQ, size_t n, Transcript<F>& T) const
@@ -228,10 +228,10 @@ struct FracSumProof {
 };
 
 /*
-	LogUp : the rows (w[0][i], ..., w[C-1][i]) for i < n are in the table { (t[0][j], ..., t[C-1][j]) } for j < N.
-	The columns are combined by beta : the leaves of the witness side are 1 / (alpha - sum_c beta^c w[c][i]) and
+	LogUp: the rows (w[0][i], ..., w[C-1][i]) for i < n are in the table { (t[0][j], ..., t[C-1][j]) } for j < N.
+	The columns are combined by beta: the leaves of the witness side are 1 / (alpha - sum_c beta^c w[c][i]) and
 	those of the table side are m[j] / (alpha - sum_c beta^c t[c][j]). The trees are padded to powers of two by 0 / 1.
-	The result is the claims on the multilinear extensions of the columns padded by zeros :
+	The result is the claims on the multilinear extensions of the columns padded by zeros:
 	  evalW[c] = w[c]~(rw) (kw = log2ceil(n) variables), evalM = m~(rt) (kt = log2ceil(N) variables),
 	which the caller checks by the commitments. The verifier evaluates the columns of the table at rt by itself (O(N)).
 	The caller must absorb the commitments of w and m (and the table if it is not fixed) to the transcript before prove / verify,
@@ -332,7 +332,7 @@ public:
 		if (!isValidCols(w) || !isValidCols(t) || w.size() != t.size()) return false;
 		const size_t n = w[0].size();
 		const size_t N = t[0].size();
-		// open addressing : slot = index + 1
+		// open addressing: slot = index + 1
 		const size_t cap = local::nextPow2(2 * N);
 		const size_t mask = cap - 1;
 		std::vector<uint32_t> slot(cap, 0);
@@ -375,8 +375,8 @@ public:
 		return true;
 	}
 	/*
-		prover : m is the multiplicities (computeMultiplicities). A wrong m makes a proof which the verifier rejects.
-		rw, rt : the points of the claims evalW, evalM
+		prover: m is the multiplicities (computeMultiplicities). A wrong m makes a proof which the verifier rejects.
+		rw, rt: the points of the claims evalW, evalM
 		return false if the sizes are wrong or a denominator is zero (negligible)
 	*/
 	bool prove(std::vector<F>& rw, std::vector<F>& rt, const Cols& w, const Cols& t, const std::vector<F>& m, Transcript<F>& T)
@@ -453,7 +453,7 @@ public:
 		return acc.v;
 	}
 	/*
-		verifier : n is the number of the rows of the witness, t is the table
+		verifier: n is the number of the rows of the witness, t is the table
 		The claims evalW[c] = w[c]~(rw) and evalM = m~(rt) are left to the caller.
 	*/
 	bool verify(std::vector<F>& rw, std::vector<F>& rt, size_t n, const Cols& t, Transcript<F>& T) const
@@ -467,14 +467,14 @@ public:
 		T.squeeze("b", beta);
 		F eP, eQ;
 		F one = 1;
-		// the witness side : p = [i < n], q = alpha [i < n] - sum_c beta^c w[c] + [i >= n]
+		// the witness side: p = [i < n], q = alpha [i < n] - sum_c beta^c w[c] + [i >= n]
 		if (!fw.verify(rw, eP, eQ, kw, T)) return false;
 		{
 			const F A = local::prefixIndicatorEval(rw.data(), kw, n);
 			if (eP != A) return false;
 			if (eQ != alpha * A - combine(evalW, beta) + one - A) return false;
 		}
-		// the table side : p = m, q = alpha [j < N] - sum_c beta^c t[c] + [j >= N]
+		// the table side: p = m, q = alpha [j < N] - sum_c beta^c t[c] + [j >= N]
 		if (!ft.verify(rt, eP, eQ, kt, T)) return false;
 		{
 			const F B = local::prefixIndicatorEval(rt.data(), kt, N);
@@ -493,10 +493,10 @@ public:
 };
 
 /*
-	lookup argument for committed columns :
+	lookup argument for committed columns:
 	commW[c] = Com(w[c] padded by zeros, blind 0) are given, and all the rows of w are in the public table t.
 	The proof is the commitment of the multiplicities, LogUpProof and the evaluation arguments of the columns at rw and of the multiplicities at rt.
-	EE : the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= max(2^kw, 2^kt).
+	EE: the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= max(2^kw, 2^kt).
 	n >= 2 and N >= 2. Not zero-knowledge.
 */
 template<class E, class EE = IPA<typename E::Point> >
@@ -545,7 +545,7 @@ struct LookupArgumentT {
 		return EE::setup(pk, vk, ck);
 	}
 private:
-	// the statement : the sizes, the table and the commitments of the columns
+	// the statement: the sizes, the table and the commitments of the columns
 	static void absorbStatement(Transcript<F>& T, size_t n, const Cols& t, const std::vector<G>& commW)
 	{
 		F v[3] = { F(int64_t(n)), F(int64_t(t[0].size())), F(int64_t(t.size())) };
@@ -565,7 +565,7 @@ private:
 		}
 	}
 public:
-	// commit a column (padded by zeros) : the commitment which prove / verify take
+	// commit a column (padded by zeros): the commitment which prove / verify take
 	static bool commit(G& comm, const CommitmentKey<G>& ck, const std::vector<F>& v)
 	{
 		F zero;
@@ -601,7 +601,7 @@ public:
 		padCopy(poly, m, st);
 		return EE::prove(proof.eeM, ck, pk, T, proof.commM, poly, rt, proof.logup.evalM);
 	}
-	// n : the number of the rows of the witness
+	// n: the number of the rows of the witness
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const std::vector<G>& commW, size_t n, const Cols& t)
 	{
 		typedef LogUpProof<F> L;

@@ -6,9 +6,9 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The statement : output = model(input) for the committed weights and the public input and output.
+	The statement: output = model(input) for the committed weights and the public input and output.
 	The layers are z = W x + bias, q = floor(z / 2^shift), out = relu ? max(q, 0) : q with the same `bits`.
-	This is CNNArgument (spartan/cnn.hpp) for the models of the Dense layers only :
+	This is CNNArgument (spartan/cnn.hpp) for the models of the Dense layers only:
 	the input is the flat vector (numIn, 1, 1), and MLPModel::addLayer is CNNModel::addDense which checks numIn.
 	See spartan/cnn.hpp for the protocol (one commitment for the weights, one for the witness, one lookup and one opening).
 

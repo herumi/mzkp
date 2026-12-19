@@ -194,9 +194,9 @@ void parallelFor(size_t n, size_t minChunk, const Func& f)
 }
 
 /*
-	a parallel reduction : a partial sum (initialized by zero) is accumulated by f(begin, end, s) for each chunk and
+	a parallel reduction: a partial sum (initialized by zero) is accumulated by f(begin, end, s) for each chunk and
 	the parts are summed by += in the order of tid (the result does not depend on the number of threads if + is associative and commutative)
-	f accumulates into a local variable of the thread : the elements of part are adjacent in memory,
+	f accumulates into a local variable of the thread: the elements of part are adjacent in memory,
 	so accumulating into part[tid] directly makes the threads fight for the same cache lines (false sharing).
 */
 template<class T, class Func>
@@ -239,7 +239,7 @@ inline void registerMclParallelFor()
 	mcl::ec::setParallelFor(local::mclParallelFor, getNumThreads());
 }
 
-// the number of threads used by parallelFor (0 : the default)
+// the number of threads used by parallelFor (0: the default)
 inline void setNumThreads(size_t n)
 {
 	local::numThreadsStorage() = n;

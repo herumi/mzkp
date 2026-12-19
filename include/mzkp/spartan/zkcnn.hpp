@@ -6,44 +6,44 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The statement is that of CNNArgument : output = model(input) for the committed weights and the public input and output.
+	The statement is that of CNNArgument: output = model(input) for the committed weights and the public input and output.
 	The proof reveals nothing about the weights and the values of the hidden layers.
 
-	The interactive part of CNNArgument (the lookup, the sum-checks, the reduction of the claims : CNNCore) is compiled by commit-and-prove.
-	1. The commitments of the two packed polynomials are blinded : Com(P) + r h (h of the commitment key).
+	The interactive part of CNNArgument (the lookup, the sum-checks, the reduction of the claims: CNNCore) is compiled by commit-and-prove.
+	1. The commitments of the two packed polynomials are blinded: Com(P) + r h (h of the commitment key).
 	2. The prover runs the prover of CNNCore, and sends a Pedersen commitment of each message (the field elements between two challenges)
-	   instead of the message : seg_j = sum_k m_{j,k} G_k + r_j h with the same generators G_k for all j.
+	   instead of the message: seg_j = sum_k m_{j,k} G_k + r_j h with the same generators G_k for all j.
 	   The challenges are made from these commitments and the lengths of the messages (TranscriptHook).
-	3. The verifier of CNNCore runs with the symbolic field elements (spartan/sym.hpp), where the messages are variables :
+	3. The verifier of CNNCore runs with the symbolic field elements (spartan/sym.hpp), where the messages are variables:
 	   its checks become an R1CS over the messages and the auxiliary variables (the products). Its matrices depend on the challenges.
 	   The prover commits the witness W of the R1CS (commW) and proves it by DirectSNARK, which is zero-knowledge.
-	4. linking : W must hold the messages of the commitments seg_j. After commW, the challenges x and y are taken,
+	4. linking: W must hold the messages of the commitments seg_j. After commW, the challenges x and y are taken,
 	   S = sum_{j,k} x^j y^k m_{j,k} is sent, the row "sum_{j,k} x^j y^k W_{j,k} = S" is added to the R1CS, and
 	   a sigma protocol shows that sum_j x^j seg_j is a commitment of a vector v with sum_k y^k v_k = S.
 	   The last message is a random element only for this, so S is uniformly random.
-	5. the opening : the claims are the evaluations e_w and e_m (messages, hidden) of the two polynomials at rho.
+	5. the opening: the claims are the evaluations e_w and e_m (messages, hidden) of the two polynomials at rho.
 	   The prover commits a uniformly random polynomial M (commMask, blinded) and sends m = M(rho) as a message.
 	   After the challenge c, P* = M + c (P_w + g P_m), its evaluation v* at rho and its blinding factor are revealed and
 	   P* is opened by the evaluation argument. The R1CS has the constraint v* = m + c (e_w + g e_m).
 	   P* is uniformly random, so the opening reveals nothing.
 	The proof has the sizes of the messages (the skeleton of the proof of CNNCore) instead of their values.
 
-	soundness : each message is fixed by its commitment before the next challenge (the binding of the Pedersen commitment
+	soundness: each message is fixed by its commitment before the next challenge (the binding of the Pedersen commitment
 	with the generators G_k and h), the sigma protocol and the random x, y force W to hold them, and the R1CS is the verifier of CNNCore.
-	- binding : it is that no nontrivial relation among G_k and h is found. For a KZG key (G_k = tau^k G) it is the q-DL assumption,
+	- binding: it is that no nontrivial relation among G_k and h is found. For a KZG key (G_k = tau^k G) it is the q-DL assumption,
 	  which is that of the binding of KZG, so the key adds no assumption (h is derived independently of the SRS).
-	- linking : the special soundness of the sigma protocol gives an opening (v, rv) of sum_j x^j seg_j with sum_k y^k v_k = S.
-	  With the row of the R1CS and the random y, v_k = sum_{j : len_j > k} x^j W_{j,k} for all k, so the elements of the opening
-	  after the length of a message are zero. The openings of each seg_j are extracted by rewinding :
+	- linking: the special soundness of the sigma protocol gives an opening (v, rv) of sum_j x^j seg_j with sum_k y^k v_k = S.
+	  With the row of the R1CS and the random y, v_k = sum_{j: len_j > k} x^j W_{j,k} for all k, so the elements of the opening
+	  after the length of a message are zero. The openings of each seg_j are extracted by rewinding:
 	  numSeg accepting transcripts of distinct x (two challenges of the sigma protocol for each) and the inverse of the Vandermonde matrix.
 	  The extractor loses a polynomial factor.
-	zero knowledge : the commitments are perfectly hiding, S and P* are uniformly random, the sigma protocol is honest-verifier
+	zero knowledge: the commitments are perfectly hiding, S and P* are uniformly random, the sigma protocol is honest-verifier
 	zero-knowledge, and DirectSNARK is zero-knowledge.
-	- It is in the programmable random oracle model as usual for Fiat-Shamir : the simulator programs the oracle for
+	- It is in the programmable random oracle model as usual for Fiat-Shamir: the simulator programs the oracle for
 	  the challenge c (commMask is sent before it), the challenge of the sigma protocol, and the folding challenge of DirectSNARK.
 	- S is uniformly random only if x != 0 (the coefficient of the last message is a power of x). The prover fails for x = 0 (probability 1/p).
 
-	The commitment of the model is hiding, so the verifier can not recompute it from the weights : as in CNNArgument, it is not checked that
+	The commitment of the model is hiding, so the verifier can not recompute it from the weights: as in CNNArgument, it is not checked that
 	the committed polynomial is a well-formed model (zero in the padded entries, small integers), and the function which is proved is that of
 	the committed polynomial. The commitment must come from a party the verifier trusts, or the well-formedness must be shown by another proof
 	(not implemented, see spartan/cnn.hpp).
@@ -77,7 +77,7 @@ struct ZKCNNArgumentT {
 	static constexpr size_t MaxSkel = size_t(1) << 22;
 
 	/*
-		the tables of the fixed bases for the commitments of the messages :
+		the tables of the fixed bases for the commitments of the messages:
 		the first NumBase generators and h of the commitment key (a prover commits several hundreds of short messages one by one)
 	*/
 	struct FixedBase {
@@ -116,7 +116,7 @@ struct ZKCNNArgumentT {
 		std::shared_ptr<FixedBase> fb;
 	};
 
-	// the model of the prover : comm is the blinded commitment
+	// the model of the prover: comm is the blinded commitment
 	struct ProverModel {
 		typename Base::ProverModel pm;
 		F blind;
@@ -200,9 +200,9 @@ struct ZKCNNArgumentT {
 		The skeleton is read before the checks of its sizes, and each byte of it may become a variable,
 		so the verifier rejects a longer one at first (the limit of Proof::load is that of the format, which is much larger).
 		v bounds the number of the rounds of every sum-check. A round is at most 8 + 5 bytes (the length and the coefficients of degree <= 5).
-		- the lookup : two FracSumProof of at most v layers, the layer i has i rounds : less than 2 * 13 * v^2 / 2 + O(v)
-		- a layer : ev (at most 3 + MaxMsgLen elements), and two sum-checks of at most v rounds
-		- the opening : a sum-check of at most v rounds
+		- the lookup: two FracSumProof of at most v layers, the layer i has i rounds: less than 2 * 13 * v^2 / 2 + O(v)
+		- a layer: ev (at most 3 + MaxMsgLen elements), and two sum-checks of at most v rounds
+		- the opening: a sum-check of at most v rounds
 	*/
 	static size_t maxSkelSize(const Model& model)
 	{
@@ -235,7 +235,7 @@ struct ZKCNNArgumentT {
 	}
 private:
 	/*
-		a message is absorbed as its length and its commitment :
+		a message is absorbed as its length and its commitment:
 		the length is fixed before the next challenge as the value is (the skeleton of the proof is not absorbed by itself).
 	*/
 	static void absorbSeg(Transcript<F>& T, std::string_view label, size_t n, const G& C)
@@ -297,7 +297,7 @@ private:
 		for (size_t i = 0; i < x.size(); i++) y[i] = S(x[i]);
 	}
 	/*
-		the verifier up to the last message (the prover runs this too) :
+		the verifier up to the last message (the prover runs this too):
 		the constraints of the verifier of CNNCore and of the opening are recorded in R.ctx.
 		T is the transcript before startTranscript, and it is after the last message at the end.
 	*/
@@ -332,7 +332,7 @@ private:
 			if (!rhoS[i].isConst()) return false;
 			R.rho[i] = rhoS[i].c;
 		}
-		// the opening : v* = m + c (e_w + g e_m)
+		// the opening: v* = m + c (e_w + g e_m)
 		T.squeeze("og", R.g);
 		T.absorbPoint("zm", proof.commMask);
 		S m;
@@ -431,7 +431,7 @@ private:
 	}
 public:
 	/*
-		prover : output = model(input) is computed.
+		prover: output = model(input) is computed.
 		return false if the sizes are wrong or a value is out of the range of a layer
 	*/
 	static bool prove(Proof& proof, IntVec& output, const CommitmentKey<G>& ck, const ProverKey& pk, const Model& model, const ProverModel& pm, const IntVec& input)
@@ -464,7 +464,7 @@ public:
 			core.save(w);
 			if (!w.ok) return false;
 		}
-		// the opening : P* = M + c (P_w + g P_m)
+		// the opening: P* = M + c (P_w + g P_m)
 		const size_t N = size_t(1) << rho.size();
 		F g, c;
 		T.squeeze("og", g);
@@ -530,12 +530,12 @@ public:
 		Vec xPow, coef;
 		F y;
 		{
-			// sum is needed before the transcript gives x and y : the challenges do not depend on it (it is absorbed after them)
+			// sum is needed before the transcript gives x and y: the challenges do not depend on it (it is absorbed after them)
 			Transcript<F> T3 = T;
 			F x;
 			T3.squeeze("zx", x);
 			T3.squeeze("zy", y);
-			// sum is uniformly random by the coefficient x^(numSeg - 1) of the last message : x = 0 would reveal a combination of the first message
+			// sum is uniformly random by the coefficient x^(numSeg - 1) of the last message: x = 0 would reveal a combination of the first message
 			if (x.isZero()) return false;
 			proof.sum.clear();
 			F px = 1;

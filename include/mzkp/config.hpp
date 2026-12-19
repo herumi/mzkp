@@ -11,16 +11,16 @@
 #include <stdint.h>
 
 /*
-	The cycle is fixed by MCL_USE_GRUMPKIN of mcl :
-	1 : bn254 (BN_SNARK1) and Grumpkin (MCL_FP_BIT = MCL_FR_BIT = 256)
-	2 : bn382 and Grumpkin382 (MCL_FP_BIT = MCL_FR_BIT = 384)
-	0 : no cycle. Only one pairing curve is used (the engine is BnEngine also for BLS12-381) :
+	The cycle is fixed by MCL_USE_GRUMPKIN of mcl:
+	1: bn254 (BN_SNARK1) and Grumpkin (MCL_FP_BIT = MCL_FR_BIT = 256)
+	2: bn382 and Grumpkin382 (MCL_FP_BIT = MCL_FR_BIT = 384)
+	0: no cycle. Only one pairing curve is used (the engine is BnEngine also for BLS12-381):
 	    bn254 if MCL_FP_BIT = MCL_FR_BIT = 256, bn382 if MCL_FP_BIT = MCL_FR_BIT = 384, BLS12-381 if MCL_FP_BIT = 384 and MCL_FR_BIT = 256.
 	    The parts which need the partner curve (GrumpkinEngine, nova.hpp, compressed.hpp, step_r1cs.hpp, pbkdf2.hpp and the C API) are not available.
 
-	MZKP_CURVE : the pairing curve. 1 = bn254 (BN_SNARK1), 2 = bn382, 3 = BLS12-381
-	MZKP_FIELD_BYTE : the byte size of the scalar field Fr (the field of the circuits)
-	MZKP_BASE_BYTE : the byte size of the base field Fp. It is MZKP_FIELD_BYTE except for BLS12-381 (Fr : 32 bytes, Fp : 48 bytes).
+	MZKP_CURVE: the pairing curve. 1 = bn254 (BN_SNARK1), 2 = bn382, 3 = BLS12-381
+	MZKP_FIELD_BYTE: the byte size of the scalar field Fr (the field of the circuits)
+	MZKP_BASE_BYTE: the byte size of the base field Fp. It is MZKP_FIELD_BYTE except for BLS12-381 (Fr: 32 bytes, Fp: 48 bytes).
 */
 #if MCL_USE_GRUMPKIN == 1 || MCL_USE_GRUMPKIN == 2
 	#define MZKP_CURVE MCL_USE_GRUMPKIN
@@ -51,7 +51,7 @@
 namespace mzkp {
 
 // the byte size of an element of the two fields of the cycle (the modulus is less than 2^(8 FIELD_BYTE))
-// BLS12-381 (no cycle) : that of the scalar field Fr
+// BLS12-381 (no cycle): that of the scalar field Fr
 static const size_t FIELD_BYTE = MZKP_FIELD_BYTE;
 // the byte size of an element of the base field Fp of BnEngine (FIELD_BYTE except for BLS12-381)
 static const size_t BASE_BYTE = MZKP_BASE_BYTE;

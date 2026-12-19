@@ -151,7 +151,7 @@ def emit_field(name, label, p, out):
 	rc = gen_rc(p, label)
 	mds = gen_mds(p)
 	check_mds(mds, p)
-	out.append(f"// {name} ({label}) : p = {p}")
+	out.append(f"// {name} ({label}): p = {p}")
 	out.append(f"static const char *const {name}_rc[(R_F + R_P) * T] = {{")
 	for i in range(0, len(rc), 3):
 		out.append("\t" + ", ".join(hex_(x, p) for x in rc[i:i + 3]) + ",")
@@ -162,7 +162,7 @@ def emit_field(name, label, p, out):
 	out.append("};")
 	# test vectors : hash of [1, 2, ..., n] for n in tests
 	tests = [0, 1, 2, 8, 9, 20]
-	out.append(f"// test vectors : {name}_test[k] = hash([1, 2, ..., n]) for n = {name}_testN[k]")
+	out.append(f"// test vectors: {name}_test[k] = hash([1, 2, ..., n]) for n = {name}_testN[k]")
 	out.append(f"static const size_t {name}_testN[{len(tests)}] = {{ " + ", ".join(str(n) for n in tests) + " };")
 	out.append(f"static const char *const {name}_test[{len(tests)}] = {{")
 	for n in tests:

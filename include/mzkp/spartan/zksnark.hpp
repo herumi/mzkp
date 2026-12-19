@@ -6,47 +6,47 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The statement is that of DirectSNARK : (commW, X) with commW = Com(W, rW) and (W, 1, X) satisfies the shape.
+	The statement is that of DirectSNARK: (commW, X) with commW = Com(W, rW) and (W, 1, X) satisfies the shape.
 	DirectSNARK folds the pair with a random relaxed pair of the size of the circuit (two MSMs of random scalars and a cross term)
 	and proves the folded pair, which is dense. Here the sum-checks run on the original witness, and only the checks of the verifier
 	are folded with a random pair (the idea of "Succinct NovaBlindFold" of Vega, ePrint 2025/2094, section 6, written for this protocol).
 
 	1. The prover runs the two sum-checks of Spartan for (W, 1, X) (u = 1, E = 0, so there is no E and no batching of the evaluations).
-	   Each message is replaced by its Pedersen commitment seg = sum_k m_k G_k + r h (the first generators of the key, TranscriptHook) :
+	   Each message is replaced by its Pedersen commitment seg = sum_k m_k G_k + r h (the first generators of the key, TranscriptHook):
 	   the compressed round polynomials (3 elements for the outer, 2 for the inner), (Az, Bz, Cz)(r_x) and v = W~(r_y[1..]).
-	2. The checks of the verifier on the messages w are two constraints whose coefficients depend on the challenges :
-	   (1) alpha a b = c' + E,  c' = <Cv, w>, alpha = eq~(tau, r_x)    (the final check of the outer sum-check ; E = 0)
+	2. The checks of the verifier on the messages w are two constraints whose coefficients depend on the challenges:
+	   (1) alpha a b = c' + E,  c' = <Cv, w>, alpha = eq~(tau, r_x)    (the final check of the outer sum-check; E = 0)
 	   (2) <Lam, w> = kappa                                            (the final check of the inner sum-check)
-	   The consistency of the rounds needs no constraint : a round polynomial is compressed (the linear coefficient is taken from
+	   The consistency of the rounds needs no constraint: a round polynomial is compressed (the linear coefficient is taken from
 	   the claim), so the final claim of a sum-check is a linear form of the messages.
 	3. The relaxed form is alpha a b = u <Cv, w> + E and <Lam, w> = kappa u. The prover samples a random pair (w_r, u_r, E_r) of it,
 	   sends the commitments of its segments, of E_r and of the cross term T, and after the challenge rho reveals the folded
 	   w' = w + rho w_r, u' = 1 + rho u_r, E' = rho T + rho^2 E_r and the folded blinding factors.
 	   The verifier folds the commitments segment by segment and checks the openings and the two relaxed constraints.
-	4. v is hidden, so the evaluation is proved for the commitments : the prover commits a uniformly random polynomial d (D) and
+	4. v is hidden, so the evaluation is proved for the commitments: the prover commits a uniformly random polynomial d (D) and
 	   e_d = d~(point) (commEd), and after the challenge c reveals y = c v + e_d and the blinding factors of c commW + D and c commV + commEd.
 	   z = c W + d is uniformly random and is opened by the evaluation argument EE at the point with the value y.
 
-	soundness : a message is fixed by its commitment before the next challenge. The special soundness of the folding (two rho for
+	soundness: a message is fixed by its commitment before the next challenge. The special soundness of the folding (two rho for
 	a fixed first message) gives the openings of the segments which satisfy (1) and (2) with u = 1 and E = 0, that is a transcript
 	which the verifier of Spartan accepts. That of step 4 (two c) gives W and v with commW = Com(W), commV = Com(v) and W~(point) = v.
 	The evaluation argument is given c commW + D - r_z h, and it is sound for a commitment without the component of h
 	(IPA takes its extra generator from h after the commitment is absorbed).
-	zero knowledge : the commitments are perfectly hiding. w' is uniformly random in the solutions of (2) for the uniformly random u',
+	zero knowledge: the commitments are perfectly hiding. w' is uniformly random in the solutions of (2) for the uniformly random u',
 	E' is determined by them, the folded blinding factors and z are uniformly random, and the other commitments are determined
 	by the checks. (in the programmable random oracle model as usual for Fiat-Shamir)
 
 	The prover has one MSM of random scalars (D) instead of three, and the vectors of the sum-checks keep the small values of the witness.
 
-	rows (rowBits = a, the commitment of Hyrax) : the padded witness of n = 2^nv elements is a matrix of R = 2^a rows and C = n / R columns,
+	rows (rowBits = a, the commitment of Hyrax): the padded witness of n = 2^nv elements is a matrix of R = 2^a rows and C = n / R columns,
 	and commW is the R commitments of the rows, row_i = <W_i, G[0..C)> + r_i h. For point = (p_hi, p_lo) with a elements in p_hi and L = eq~(p_hi, .),
 	W~(point) = LZ~(p_lo) for LZ = sum_i L_i W_i, whose commitment sum_i L_i row_i the verifier computes.
-	Step 4 runs for LZ : d, z and the evaluation argument have C elements, and the key has C generators.
+	Step 4 runs for LZ: d, z and the evaluation argument have C elements, and the key has C generators.
 	a = 0 is one commitment of the whole witness. A larger a makes the evaluation argument cheaper (O(C)) and the proof larger by R - 1 points.
-	The soundness is that of Hyrax : the rows are fixed before the point, so the opening of sum_i L_i row_i gives W~(point).
+	The soundness is that of Hyrax: the rows are fixed before the point, so the opening of sum_i L_i row_i gives W~(point).
 
-	hidden public inputs (HiddenInput, the statement of HiddenInputSNARK of hidden.hpp) : the last k public inputs X_hid are not given to the verifier,
-	who has commX = Com_hk(X_hid ; rX) for another key hk. The public inputs appear only in (2) by (1, X)~(r_y[1..]), which is linear in X :
+	hidden public inputs (HiddenInput, the statement of HiddenInputSNARK of hidden.hpp): the last k public inputs X_hid are not given to the verifier,
+	who has commX = Com_hk(X_hid; rX) for another key hk. The public inputs appear only in (2) by (1, X)~(r_y[1..]), which is linear in X:
 	X_hid is one more segment of the messages whose commitment is commX (with the generators of hk), and its coefficients in Lam are
 	- evM r_y[0] beta_j for the weights beta_j of the hidden inputs. The folding opens commX + rho commXr as the other segments.
 */
@@ -75,7 +75,7 @@ struct ZkR1CSSNARK {
 	static constexpr size_t ClaimLen = 3; // Az, Bz, Cz at r_x
 
 	struct Proof {
-		std::vector<G> seg; // the commitments of the messages : nx rounds of the outer, the claims, ny rounds of the inner, v
+		std::vector<G> seg; // the commitments of the messages: nx rounds of the outer, the claims, ny rounds of the inner, v
 		// the random pair and the folding
 		std::vector<G> segR;
 		G commEr, commT;
@@ -137,7 +137,7 @@ struct ZkR1CSSNARK {
 		return C < 4 ? 4 : C; // the messages have at most OuterLen elements
 	}
 	/*
-		rowBits : the witness is committed by 2^rowBits rows (0 : one commitment). 2^rowBits must be less than the padded number of variables.
+		rowBits: the witness is committed by 2^rowBits rows (0: one commitment). 2^rowBits must be less than the padded number of variables.
 		ck must have at least keySize(S.numVars, rowBits) generators.
 	*/
 	static bool setup(ProverKey& pk, VerifierKey& vk, const CommitmentKey<G>& ck, const R1CSShape<F>& S, size_t rowBits = 0)
@@ -154,7 +154,7 @@ struct ZkR1CSSNARK {
 		return EE::setup(pk.ee, vk.ee, ck);
 	}
 	/*
-		the commitments of the rows of W0 (zero padded to numVars) : rows[i] = <W_i, G[0..C)> + blind[i] h
+		the commitments of the rows of W0 (zero padded to numVars): rows[i] = <W_i, G[0..C)> + blind[i] h
 		blind must have 2^rowBits elements (uniformly random and used only once)
 	*/
 	static bool commitRows(std::vector<G>& rows, const CommitmentKey<G>& ck, const std::vector<F>& W0, size_t numVars, size_t rowBits, const std::vector<F>& blind)
@@ -179,7 +179,7 @@ struct ZkR1CSSNARK {
 				}
 			});
 		} else {
-			// a few long rows : the MSM runs in parallel
+			// a few long rows: the MSM runs in parallel
 			for (size_t i = 0; i < R; i++) {
 				const size_t pos = i * C;
 				const size_t len = pos >= n0 ? 0 : (std::min)(C, n0 - pos);
@@ -190,7 +190,7 @@ struct ZkR1CSSNARK {
 	}
 
 	/*
-		the hidden public inputs : the last hk->size() public inputs are given by commX = Com_hk(X_hid ; rX)
+		the hidden public inputs: the last hk->size() public inputs are given by commX = Com_hk(X_hid; rX)
 		rX is used only by the prover (uniformly random)
 	*/
 	struct HiddenInput {
@@ -200,7 +200,7 @@ struct ZkR1CSSNARK {
 		HiddenInput() : hk(0) {}
 	};
 	/*
-		the layout of the messages w : nx segments of OuterLen, one of ClaimLen (a, b, c), ny segments of InnerLen, one of 1 (v),
+		the layout of the messages w: nx segments of OuterLen, one of ClaimLen (a, b, c), ny segments of InnerLen, one of 1 (v),
 		and one of k (the hidden public inputs) if k > 0
 	*/
 	struct Layout {
@@ -235,7 +235,7 @@ struct ZkR1CSSNARK {
 		}
 	};
 	/*
-		the constraints of the checks of the verifier :
+		the constraints of the checks of the verifier:
 		alpha w[a] w[b] = u <Cv, w> + E and <Lam, w> = kappa u
 	*/
 	struct Checks {
@@ -243,7 +243,7 @@ struct ZkR1CSSNARK {
 		std::vector<F> Cv, Lam;
 		size_t posA;
 		/*
-			The claim after the round j of a sum-check is e' = e r + sum_k coef_k m_k for the compressed polynomial m = (c0, c2, ..) :
+			The claim after the round j of a sum-check is e' = e r + sum_k coef_k m_k for the compressed polynomial m = (c0, c2, ..):
 			p(r) = c0 + c1 r + c2 r^2 + .. with c1 = e - 2 c0 - c2 - .., so coef_0 = 1 - 2 r and coef_k = r^(k+1) - r.
 			The final claim is prod_j r_j (the initial claim) + sum_j (prod_{k > j} r_k) <coef_j, m_j>.
 			out[0..n len) receives the coefficients of the messages and the return value is prod_j r_j.
@@ -270,9 +270,9 @@ struct ZkR1CSSNARK {
 			return wgt;
 		}
 		/*
-			tau, rx : the outer sum-check, r : the challenge of the batching of the claims, ry : the inner sum-check
+			tau, rx: the outer sum-check, r: the challenge of the batching of the claims, ry: the inner sum-check
 			evM = (A~ + r B~ + r^2 C~)(rx, ry), evalX = (1, X)~(ry[1..]) with the hidden inputs replaced by zero
-			beta : the weights of the hidden inputs in (1, X)~(ry[1..]) (lay.k elements)
+			beta: the weights of the hidden inputs in (1, X)~(ry[1..]) (lay.k elements)
 		*/
 		void init(const Layout& lay, const std::vector<F>& tau, const std::vector<F>& rx, const F& r, const std::vector<F>& ry, const F& evM, const F& evalX, const std::vector<F>& beta)
 		{
@@ -296,7 +296,7 @@ struct ZkR1CSSNARK {
 			F::mul(Lam[lay.posV()], evM, t);
 			F::mul(t, evM, ry[0]);
 			F::mul(kappa, t, evalX);
-			// the hidden inputs : evM ry[0] (evalX + <beta, X_hid>)
+			// the hidden inputs: evM ry[0] (evalX + <beta, X_hid>)
 			for (size_t j = 0; j < lay.k; j++) {
 				F::mul(Lam[lay.posHidden() + j], t, beta[j]);
 				F::neg(Lam[lay.posHidden() + j], Lam[lay.posHidden() + j]);
@@ -369,9 +369,9 @@ struct ZkR1CSSNARK {
 		return 0 < k && k <= numIO;
 	}
 	/*
-		prove : S0 is the (unpadded or padded) shape, commW = commitRows(W0, rW) and (W0, 1, X) satisfies S0
-		abc (optional) : Az, Bz, Cz of (W0, 1, X) for S0 if it is set (the caller guarantees it). They are taken.
-		hid (optional) : the last hid->hk->size() elements of X are hidden, hid->commX = Com_hk(them ; hid->rX)
+		prove: S0 is the (unpadded or padded) shape, commW = commitRows(W0, rW) and (W0, 1, X) satisfies S0
+		abc (optional): Az, Bz, Cz of (W0, 1, X) for S0 if it is set (the caller guarantees it). They are taken.
+		hid (optional): the last hid->hk->size() elements of X are hidden, hid->commX = Com_hk(them; hid->rX)
 		return false if the witness does not satisfy the shape
 	*/
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const std::vector<G>& commW, const std::vector<F>& X, const std::vector<F>& W0, const std::vector<F>& rW, R1CSProducts<F> *abc = 0, const HiddenInput *hid = 0)
@@ -425,7 +425,7 @@ struct ZkR1CSSNARK {
 		std::vector<F> w, blind;
 		w.reserve(lay.size());
 		Hook hook(ck, proof.seg, w, blind);
-		// outer sum-check : sum_x eq~(tau, x) (Az(x) Bz(x) - Cz(x)) = 0
+		// outer sum-check: sum_x eq~(tau, x) (Az(x) Bz(x) - Cz(x)) = 0
 		MP pA(std::move(Az)), pB(std::move(Bz)), pC(std::move(Cz));
 		std::vector<F> rx;
 		F evalsOuter[3];
@@ -478,7 +478,7 @@ struct ZkR1CSSNARK {
 			chk.init(lay, tau, rx, r, ry, evM, evalX, beta);
 		}
 		if (!chk.errorOf(w.data(), one).isZero() || !chk.isLinearSat(w.data(), one)) return false; // the witness does not satisfy the shape
-		// the random pair : w_r is uniformly random in the solutions of <Lam, w_r> = kappa u_r
+		// the random pair: w_r is uniformly random in the solutions of <Lam, w_r> = kappa u_r
 		const size_t m = lay.size();
 		const size_t numSeg = lay.numSeg();
 		std::vector<F> wr(m), blindR(numSeg);
@@ -506,7 +506,7 @@ struct ZkR1CSSNARK {
 		}
 		commitOne(proof.commEr, ck, eR, rEr);
 		proof.uR = uR;
-		// the cross term : alpha (a b_r + a_r b) - <Cv, w_r> - u_r <Cv, w>
+		// the cross term: alpha (a b_r + a_r b) - <Cv, w_r> - u_r <Cv, w>
 		F cross;
 		{
 			const size_t pa = chk.posA;
@@ -582,7 +582,7 @@ struct ZkR1CSSNARK {
 		openedCommitment(comm, ck, commW, L, proof.D, c, proof.rz);
 		return EE::prove(proof.ee, ck, pk.ee, T, comm, d, point, proof.y);
 	}
-	// Xpub : the numPub public inputs which are not hidden
+	// Xpub: the numPub public inputs which are not hidden
 	static void absorbInstance(TR& T, size_t rowBits, const std::vector<G>& commW, const F *Xpub, size_t numPub, const HiddenInput *hid)
 	{
 		T.absorb("rows", F(int64_t(rowBits)));
@@ -611,7 +611,7 @@ struct ZkR1CSSNARK {
 		L.assign(t.begin(), t.end());
 		local::poolGive(t);
 	}
-	// comm = c sum_i L_i commW[i] + D - rz h : the commitment of z = c LZ + d without the blinding factor
+	// comm = c sum_i L_i commW[i] + D - rz h: the commitment of z = c LZ + d without the blinding factor
 	static void openedCommitment(G& comm, const CommitmentKey<G>& ck, const std::vector<G>& commW, const std::vector<F>& L, const G& D, const F& c, const F& rz)
 	{
 		G t;
@@ -626,7 +626,7 @@ struct ZkR1CSSNARK {
 		comm -= t;
 	}
 	/*
-		X : the public inputs. If hid is set, X is those which are not hidden (numIO - hid->hk->size() elements) and hid->commX is the commitment of the others.
+		X: the public inputs. If hid is set, X is those which are not hidden (numIO - hid->hk->size() elements) and hid->commX is the commitment of the others.
 	*/
 	static bool verify(const Proof& proof, const VerifierKey& vk, const CommitmentKey<G>& ck, const std::vector<G>& commW, const std::vector<F>& X, const HiddenInput *hid = 0)
 	{
@@ -702,7 +702,7 @@ struct ZkR1CSSNARK {
 		T.squeeze("r", rho);
 		F rho2;
 		F::sqr(rho2, rho);
-		// the openings of the folded segments : seg + rho segR = Com(wF segment, blindF)
+		// the openings of the folded segments: seg + rho segR = Com(wF segment, blindF)
 		for (size_t i = 0; i < numSeg; i++) {
 			size_t pos, len;
 			lay.get(pos, len, i);

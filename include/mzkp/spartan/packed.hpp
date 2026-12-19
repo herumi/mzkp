@@ -53,7 +53,7 @@ struct PackedLayout {
 	}
 	size_t size() const { return size_t(1) << numVars; }
 	/*
-		the weight of the slot at rho (numVars elements) : eq~(the bits of offset >> vars, the first numVars - vars elements of rho).
+		the weight of the slot at rho (numVars elements): eq~(the bits of offset >> vars, the first numVars - vars elements of rho).
 		packed~(rho) = sum_slot prefixWeight(slot, rho) slot~(the last vars[slot] elements of rho)
 	*/
 	template<class F>
@@ -131,7 +131,7 @@ private:
 		}
 	}
 public:
-	// poly : the packed table (2^numVars elements)
+	// poly: the packed table (2^numVars elements)
 	bool prove(std::vector<F>& rho, const PackedLayout& lay, const Claims& claims, const std::vector<F>& poly, Transcript<F>& T)
 	{
 		if (!isValidClaims(lay, claims) || poly.size() != lay.size()) return false;
@@ -251,7 +251,7 @@ private:
 		}
 	}
 public:
-	// poly[i] : the packed table of lay[i] (2^numVars elements)
+	// poly[i]: the packed table of lay[i] (2^numVars elements)
 	bool prove(std::vector<F>& rho, const std::vector<const PackedLayout*>& lay, const std::vector<Claims>& claims, const std::vector<const std::vector<F>*>& poly, Transcript<F>& T)
 	{
 		size_t n;
@@ -332,9 +332,9 @@ public:
 };
 
 /*
-	one opening for several commitments after PackedOpenMulti : the evaluation argument for sum_i g^i poly_i at rho,
+	one opening for several commitments after PackedOpenMulti: the evaluation argument for sum_i g^i poly_i at rho,
 	where evals[i] is the evaluation of poly_i (padded by zeros to 2^rho.size() elements) at rho.
-	EE : the evaluation argument (IPA<G> or HyperKZG<E>). The size of the key must be >= 2^rho.size().
+	EE: the evaluation argument (IPA<G> or HyperKZG<E>). The size of the key must be >= 2^rho.size().
 	The evaluations must be fixed by the transcript before prove / verify.
 */
 template<class F, class G, class EE>

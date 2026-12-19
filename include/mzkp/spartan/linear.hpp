@@ -1,16 +1,16 @@
 #pragma once
 /**
 	@file
-	@brief linear-size evaluation argument : the proof is the polynomial itself
+	@brief linear-size evaluation argument: the proof is the polynomial itself
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
 	Proves <a, b> = eval for comm = <a, G> (no blinding factor) where a is the polynomial (evaluations on the cube) and b = eq~(point, .),
 	by sending a. The verifier computes the MSM <a, G> and the inner product <a, b>.
-	It has the same interface as IPA (spartan/ipa.hpp) : the prover has nothing to compute and the proof has n scalars instead of 2 log2 n points.
+	It has the same interface as IPA (spartan/ipa.hpp): the prover has nothing to compute and the proof has n scalars instead of 2 log2 n points.
 
-	NOTICE : the polynomial is revealed, so this is only for a caller which opens a masked polynomial.
+	NOTICE: the polynomial is revealed, so this is only for a caller which opens a masked polynomial.
 	ZkR1CSSNARK (spartan/zksnark.hpp) opens z = c LZ + d for a uniformly random d committed before the challenge c
 	(the response of the sigma protocol, as the linear inner product argument of Hyrax / Spartan), which reveals nothing.
 	Do not use it with RelaxedR1CSSNARK or the other callers which open the witness itself.
@@ -42,7 +42,7 @@ struct LinearEE {
 		bool operator==(const Proof& rhs) const { return a == rhs.a; }
 	};
 	/*
-		prove : comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
+		prove: comm = Com(poly) (blind 0), point (log2 n elements), eval = poly~(point)
 		return false if the sizes do not match
 	*/
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey&, Transcript<F>& T, const G& comm, const std::vector<F>& poly, const std::vector<F>& point, const F& eval)

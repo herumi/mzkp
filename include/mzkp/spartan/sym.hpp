@@ -1,14 +1,14 @@
 #pragma once
 /**
 	@file
-	@brief symbolic field elements : the verifier of an interactive proof as a rank-1 constraint system over the messages of the prover
+	@brief symbolic field elements: the verifier of an interactive proof as a rank-1 constraint system over the messages of the prover
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
 	Sym<F> is an affine form c + sum_i a_i x_i over the variables x_i with the coefficients in F.
 	The verifier code written for a field F (the templates of sumcheck.hpp, logup.hpp, ...) runs with Sym<F> instead of F,
-	where the messages of the prover are variables and the challenges are constants :
+	where the messages of the prover are variables and the challenges are constants:
 	- the sum, and the product with a constant are affine forms,
 	- the product of two forms which are not constants is a new variable z with the constraint a b = z,
 	- a == b records the constraint a - b = 0 and returns true (the comparison of two constants is the real one),
@@ -17,7 +17,7 @@
 	  and squeeze gives a real challenge as a constant. They are forwarded to SymIO.
 	The result is an R1CS (SymCtx::getShape) whose matrices depend on the challenges, and it is satisfied by the messages
 	and the auxiliary variables (SymCtx::computeWitness) iff the verifier accepts.
-	This is used to make an interactive proof zero-knowledge : the prover sends the commitments of the messages,
+	This is used to make an interactive proof zero-knowledge: the prover sends the commitments of the messages,
 	and proves the R1CS by a zero-knowledge SNARK (spartan/zkcnn.hpp).
 
 	The variables are created by Sym::deserialize (a Reader loads a proof whose field elements are placeholders of one byte,
@@ -171,8 +171,8 @@ struct SymCtx {
 	};
 	static constexpr size_t MaxVars = size_t(1) << 22;
 	/*
-		index[id] of the variable id :
-		>= 0 : the index of the message variable, -1 : a variable which is not absorbed yet, <= -2 : the auxiliary variable -2 - index[id]
+		index[id] of the variable id:
+		>= 0: the index of the message variable, -1: a variable which is not absorbed yet, <= -2: the auxiliary variable -2 - index[id]
 	*/
 	std::vector<int32_t> index;
 	std::vector<uint32_t> msgId; // the id of the message variable
@@ -328,7 +328,7 @@ private:
 		return s;
 	}
 public:
-	// the R1CS of the recorded constraints : numVars() variables (the messages and the auxiliary variables), no public inputs
+	// the R1CS of the recorded constraints: numVars() variables (the messages and the auxiliary variables), no public inputs
 	bool getShape(R1CSShape<F>& shape) const
 	{
 		if (!isComplete() || cons.empty() || numVars() == 0) return false;
@@ -383,7 +383,7 @@ struct SymScope {
 };
 
 /*
-	the transcript of the symbolic verifier : the messages and the challenges are those of SymCtx::io
+	the transcript of the symbolic verifier: the messages and the challenges are those of SymCtx::io
 */
 template<class F>
 class Transcript<Sym<F> > {

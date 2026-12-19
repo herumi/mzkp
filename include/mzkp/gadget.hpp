@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief gadgets for the Nova verifier circuit : Poseidon, points of the other curve, limbs of the other field, random oracle, (relaxed) R1CS instances
+	@brief gadgets for the Nova verifier circuit: Poseidon, points of the other curve, limbs of the other field, random oracle, (relaxed) R1CS instances
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -12,7 +12,7 @@
 namespace mzkp {
 
 /*
-	Poseidon over the linear combinations : the linear layers are free and the S-box costs 3 constraints
+	Poseidon over the linear combinations: the linear layers are free and the S-box costs 3 constraints
 */
 template<class F>
 struct PoseidonCircuitOps {
@@ -56,7 +56,7 @@ struct PoseidonGadget {
 /*
 	points of the curve G (y^2 = x^3 + b, a = 0) whose coordinates are in the circuit field F = G::Fp
 	A point is (x, y, inf) in affine coordinates. The point at infinity is (0, 0, 1).
-	The formulas are those of Nova's AllocatedPoint : the incomplete addition for the scalar multiplication and the complete one otherwise.
+	The formulas are those of Nova's AllocatedPoint: the incomplete addition for the scalar multiplication and the complete one otherwise.
 */
 template<class G>
 struct PointGadget {
@@ -100,7 +100,7 @@ struct PointGadget {
 	}
 	/*
 		allocate a witness point
-		checkOnCurve : enforce y^2 = x^3 + b if not inf, and x = y = 0 if inf (7 constraints)
+		checkOnCurve: enforce y^2 = x^3 + b if not inf, and x = y = 0 if inf (7 constraints)
 	*/
 	static void alloc(CS& cs, Point& P, const G& v, bool checkOnCurve = true)
 	{
@@ -150,7 +150,7 @@ struct PointGadget {
 		cs.assertEqual(P.inf, Q.inf);
 	}
 	/*
-		incomplete addition : R = P + Q for P != +-Q, both not infinity (inf is not handled, R.inf = 0)
+		incomplete addition: R = P + Q for P != +-Q, both not infinity (inf is not handled, R.inf = 0)
 		lambda = (y2 - y1) / (x2 - x1), x3 = lambda^2 - x1 - x2, y3 = lambda (x1 - x3) - y1
 		If x1 = x2 then lambda = 0 and the constraint requires y1 = y2 (satisfiable for the quiet (0, 0) representation of infinity).
 		3 constraints
@@ -168,7 +168,7 @@ struct PointGadget {
 		R = T;
 	}
 	/*
-		doubling : lambda = 3 x^2 / (2 y), x3 = lambda^2 - 2 x, y3 = lambda (x - x3) - y
+		doubling: lambda = 3 x^2 / (2 y), x3 = lambda^2 - 2 x, y3 = lambda (x - x3) - y
 		R.inf = P.inf. (0, 0) is mapped to (0, 0) (quiet).
 		4 constraints
 	*/
@@ -222,7 +222,7 @@ struct PointGadget {
 	}
 	/*
 		R = [k] P for k = sum_{i<n} 2^i bits[i] (bits are boolean)
-		acc = P, acc = 2 acc (+ P if bits[i]) for i = n-1 ... 0 : acc = [2^n + k] P, then R = acc - [2^n] P.
+		acc = P, acc = 2 acc (+ P if bits[i]) for i = n-1 ... 0: acc = [2^n + k] P, then R = acc - [2^n] P.
 		The incomplete formulas are safe because the multiples of P in the loop are [m] P for 1 <= m < 2^(n+1) (never infinity or +-P after the doubling) if P is not infinity and n + 1 < log2(order).
 		If P is infinity then the quiet (0, 0) goes through the formulas and the result is selected to infinity.
 		about 9 n + 4 n + 30 constraints
@@ -260,8 +260,8 @@ struct PointGadget {
 	/*
 		R = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) for k1 = sum_{i<n} 2^i bits[i], k2 = sum_{i<n} 2^i bits[n + i] (2 n boolean bits) and phi(x, y) = (beta x, y)
 		= [r] Q for the folding scalar r = (2 k1 + 1) + lambda (2 k2 + 1) of local::challengeToGLVScalar (phi = [lambda], n = CHALLENGE_BIT / 2)
-		Straus with the digits d1_i = 2 bits[i] - 1, d2_i = 2 bits[n + i] - 1 in {-1, 1} :
-		acc = S = Q + phi(Q), then acc = 2 acc + T_i for i = n-1 ... 0 where T_i = d1_i Q + d2_i phi(Q) in {+-S, +-M} (M = Q - phi(Q)) :
+		Straus with the digits d1_i = 2 bits[i] - 1, d2_i = 2 bits[n + i] - 1 in {-1, 1}:
+		acc = S = Q + phi(Q), then acc = 2 acc + T_i for i = n-1 ... 0 where T_i = d1_i Q + d2_i phi(Q) in {+-S, +-M} (M = Q - phi(Q)):
 		T_i.x = (d1_i == d2_i) ? S.x : M.x, T_i.y = d1_i ((d1_i == d2_i) ? S.y : M.y)
 		After the step i, acc = [a] Q + [b] phi(Q) with a = 2^(n-i) + sum_{j>=i} 2^(j-i) d1_j (odd, 0 < a < 2^(n-i+1)) and the same b,
 		so the doubled acc has even coefficients and is never +-T_i, and no intermediate value is infinity because [a] Q + [b] phi(Q) = 0 needs
@@ -321,9 +321,9 @@ struct PointGadget {
 
 /*
 	an element of the other field S (the scalar field of the points) in the circuit field F
-	Two representations :
-	- Limbs : N_LIMBS limbs of LIMB_BIT bits (range checked when allocated). Used for the values multiplied by the challenge in foldMod.
-	- Chunks : N_CHUNKS chunks of CHUNK_BIT bits (the lowest first). Used for the running values (hashed and folded) ; the chunks are the elements absorbed by the random oracle.
+	Two representations:
+	- Limbs: N_LIMBS limbs of LIMB_BIT bits (range checked when allocated). Used for the values multiplied by the challenge in foldMod.
+	- Chunks: N_CHUNKS chunks of CHUNK_BIT bits (the lowest first). Used for the running values (hashed and folded); the chunks are the elements absorbed by the random oracle.
 	The value is not required to be less than the modulus of S (see foldMod).
 */
 template<class F>
@@ -390,7 +390,7 @@ struct LimbsGadget {
 	}
 	/*
 		allocate the chunks of the little endian value of FIELD_BYTE bytes
-		rangeCheck = false : the chunks are not range checked (for the values bound by a hash to range checked ones)
+		rangeCheck = false: the chunks are not range checked (for the values bound by a hash to range checked ones)
 		N_CHUNKS (CB + 1) constraints if rangeCheck
 	*/
 	static void allocChunksLE(CS& cs, Chunks& x, const uint8_t le[FIELD_BYTE], bool rangeCheck)
@@ -541,9 +541,9 @@ struct LimbsGadget {
 	}
 	/*
 		Xnew = (X + r x) mod q
-		rBits : CHALLENGE_BIT (= 2 B) boolean bits of r (little endian)
-		q : the modulus of the other field
-		X : chunks (values < 2^CB each, bound by a hash to range checked ones), x : limbs (values < 2^B each)
+		rBits: CHALLENGE_BIT (= 2 B) boolean bits of r (little endian)
+		q: the modulus of the other field
+		X: chunks (values < 2^CB each, bound by a hash to range checked ones), x: limbs (values < 2^B each)
 		Let A = X + r x and Bv = Xnew + k q (k = A / q < 2^(CHALLENGE_BIT + 3)) and W = 2^(B N_LIMBS) (2^256 or 2^384).
 		The circuit checks A = Bv mod p (one multiplication in F) and A = Bv mod W (the N_CHUNKS chunk positions with carries).
 		|A - Bv| < 2^(CHALLENGE_BIT + 1) W < p W, so A = Bv as integers.
@@ -603,7 +603,7 @@ struct LimbsGadget {
 			qModP.setMpz(&b, qq);
 			assert(b); (void)b;
 		}
-		// check 1 : X + r x = Xnew + k q (mod p)
+		// check 1: X + r x = Xnew + k q (mod p)
 		{
 			L XLin, xLin, NLin, t;
 			toLin(XLin, X);
@@ -612,7 +612,7 @@ struct LimbsGadget {
 			cs.mul(t, rLin, xLin);
 			cs.assertEqual(XLin + t, NLin + kLin * qModP);
 		}
-		// check 2 : mod W by the N_CHUNKS chunk positions with carries
+		// check 2: mod W by the N_CHUNKS chunk positions with carries
 		{
 			// r_i x_j at the position B (i + j) for i + j < N_LIMBS
 			L p[RN][N_LIMBS];
@@ -621,7 +621,7 @@ struct LimbsGadget {
 			}
 			const F b64 = pow2(B);
 			/*
-				the chunk j has the limb positions 2 j and 2 j + 1 :
+				the chunk j has the limb positions 2 j and 2 j + 1:
 				lhs[j] = X_j + sum_{i + m = 2 j} r_i x_m + 2^B sum_{i + m = 2 j + 1} r_i x_m
 				rhs[j] = Xnew_j + sum_{i + m = 2 j} k_i q_m + 2^B sum_{i + m = 2 j + 1} k_i q_m
 				(each side is less than 2^(CB + B + 3), so the carries are less than 2^(B + 3))
@@ -703,7 +703,7 @@ private:
 };
 
 /*
-	random oracle in the circuit : the same absorption as RO<E> / ROScalar<E> (nifs.hpp)
+	random oracle in the circuit: the same absorption as RO<E> / ROScalar<E> (nifs.hpp)
 */
 template<class F>
 struct ROGadget {
@@ -713,7 +713,7 @@ struct ROGadget {
 	std::vector<L> v;
 	void clear() { v.clear(); }
 	void absorb(const L& x) { v.push_back(x); }
-	// a point whose coordinates are in F : (x, y, inf)
+	// a point whose coordinates are in F: (x, y, inf)
 	template<class Point>
 	void absorbPoint(const Point& P)
 	{
@@ -721,7 +721,7 @@ struct ROGadget {
 		v.push_back(P.y);
 		v.push_back(P.inf);
 	}
-	// a value of the other field : the chunks
+	// a value of the other field: the chunks
 	void absorbChunks(const typename LG::Chunks& x)
 	{
 		for (size_t i = 0; i < N_CHUNKS; i++) v.push_back(x.c[i]);
@@ -782,7 +782,7 @@ struct InstanceGadget {
 		for (size_t i = 0; i < numIO; i++) LG::setZero(U.X[i]);
 	}
 	/*
-		rangeCheck = false : the chunks of X are not range checked (the instance is bound by a hash to one made of range checked values)
+		rangeCheck = false: the chunks of X are not range checked (the instance is bound by a hash to one made of range checked values)
 	*/
 	static void alloc(CS& cs, Relaxed& R, const RelaxedR1CSInstance<E>& U, bool rangeCheck = true)
 	{
@@ -840,7 +840,7 @@ struct InstanceGadget {
 		out = t;
 	}
 	/*
-		out = fold(U, u) with the proof T and the challenge r (bits) : the circuit version of RelaxedR1CSInstance::fold
+		out = fold(U, u) with the proof T and the challenge r (bits): the circuit version of RelaxedR1CSInstance::fold
 		W += r W2, E += r T, u += r, X += r X2 (mod q)
 	*/
 	static void fold(CS& cs, Relaxed& out, const Relaxed& U, const Strict& u, const Point& T, const std::vector<L>& rBits)
@@ -863,7 +863,7 @@ struct InstanceGadget {
 		out = t;
 	}
 	/*
-		the challenge of NIFS : r = RO(ppDigest, U, u, T) (the same as NIFS<E>::computeChallenge)
+		the challenge of NIFS: r = RO(ppDigest, U, u, T) (the same as NIFS<E>::computeChallenge)
 	*/
 	static void computeChallenge(CS& cs, std::vector<L>& rBits, const L& ppDigest, const Relaxed& U, const Strict& u, const Point& T)
 	{
@@ -884,9 +884,9 @@ struct InstanceGadget {
 };
 
 /*
-	(relaxed) R1CS instances of the engine E in the circuit over E::Scalar (CycleFold) :
+	(relaxed) R1CS instances of the engine E in the circuit over E::Scalar (CycleFold):
 	u and X are native, the commitments are points of E whose coordinates are in E::Base (foreign) and are held as chunks or limbs.
-	The random oracle is ROScalar<E>. The point operations of the folding (W + r W2, E + r T) are not done here ; they are delegated to the circuit of the other curve.
+	The random oracle is ROScalar<E>. The point operations of the folding (W + r W2, E + r T) are not done here; they are delegated to the circuit of the other curve.
 */
 template<class E>
 struct ScalarInstanceGadget {
@@ -983,7 +983,7 @@ struct ScalarInstanceGadget {
 		assert(b); (void)b;
 	}
 	/*
-		rangeCheck = false : the chunks of the commitments are not range checked (the instance is bound by a hash to one made of range checked values)
+		rangeCheck = false: the chunks of the commitments are not range checked (the instance is bound by a hash to one made of range checked values)
 	*/
 	static void alloc(CS& cs, Relaxed& R, const RelaxedR1CSInstance<E>& U, bool rangeCheck = true)
 	{
@@ -1048,7 +1048,7 @@ struct ScalarInstanceGadget {
 		out = t;
 	}
 	/*
-		the challenge of NIFS : r = ROScalar(ppDigest, U, u, T) (the same as NIFS<E, ROScalar<E> >::computeChallenge)
+		the challenge of NIFS: r = ROScalar(ppDigest, U, u, T) (the same as NIFS<E, ROScalar<E> >::computeChallenge)
 	*/
 	static void computeChallenge(CS& cs, std::vector<L>& rBits, const L& ppDigest, const Relaxed& U, const Strict& u, const PointL& T)
 	{

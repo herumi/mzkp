@@ -6,13 +6,13 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The layer of numIn inputs and numOut outputs :
+	The layer of numIn inputs and numOut outputs:
 	  z = W x + bias (integers), q = floor(z / 2^shift) which must be in [-2^(bits-1), 2^(bits-1)), out = relu ? max(q, 0) : q
 	The prover commits q and the limbs of lo = z - 2^shift q = sum_k 2^(bits k) lo_k (each limb has at most `bits` bits), and shows
 	(1) the rows (q_i, out_i) are in the table { (h, act(h)) } and the limbs are in their ranges.
-	    They are one lookup (spartan/logup.hpp) into a table with a tag column :
+	    They are one lookup (spartan/logup.hpp) into a table with a tag column:
 	    (0, h, act(h)) for the 2^bits values of h, (1, l, 0) for l < 2^bits (if there is a full limb) and (2, l, 0) for l < 2^w (if the last limb has w < bits bits).
-	    The witness is 1 + numLimbs blocks of 2^outVars rows (the number of the blocks is padded to a power of two) : (0, q, out), (tag_k, lo_k, 0).
+	    The witness is 1 + numLimbs blocks of 2^outVars rows (the number of the blocks is padded to a power of two): (0, q, out), (tag_k, lo_k, 0).
 	    All the paddings are the row (tag, 0, 0), which is in the table.
 	    The lookup gives the claims at rw = (rb, ri), which are the combinations by eq~(rb, k) of the claims of q, lo_k and out at ri.
 	(2) (W x)~(ri) = 2^shift q~(ri) + sum_k 2^(bits k) lo_k~(ri) - bias~(ri) by the sum-check of spartan/matmul.hpp,
@@ -20,7 +20,7 @@
 	DenseLayerProof is this interactive part, and DenseLayerArgumentT adds the commitments and the openings for one layer.
 
 	It is not zero-knowledge. numOut >= 2 and numIn >= 2.
-	The relation z = W x + bias is proved in the field : the argument does not check that W, x and bias are small integers
+	The relation z = W x + bias is proved in the field: the argument does not check that W, x and bias are small integers
 	nor that the padded rows of the committed tables are zero, so the commitments of W, bias and x must come from a trusted party
 	or from another proof (in a chain of layers, x is the output of the previous layer, which the lookup bounds).
 	The order of the variables is that of spartan/poly.hpp (the first variable is the most significant bit of the index).
@@ -87,8 +87,8 @@ struct DenseLayer {
 	size_t numBlocks() const { return local::nextPow2(1 + limbBits.size()); }
 	int limbTag(size_t k) const { return limbBits[k] == bits ? 1 : 2; }
 	/*
-		the plain evaluation : W is numOut x numIn (row-major)
-		out, q : numOut values, lo[k] : the limbs
+		the plain evaluation: W is numOut x numIn (row-major)
+		out, q: numOut values, lo[k]: the limbs
 		return false if the sizes are wrong or q is out of the range
 	*/
 	bool eval(std::vector<int64_t>& out, std::vector<int64_t>& q, std::vector<std::vector<int64_t> >& lo, const std::vector<int64_t>& W, const std::vector<int64_t>& bias, const std::vector<int64_t>& x) const
@@ -162,7 +162,7 @@ struct DenseLayerWitness {
 };
 
 /*
-	the interactive part of a layer : the lookup and the sum-check of the product.
+	the interactive part of a layer: the lookup and the sum-check of the product.
 	It leaves the claims
 	  q~(ri) = evalQ, lo_k~(ri) = evalLo[k], out~(ri) = evalOut, bias~(ri) = evalBias,
 	  W~(ri, rj) = mm.evalA, x~(rj) = mm.evalB, m~(rt) = logup.evalM
@@ -208,7 +208,7 @@ struct DenseLayerProof {
 		}
 		return true;
 	}
-	// the witness of the lookup : the blocks (0, q, out) and (tag_k, lo_k, 0) of 2^outVars rows
+	// the witness of the lookup: the blocks (0, q, out) and (tag_k, lo_k, 0) of 2^outVars rows
 	static void makeLookupWitness(Cols& wc, const Layer& L, const Witness& w)
 	{
 		const size_t a = L.numOut;
@@ -261,7 +261,7 @@ private:
 	}
 public:
 	/*
-		prover : m is makeMultiplicities(m, L, w)
+		prover: m is makeMultiplicities(m, L, w)
 		ri (outVars elements), rj (inVars elements), rt (log2ceil of the size of the table elements)
 	*/
 	bool prove(std::vector<F>& ri, std::vector<F>& rj, std::vector<F>& rt, const Layer& L, const Witness& w, const std::vector<F>& m, Transcript<F>& T)
@@ -327,9 +327,9 @@ public:
 };
 
 /*
-	the argument for a layer : commW (the table of W, DenseMatrix::getTable), commBias, commX and commOut are the commitments (blind 0)
-	The openings are four : the random linear combination of q, lo_k, out and bias at ri, x at rj, W at (ri, rj) and the multiplicities at rt.
-	EE : the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= 2^(outVars + inVars) and the size of the table.
+	the argument for a layer: commW (the table of W, DenseMatrix::getTable), commBias, commX and commOut are the commitments (blind 0)
+	The openings are four: the random linear combination of q, lo_k, out and bias at ri, x at rj, W at (ri, rj) and the multiplicities at rt.
+	EE: the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= 2^(outVars + inVars) and the size of the table.
 */
 template<class E, class EE = IPA<typename E::Point> >
 struct DenseLayerArgumentT {

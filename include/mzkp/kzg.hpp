@@ -52,7 +52,7 @@ struct KZGSRS {
 		return true;
 	}
 	/*
-		INSECURE setup for tests : tau is a random (or given) scalar known to this process
+		INSECURE setup for tests: tau is a random (or given) scalar known to this process
 		H is derived from a label by hash-to-curve
 	*/
 	void setupInsecure(size_t n, const mcl::Fr *tauP = 0)
@@ -84,7 +84,7 @@ struct KZGSRS {
 		mcl::G2::mul(tau3G2, tau2G2, tau);
 		tau3G2.normalize();
 	}
-	// e(tau G, tau^k H) = e(G, tau^(k+1) H) for k = 0, 1, 2 : the first points are consistent (cheap sanity check)
+	// e(tau G, tau^k H) = e(G, tau^(k+1) H) for k = 0, 1, 2: the first points are consistent (cheap sanity check)
 	bool isValid() const
 	{
 		if (tauG1.size() < 2) return false;
@@ -103,7 +103,7 @@ struct KZGSRS {
 	/*
 		load from a snarkjs .ptau file (Powers of Tau of Hermez / Perpetual Powers of Tau) the first n G1 points and H, tau H, tau^2 H, tau^3 H
 		The points are stored as Montgomery form little endian (BASE_BYTE bytes per Fp, G1 = x || y, G2 = x.a || x.b || y.a || y.b).
-		return false if the file is not a ptau of the curve of mzkp (BN254, BN382 or BLS12-381), or the power is not enough for n (or less than 2 : the file has 2^power points of G2), or a point is invalid
+		return false if the file is not a ptau of the curve of mzkp (BN254, BN382 or BLS12-381), or the power is not enough for n (or less than 2: the file has 2^power points of G2), or a point is invalid
 	*/
 	bool loadPtau(std::string_view path, size_t n)
 	{
@@ -148,8 +148,8 @@ struct KZGSRS {
 		return isValid();
 	}
 	/*
-		write a minimal snarkjs compatible ptau (sections 1, 2, 3 only ; the other sections are empty) for tests
-		power = log2(size()) (size() must be a power of two) : tauG1 is written as 2^(power+1) - 1 points (the extra points are tau^i G computed from tauG1 is impossible without tau, so size() = 2^(power+1) - 1 is required ; otherwise the missing points are written as the last point repeated and only the first size() points are meaningful)
+		write a minimal snarkjs compatible ptau (sections 1, 2, 3 only; the other sections are empty) for tests
+		power = log2(size()) (size() must be a power of two): tauG1 is written as 2^(power+1) - 1 points (the extra points are tau^i G computed from tauG1 is impossible without tau, so size() = 2^(power+1) - 1 is required; otherwise the missing points are written as the last point repeated and only the first size() points are meaningful)
 	*/
 	bool savePtau(std::string_view path, uint32_t power) const
 	{
@@ -168,7 +168,7 @@ struct KZGSRS {
 		if (fwrite("ptau", 1, 4, fp) != 4) return false;
 		writeU32(1, fp);
 		writeU32(3, fp); // 3 sections
-		// section 1 : header
+		// section 1: header
 		writeU32(1, fp);
 		writeU64(4 + BASE_BYTE + 4 + 4, fp);
 		writeU32(uint32_t(BASE_BYTE), fp);
@@ -181,7 +181,7 @@ struct KZGSRS {
 		}
 		writeU32(power, fp);
 		writeU32(power, fp); // ceremony power
-		// section 2 : tauG1
+		// section 2: tauG1
 		writeU32(2, fp);
 		writeU64(uint64_t(nG1) * local::ZK_G1_BYTE, fp);
 		{
@@ -198,7 +198,7 @@ struct KZGSRS {
 				if (fwrite(buf.data(), 1, m * local::ZK_G1_BYTE, fp) != m * local::ZK_G1_BYTE) return false;
 			}
 		}
-		// section 3 : tauG2 (H, tau H, tau^2 H, tau^3 H, then repeated)
+		// section 3: tauG2 (H, tau H, tau^2 H, tau^3 H, then repeated)
 		writeU32(3, fp);
 		writeU64(uint64_t(nG2) * local::ZK_G2_BYTE, fp);
 		uint8_t q[G2_NUM][local::ZK_G2_BYTE];

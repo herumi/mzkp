@@ -6,7 +6,7 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The variables are ordered from the most significant bit : r[0] binds the top half of the evaluation table (as in microsoft/Nova).
+	The variables are ordered from the most significant bit: r[0] binds the top half of the evaluation table (as in microsoft/Nova).
 */
 #include <mzkp/r1cs.hpp>
 #include <mzkp/parallel.hpp>
@@ -64,7 +64,7 @@ struct EqPoly {
 	{
 		size_t len = 1;
 		for (size_t j = 0; j < n; j++) {
-			// double : p[2i] = p[i] (1 - r_j), p[2i+1] = p[i] r_j
+			// double: p[2i] = p[i] (1 - r_j), p[2i+1] = p[i] r_j
 			for (size_t i = len; i > 0; ) {
 				i--;
 				F t;
@@ -77,9 +77,9 @@ struct EqPoly {
 	}
 	/*
 		evals[i] = eq~(r, bits(i)) for i < 2^n, bits MSB first
-		parallel : eq~(r, (hi, lo)) = eq~(r[0..a), hi) eq~(r[a..n), lo), so the 2^a values of the top a bits are computed first
+		parallel: eq~(r, (hi, lo)) = eq~(r[0..a), hi) eq~(r[a..n), lo), so the 2^a values of the top a bits are computed first
 		and each block of 2^(n-a) is expanded in place from its top value by one parallelFor
-		(doubling step by step in parallel was slower than the serial code : a wake-up of the workers and a copy per step)
+		(doubling step by step in parallel was slower than the serial code: a wake-up of the workers and a copy per step)
 	*/
 	static void evals(std::vector<F>& out, const F *r, size_t n)
 	{
@@ -158,7 +158,7 @@ struct MultilinearPoly {
 	}
 	size_t size() const { return Z.size(); }
 	size_t numVars() const { return log2ceil(Z.size()); }
-	// bind the top variable to r : Z[i] <- Z[i] + r (Z[n + i] - Z[i]) for i < n = size / 2
+	// bind the top variable to r: Z[i] <- Z[i] + r (Z[n + i] - Z[i]) for i < n = size / 2
 	void bindTop(const F& r)
 	{
 		const size_t n = Z.size() / 2;
@@ -175,7 +175,7 @@ struct MultilinearPoly {
 	}
 	/*
 		sum_i Z[i] eq~(r, bits(i))
-		eq~(r, (hi, lo)) = eq~(rHi, hi) eq~(rLo, lo) : only the two tables of about sqrt(n) elements are made and
+		eq~(r, (hi, lo)) = eq~(rHi, hi) eq~(rLo, lo): only the two tables of about sqrt(n) elements are made and
 		out = sum_hi eq~(rHi, hi) (sum_lo Z[hi, lo] eq~(rLo, lo)), which halves the multiplications of the full table.
 		Z[i] = 0 is skipped and Z[i] = 1 is added without the multiplication (most of the witness of the bit-oriented circuits).
 	*/
@@ -258,7 +258,7 @@ struct SparsePoly {
 };
 
 /*
-	the identity polynomial id(bits(i)) = i : id(r) = sum_i 2^(ell - 1 - i) r[i] (r[0] is the MSB)
+	the identity polynomial id(bits(i)) = i: id(r) = sum_i 2^(ell - 1 - i) r[i] (r[0] is the MSB)
 */
 template<class F>
 struct IdentityPoly {
@@ -279,7 +279,7 @@ struct IdentityPoly {
 };
 
 /*
-	masked eq : eq~(r, y) with the first 2^m entries (the top n - m bits of y are zero) set to zero
+	masked eq: eq~(r, y) with the first 2^m entries (the top n - m bits of y are zero) set to zero
 	evaluate(x) = eq~(r, x) - prod_{i < n - m} (1 - r_i)(1 - x_i) eq~(r_lo, x_lo)
 */
 template<class F>
@@ -349,7 +349,7 @@ inline bool batchInverse(std::vector<F>& v)
 }
 
 /*
-	univariate polynomial by coefficients (little endian : c[0] + c[1] X + ...)
+	univariate polynomial by coefficients (little endian: c[0] + c[1] X + ...)
 */
 template<class F>
 struct UniPoly {
@@ -374,7 +374,7 @@ struct UniPoly {
 		}
 		return s;
 	}
-	// degree 2 from p(0), p(1) and the leading coefficient a : p = e0 + (e1 - a - e0) X + a X^2
+	// degree 2 from p(0), p(1) and the leading coefficient a: p = e0 + (e1 - a - e0) X + a X^2
 	static UniPoly fromEvalsDeg2(const F& e0, const F& e1, const F& a)
 	{
 		UniPoly p;
@@ -432,7 +432,7 @@ struct UniPoly {
 		}
 		return p;
 	}
-	// the coefficients except the linear one : [c0, c2, c3, ...] (c1 is recovered from p(0) + p(1))
+	// the coefficients except the linear one: [c0, c2, c3, ...] (c1 is recovered from p(0) + p(1))
 	void compress(std::vector<F>& out) const
 	{
 		out.clear();

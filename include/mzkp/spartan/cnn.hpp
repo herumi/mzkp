@@ -6,44 +6,44 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The statement : output = model(input) for the committed weights and the public input and output.
+	The statement: output = model(input) for the committed weights and the public input and output.
 	A tensor of the shape (c, h, w) is a table of 2^(cb + hb + wb) elements at the index (ci << (hb + wb)) | (y << wb) | x,
 	where cb = log2ceil(c) and so on, and the other elements are zero. The input and the output of the API are flat (the order of c, h, w).
 	The elements of the input must be in [-2^(bits - 1), 2^(bits - 1)), which is the range of the outputs of the layers (the others are rejected).
-	The layers :
-	- Dense : z = W x + bias for the flat x, q = floor(z / 2^shift), out = relu ? max(q, 0) : q (spartan/dense.hpp)
-	- Conv  : z[o][y][x] = sum_{c, dy, dx} K[o][c][dy][dx] in[c][y + dy][x + dx] + bias[o] (stride 1, no padding), and the same q and out
-	- Pool  : out[c][y][x] = max_{by, bx < 2} in[c][2 y + by][2 x + bx] (h and w are even)
-	The structure is that of spartan/mlp.hpp : the weights are packed into one polynomial (commModel), the outputs of the layers
+	The layers:
+	- Dense: z = W x + bias for the flat x, q = floor(z / 2^shift), out = relu ? max(q, 0) : q (spartan/dense.hpp)
+	- Conv:  z[o][y][x] = sum_{c, dy, dx} K[o][c][dy][dx] in[c][y + dy][x + dx] + bias[o] (stride 1, no padding), and the same q and out
+	- Pool:  out[c][y][x] = max_{by, bx < 2} in[c][2 y + by][2 x + bx] (h and w are even)
+	The structure is that of spartan/mlp.hpp: the weights are packed into one polynomial (commModel), the outputs of the layers
 	except for the last one, the quotients, the limbs and the multiplicities are packed into another one (commWit),
 	one lookup for the whole model gives the claims of the layer l at ri = the last outVars elements of rw, and there is one opening (PackedOpening).
 	CNNCore is the verifier of the interactive part, which depends only on the field.
 	The differences are the followings.
 	- The table is (0, h, max(h, 0)) and (1, l, 0) only. A layer without ReLU looks up (1, q + 2^(bits - 1), 0) for the range of q,
 	  and the verifier checks out~(ri) = q~(ri).
-	- Conv : (K * in)~(ro, ry, rx) = sum_j K~(ro, j) X'(j) for j = (c, dy, dx) and
+	- Conv: (K * in)~(ro, ry, rx) = sum_j K~(ro, j) X'(j) for j = (c, dy, dx) and
 	    X'(c, dy, dx) = sum_{y < oh, x < ow} eq~(ry, y) eq~(rx, x) in[c][y + dy][x + dx],
 	  which is the sum-check of spartan/matmul.hpp. It gives K~(ro, rj) and X'~(rj) for rj = (rc, rdy, rdx).
 	  X'~(rj) = sum_{c, Y, X} in[c][Y][X] eq~(rc, c) A(Y) B(X) for A(Y) = sum_{dy + y = Y} eq~(rdy, dy) eq~(ry, y) and the same B
 	  is the second sum-check, which gives in~(s). The verifier computes A~ and B~ by itself (kh oh + kw ow multiplications).
 	  The bias is bias~(ro) (sum_{y < oh} eq~(ry, y)) (sum_{x < ow} eq~(rx, x)).
-	- Dense for an input which is not flat : the sum-check of the product gives the claim of the flat x at rj, and
+	- Dense for an input which is not flat: the sum-check of the product gives the claim of the flat x at rj, and
 	  x~(rj) = sum_i in(i) M(i) for M(index of f) = eq~(rj, f) is the second sum-check.
-	- Pool : in_k(i) = in[c][2 y + by][2 x + bx] for k = 2 by + bx is in~(rc, ry, by, rx, bx), so they are claims of the input.
+	- Pool: in_k(i) = in[c][2 y + by][2 x + bx] for k = 2 by + bx is in~(rc, ry, by, rx, bx), so they are claims of the input.
 	  out - in_k is in the range [0, 2^bits) by the lookup (four blocks), and
 	  sum_i eq~(tau, i) prod_k (out - in_k)(i) = 0 by the sum-check of degree 5.
 
 	It is not zero-knowledge. All the layers use the same `bits`.
 
-	What the commitment of the model means : the verifier does not check that the committed polynomial is a well-formed model.
+	What the commitment of the model means: the verifier does not check that the committed polynomial is a well-formed model.
 	- The tables of the weights and the biases are padded to powers of two (the rows of the output channels, the columns of the input
 	  channels and of the offsets of the kernel), and nothing forces the padded entries to be zero.
 	- Nothing forces the weights to be small integers. They may be any elements of the field.
 	The output is still determined uniquely by the commitment and the input, so a prover can not choose the output of a proof.
-	But the function which is proved is that of the committed polynomial : if the padded entries are not zero, it is a model wider than
+	But the function which is proved is that of the committed polynomial: if the padded entries are not zero, it is a model wider than
 	the declared one (the padded channels have values), and if the weights are not small, the integer relation z = W x + bias holds only mod p.
 	So the commitment must be made by a party the verifier trusts (ArgumentT::setupModel makes a well-formed one),
-	or the verifier must recompute it from the weights. A proof of the well-formedness for a commitment made by the prover is not implemented :
+	or the verifier must recompute it from the weights. A proof of the well-formedness for a commitment made by the prover is not implemented:
 	it would be, once for a model, a sum-check which shows that the padded entries are zero and a range lookup of all the weights.
 */
 #include <mzkp/spartan/dense.hpp>
@@ -116,7 +116,7 @@ struct CNNLayer {
 	size_t numLimbs() const { return limbBits.size(); }
 	size_t khb() const { return log2ceil(kh); }
 	size_t kwb() const { return log2ceil(kw); }
-	// the matrix of the weights : out.c rows and numCols columns
+	// the matrix of the weights: out.c rows and numCols columns
 	size_t numCols() const { return type == Dense ? in.size() : (size_t(1) << colVars()); }
 	size_t colVars() const { return type == Dense ? log2ceil(in.size()) : in.cb() + khb() + kwb(); }
 	size_t rowVars() const { return out.cb(); }
@@ -128,7 +128,7 @@ struct CNNLayer {
 	bool hasReindex() const { return type == Conv || (type == Dense && !in.isFlat()); }
 	// the number of the claims of a layer of the proof
 	size_t numEvals() const { return type == Pool ? 10 : 3 + numLimbs() + (hasReindex() ? 1 : 0); }
-	// Pool : the index of the input of the k-th element (k = 2 by + bx) of the window of the output i
+	// Pool: the index of the input of the k-th element (k = 2 by + bx) of the window of the output i
 	size_t poolIndex(size_t i, int k) const
 	{
 		const size_t owb = out.wb();
@@ -138,7 +138,7 @@ struct CNNLayer {
 		const size_t ci = i >> (owb + ohb);
 		return in.index(ci, 2 * y + (k >> 1), 2 * x + (k & 1));
 	}
-	// Pool : the point of the input for the point r of the output
+	// Pool: the point of the input for the point r of the output
 	template<class F>
 	std::vector<F> poolPoint(const std::vector<F>& r, int k) const
 	{
@@ -166,7 +166,7 @@ struct CNNModel {
 	// the slots of the two packed polynomials
 	PackedLayout layModel, layWit;
 	std::vector<size_t> slotW, slotB; // the model (the linear layers)
-	std::vector<size_t> slotQ, slotAct; // the witness. slotAct[l] : the input of the layer l (l >= 1)
+	std::vector<size_t> slotQ, slotAct; // the witness. slotAct[l]: the input of the layer l (l >= 1)
 	std::vector<std::vector<size_t> > slotLo;
 	size_t slotM;
 	// the blocks of the witness of the lookup
@@ -317,9 +317,9 @@ public:
 
 /*
 	the weights as integers
-	Dense : W[l] is numOut x (the size of the input), row-major, bias[l] is numOut values
-	Conv  : W[l] is K[o][c][dy][dx] in this order, bias[l] is the values of the output channels
-	Pool  : empty
+	Dense: W[l] is numOut x (the size of the input), row-major, bias[l] is numOut values
+	Conv:  W[l] is K[o][c][dy][dx] in this order, bias[l] is the values of the output channels
+	Pool:  empty
 */
 struct CNNWeights {
 	std::vector<std::vector<int64_t> > W, bias;
@@ -327,9 +327,9 @@ struct CNNWeights {
 
 /*
 	the part of a layer of the proof
-	Dense, Conv : ev = (q~(ri), out~(ri), bias~(ro), lo_k~(ri) ..., [the input at the point of sc]), mm is the sum-check of the product,
+	Dense, Conv: ev = (q~(ri), out~(ri), bias~(ro), lo_k~(ri) ..., [the input at the point of sc]), mm is the sum-check of the product,
 	  sc is the second sum-check (Conv, or Dense for an input which is not flat)
-	Pool : ev = (out~(ri), in_k~(ri) for the four k, out~(s), in_k~(s) for the four k), sc is the sum-check of the product of out - in_k, s is its point
+	Pool: ev = (out~(ri), in_k~(ri) for the four k, out~(s), in_k~(s) for the four k), sc is the sum-check of the product of out - in_k, s is its point
 */
 template<class F>
 struct CNNLayerProof {
@@ -488,7 +488,7 @@ struct CNNCore {
 		return L.isLinear() ? 3 + L.numLimbs() : 5;
 	}
 	/*
-		the claim of the product at ri = (ro, ry, rx) :
+		the claim of the product at ri = (ro, ry, rx):
 		2^shift q~(ri) + sum_k 2^(bits k) lo_k~(ri) - bias~(ro) (sum_{y < oh} eq~(ry, y)) (sum_{x < ow} eq~(rx, x))
 	*/
 	static F claimOfProduct(const CNNLayer& L, uint32_t bits, const Vec& ev, const Vec& ri)
@@ -508,14 +508,14 @@ struct CNNCore {
 		c -= b;
 		return c;
 	}
-	// the point of the slot of the weights : (ro, rj)
+	// the point of the slot of the weights: (ro, rj)
 	static Vec weightPoint(const CNNLayer& L, const Vec& ri, const Vec& rj)
 	{
 		Vec p = part(ri, 0, L.rowVars());
 		p.insert(p.end(), rj.begin(), rj.end());
 		return p;
 	}
-	// M~(s) of the second sum-check of Dense : sum_f eq~(rj, f) eq~(s, the index of f)
+	// M~(s) of the second sum-check of Dense: sum_f eq~(rj, f) eq~(s, the index of f)
 	static F reindexWeight(const CNNLayer& L, const Vec& rj, const Vec& s)
 	{
 		Vec ej, es;
@@ -536,7 +536,7 @@ struct CNNCore {
 		}
 		return sum;
 	}
-	// M~(s) of the second sum-check of Conv : eq~(rc, sc) A~(sY) B~(sX)
+	// M~(s) of the second sum-check of Conv: eq~(rc, sc) A~(sY) B~(sX)
 	static F convWeight(const CNNLayer& L, const Vec& ri, const Vec& rj, const Vec& s)
 	{
 		const TensorShape& in = L.in;
@@ -550,9 +550,9 @@ struct CNNCore {
 		return m;
 	}
 	/*
-		the verifier of the interactive part : in and out are the tables of the public input and output.
+		the verifier of the interactive part: in and out are the tables of the public input and output.
 		The commitments and the statement must be absorbed before this.
-		rho : the point, proof.open.evals : the evaluations at rho of the witness and the model (padded by zeros to rho.size() variables),
+		rho: the point, proof.open.evals: the evaluations at rho of the witness and the model (padded by zeros to rho.size() variables),
 		which the caller must check by the commitments.
 	*/
 	static bool verify(Vec& rho, const Proof& proof, const Model& model, const Vec& in, const Vec& out, Transcript<F>& T)
@@ -751,7 +751,7 @@ private:
 		T.absorb("out", out);
 	}
 	/*
-		the plain evaluation of a layer : x is the table of the input
+		the plain evaluation of a layer: x is the table of the input
 		return false if q is out of the range
 	*/
 	static bool evalLayer(LayerInt& r, const CNNLayer& L, uint32_t bits, const IntVec& W, const IntVec& bias, const IntVec& x)
@@ -1009,7 +1009,7 @@ public:
 		return commitTable(pm.comm, ck, pm.poly);
 	}
 	/*
-		the range of the public input : [-2^(bits - 1), 2^(bits - 1)), which is that of the outputs of the layers.
+		the range of the public input: [-2^(bits - 1), 2^(bits - 1)), which is that of the outputs of the layers.
 		The max pooling (out - in_k in [0, 2^bits) means out >= in_k) and the requantization (the equation of z holds over the integers)
 		assume that the inputs are small integers, so eval, prove and verify reject the others.
 	*/
@@ -1038,7 +1038,7 @@ public:
 		return true;
 	}
 	/*
-		the witness of the prover : output = model(input) is computed.
+		the witness of the prover: output = model(input) is computed.
 		return false if the sizes are wrong or a value is out of the range of a layer
 	*/
 	static bool makeState(ProverState& st, IntVec& output, const Model& model, const ProverModel& pm, const IntVec& input)
@@ -1091,8 +1091,8 @@ public:
 		T.absorbPoint("wit", commWit);
 	}
 	/*
-		the prover of the interactive part (the transcript is after startTranscript) : st.wc is cleared.
-		rho : the point of the evaluations core.open.evals of st.polyWit and pm.poly
+		the prover of the interactive part (the transcript is after startTranscript): st.wc is cleared.
+		rho: the point of the evaluations core.open.evals of st.polyWit and pm.poly
 	*/
 	static bool proveCore(CNNCoreProof<F>& core, Vec& rho, ProverState& st, const Model& model, const ProverModel& pm, Transcript<F>& T)
 	{
@@ -1188,7 +1188,7 @@ public:
 				addAct(l, rj, p.mm.evalB);
 				continue;
 			}
-			// the second sum-check : the claim of X at rj is that of the input at s
+			// the second sum-check: the claim of X at rj is that of the input at s
 			Vec M;
 			if (L.type == CNNLayer::Dense) {
 				reindexMask(M, L, rj);
@@ -1209,7 +1209,7 @@ public:
 		return core.open.prove(rho, lay, claims, poly, T);
 	}
 	/*
-		prover : output = model(input) is computed.
+		prover: output = model(input) is computed.
 		return false if the sizes are wrong or a value is out of the range of a layer
 	*/
 	static bool prove(Proof& proof, IntVec& output, const CommitmentKey<G>& ck, const ProverKey& pk, const Model& model, const ProverModel& pm, const IntVec& input)

@@ -6,17 +6,17 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	An integer is limbs of w bits (little endian) : x = sum_i x_i 2^(w i). Each limb is one variable (or a constant).
-	"a b = q m + r" (assertMulMod) is shown as follows (q is the witness of the prover) :
+	An integer is limbs of w bits (little endian): x = sum_i x_i 2^(w i). Each limb is one variable (or a constant).
+	"a b = q m + r" (assertMulMod) is shown as follows (q is the witness of the prover):
 	1. c(X) = a(X) b(X) and d(X) = q(X) m(X) as polynomials of the limbs.
 	   The coefficients are witnesses and the identity is checked at deg + 1 points (one constraint per point).
 	   It is free if one of the two is a constant.
 	2. t(X) = c(X) - d(X) - r(X) is zero at X = 2^w as an integer.
 	   The coefficients are gathered by g (t_j' = sum_{i<g} t_{g j + i} 2^(w i)) and t_j' + carry_j = 2^(w g) carry_{j+1}
 	   where the carries are signed small integers (range check). g is the largest one such that the values do not wrap around the field.
-	The range checks of the limbs of q and r are the main cost :
+	The range checks of the limbs of q and r are the main cost:
 	  about (the bits of q) + (the bits of r) + 2 (the number of the coefficients) + (the carries) constraints.
-	e.g. 2048 bits (w = 32) : about 5.3k constraints for a multiplication, RSA-2048 with e = 65537 (17 multiplications) is about 95k constraints.
+	e.g. 2048 bits (w = 32): about 5.3k constraints for a multiplication, RSA-2048 with e = 65537 (17 multiplications) is about 95k constraints.
 	A smaller w makes fewer constraints and more nonzero elements of the matrices (w = 32 to 64 is a good choice).
 
 	An integer has the bounds of the limbs and the value (limbMax, maxVal), so the sum of integers can be used without the reduction (add).
@@ -389,7 +389,7 @@ struct BigNumGadget {
 		}
 		x.maxVal = val;
 	}
-	// x = the integer of the boolean values bits[0..numBits) (little endian) : one constraint per limb
+	// x = the integer of the boolean values bits[0..numBits) (little endian): one constraint per limb
 	static void fromBits(CS& cs, Int& x, const L *bits, size_t numBits, size_t w)
 	{
 		assert(numBits > 0 && w > 0);
@@ -473,7 +473,7 @@ struct BigNumGadget {
 		return y;
 	}
 	/*
-		c(X) = a(X) b(X) : a.size() + b.size() - 1 constraints (0 if a or b is a constant)
+		c(X) = a(X) b(X): a.size() + b.size() - 1 constraints (0 if a or b is a constant)
 		The coefficients must be less than p as integers (the caller checks the bounds).
 	*/
 	static void polyMul(CS& cs, std::vector<L>& c, const Int& a, const Int& b)
@@ -535,7 +535,7 @@ struct BigNumGadget {
 		const size_t nc = a.size() + b.size() - 1, nd = nq + m.size() - 1;
 		size_t nt = nc > nd ? nc : nd;
 		if (r.size() > nt) nt = r.size();
-		// g : the number of the coefficients of a group
+		// g: the number of the coefficients of a group
 		size_t g = nt, cBits = 0;
 		for (;;) {
 			const BigUint gMax = tMax * ((pow2(w * g) - 1) / (pow2(w) - 1));
@@ -611,13 +611,13 @@ struct BigNumGadget {
 	}
 	/*
 		assert a^e = r mod m for a constant e >= 2 (the square-and-multiply from the top bit)
-		e = 65537 : 16 squares and one multiplication
+		e = 65537: 16 squares and one multiplication
 	*/
 	static bool assertPowMod(CS& cs, const Int& a, const BigUint& e, const Int& m, const Int& r)
 	{
 		const size_t n = bitLen(e);
 		if (n < 2) return false;
-		// the operations : true = square, false = multiply by a
+		// the operations: true = square, false = multiply by a
 		std::vector<bool> ops;
 		for (size_t i = n - 1; i > 0; i--) {
 			ops.push_back(true);
@@ -634,7 +634,7 @@ struct BigNumGadget {
 		return false;
 	}
 	/*
-		assert a < m for normalized a and m : m - 1 - a >= 0 by the subtraction with the borrows
+		assert a < m for normalized a and m: m - 1 - a >= 0 by the subtraction with the borrows
 		about (w + 2) (the number of limbs) constraints
 	*/
 	static bool assertLess(CS& cs, const Int& a, const Int& m)

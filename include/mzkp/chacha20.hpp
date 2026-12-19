@@ -6,18 +6,18 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The state is 16 words (32 bits) :
+	The state is 16 words (32 bits):
 	  constants (4 words) | key (8 words) | counter (1 word) | nonce (3 words)
 	and the key stream of one block (64 bytes) is (the state after 20 rounds) + (the initial state).
-	The words and the bits of Sha256Gadget are used (a word is 32 bits, little endian) :
+	The words and the bits of Sha256Gadget are used (a word is 32 bits, little endian):
 	- the rotations are free,
-	- xor : 32 constraints, the addition mod 2^32 : 33 constraints,
-	- the quarter round (4 additions and 4 xors) : 260 constraints.
-	One block is 80 quarter rounds and 16 additions : 21,328 constraints
-	(21,200 if the counter and the nonce are constants : the first xor of each column is free).
+	- xor: 32 constraints, the addition mod 2^32: 33 constraints,
+	- the quarter round (4 additions and 4 xors): 260 constraints.
+	One block is 80 quarter rounds and 16 additions: 21,328 constraints
+	(21,200 if the counter and the nonce are constants: the first xor of each column is free).
 
 	The bytes are little endian in ChaCha20, so the bits of the bytes made by Sha256Gadget::allocBytes
-	(bits[8 i + j] = the j-th bit of the i-th byte) are the bits of the words as they are : the b-th bit of the w-th word is bits[32 w + b].
+	(bits[8 i + j] = the j-th bit of the i-th byte) are the bits of the words as they are: the b-th bit of the w-th word is bits[32 w + b].
 */
 #include <mzkp/sha256.hpp>
 
@@ -173,7 +173,7 @@ struct ChaCha20Gadget {
 		permute(cs, x);
 		for (size_t i = 0; i < BLOCK_WORDS; i++) Gadget::add(cs, out[i], x[i], s[i]);
 	}
-	// the words of the bits : the b-th bit of w[i] is bits[32 i + b] (the bits of little endian bytes)
+	// the words of the bits: the b-th bit of w[i] is bits[32 i + b] (the bits of little endian bytes)
 	static void bitsToWords(Word *w, const L *bits, size_t numWords)
 	{
 		for (size_t i = 0; i < numWords; i++) {
@@ -186,7 +186,7 @@ struct ChaCha20Gadget {
 			for (size_t b = 0; b < 32; b++) bits[32 * i + b] = w[i][b].v;
 		}
 	}
-	// allocate the words of the bytes m[0..4 numWords) : 32 numWords constraints
+	// allocate the words of the bytes m[0..4 numWords): 32 numWords constraints
 	static void allocWords(CS& cs, Word *w, const uint8_t *m, size_t numWords)
 	{
 		std::vector<L> bits;
@@ -198,7 +198,7 @@ struct ChaCha20Gadget {
 	{
 		for (size_t i = 0; i < numWords; i++) Gadget::setConst(w[i], local::chacha20Get32(m + 4 * i));
 	}
-	// the words of a 32-bit value x (33 constraints) : for a counter in a state or a public input
+	// the words of a 32-bit value x (33 constraints): for a counter in a state or a public input
 	static void toWord(CS& cs, Word& w, const L& x)
 	{
 		std::vector<L> bits;
@@ -207,7 +207,7 @@ struct ChaCha20Gadget {
 	}
 	/*
 		out[i] = in[i] xor (the i-th bit of the key stream ks[16]) for i < numBits <= 512
-		in, out : the bits of little endian bytes (bits[8 i + j] = the j-th bit of the i-th byte)
+		in, out: the bits of little endian bytes (bits[8 i + j] = the j-th bit of the i-th byte)
 		numBits constraints (0 for the constant bits of in)
 	*/
 	static void xorKeyStream(CS& cs, T *out, const T *in, const Word ks[BLOCK_WORDS], size_t numBits)

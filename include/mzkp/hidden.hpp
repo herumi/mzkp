@@ -1,26 +1,26 @@
 #pragma once
 /**
 	@file
-	@brief HiddenInputSNARK : DirectSNARK whose last public inputs are hidden and given by a Pedersen commitment (commit-and-prove)
+	@brief HiddenInputSNARK: DirectSNARK whose last public inputs are hidden and given by a Pedersen commitment (commit-and-prove)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
 	The public inputs of the circuit are X = (X_pub, X_hid) where X_hid is the last k elements.
-	The verifier gets X_pub and commX = Com_hk(X_hid ; rX) = sum_j X_hid[j] hk.gen[j] + rX hk.h for a key hk of k generators,
+	The verifier gets X_pub and commX = Com_hk(X_hid; rX) = sum_j X_hid[j] hk.gen[j] + rX hk.h for a key hk of k generators,
 	which is independent of the commitment key of the SNARK (e.g. the generators of BBS).
 
 	DirectSNARK folds a random satisfying relaxed pair (U_r, W_r) whose public inputs are zero.
-	Here the hidden part of the public inputs of the random pair is random (X_r = (0, X_rhid)) and committed, commXr = Com_hk(X_rhid ; rXr).
+	Here the hidden part of the public inputs of the random pair is random (X_r = (0, X_rhid)) and committed, commXr = Com_hk(X_rhid; rXr).
 	The proof has commXr, the folded hidden inputs Xh = X_hid + r X_rhid and the folded blinding factor rXh = rX + r rXr
 	for the challenge r of the folding. The verifier checks
-	  commX + r commXr = Com_hk(Xh ; rXh)
+	  commX + r commXr = Com_hk(Xh; rXh)
 	and verifies the SNARK of the folded instance whose public inputs are (X_pub, Xh).
 	The challenge r absorbs hk, commX and commXr with the instances whose hidden inputs are replaced by zero.
 
-	- soundness : the equation for two challenges gives the openings of commX and commXr, so the public inputs of the two instances
+	- soundness: the equation for two challenges gives the openings of commX and commXr, so the public inputs of the two instances
 	  are fixed before r as in the folding of public instances. The rest is the soundness of DirectSNARK.
-	- zero knowledge : Xh and rXh are uniformly random because X_rhid and rXr are. commX and commXr are hiding.
+	- zero knowledge: Xh and rXh are uniformly random because X_rhid and rXr are. commX and commXr are hiding.
 	  The folded pair is a uniformly random satisfying pair of the folded instance as DirectSNARK,
 	  and it is simulated by the folded instance, which the verifier knows.
 
@@ -63,7 +63,7 @@ private:
 		const size_t n = P.serialize(buf, sizeof(buf));
 		h.update(buf, n);
 	}
-	// the digest for the folding : the parameters, hk and the commitments of the hidden inputs
+	// the digest for the folding: the parameters, hk and the commitments of the hidden inputs
 	static void makeDigest(F& d, const PP& pp, const HK& hk, const G& commX, const G& commXr)
 	{
 		cybozu::Sha256 h;
@@ -81,7 +81,7 @@ private:
 	}
 	/*
 		the folding scalar
-		U1, U2 : the instances whose hidden inputs are zero
+		U1, U2: the instances whose hidden inputs are zero
 	*/
 	static void computeScalar(F& r, const PP& pp, const HK& hk, const G& commX, const G& commXr,
 		const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& T)
@@ -96,11 +96,11 @@ private:
 	}
 public:
 	/*
-		prove : the circuit c holds the values of the public inputs and the private witness
+		prove: the circuit c holds the values of the public inputs and the private witness
 		The last hk.size() public inputs are hidden.
-		rX : the blinding factor of commX (uniformly random)
+		rX: the blinding factor of commX (uniformly random)
 		Xpub (optional) receives the public inputs which are not hidden
-		commX (optional) receives Com_hk(X_hid ; rX)
+		commX (optional) receives Com_hk(X_hid; rX)
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const HK& hk, const Circuit<F>& c, const F& rX, std::vector<F> *Xpub = 0, G *commX = 0)
 	{
@@ -191,7 +191,7 @@ public:
 		Uz.X.assign(pp.shape.numIO, zero);
 		F r;
 		computeScalar(r, pp, hk, commX, commXr, U1, Uz, T);
-		// commX + r commXr = Com_hk(Xh ; rXh)
+		// commX + r commXr = Com_hk(Xh; rXh)
 		{
 			G lhs, rhs;
 			G::mul(lhs, commXr, r);
@@ -280,7 +280,7 @@ struct RangeCircuitT : Circuit<F> {
 	}
 	RangeCircuitT(size_t _bits, const F& _lo, const F& _hi, const F& _x) : bits(_bits), lo(1, _lo), hi(1, _hi), x(1, _x) {}
 	RangeCircuitT(size_t _bits, const F *_lo, const F *_hi, const F *_x, size_t n) : bits(_bits), lo(_lo, _lo + n), hi(_hi, _hi + n), x(_x, _x + n) {}
-	// the max of bits : 2^(maxBits() + 2) <= the modulus of F
+	// the max of bits: 2^(maxBits() + 2) <= the modulus of F
 	static size_t maxBits() { return F::getBitSize() - 3; }
 	// v < 2^_bits
 	static bool isInRange(const F& v, size_t _bits)
@@ -347,11 +347,11 @@ typedef RangeCircuitT<mcl::Fr> RangeCircuit;
 
 // Pedersen + IPA
 typedef HiddenInputSNARKT<BnEngine> HiddenInputSNARK;
-// HyperKZG (DirectPublicParams::setupKZG) ; hk is still a Pedersen key
+// HyperKZG (DirectPublicParams::setupKZG); hk is still a Pedersen key
 typedef HiddenInputSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > HiddenInputSNARKKZG;
 
 /*
-	HiddenInputSNARK with ZkR1CSSNARK (spartan/zksnark.hpp) : the same statement (X_pub, commX = Com_hk(X_hid ; rX)).
+	HiddenInputSNARK with ZkR1CSSNARK (spartan/zksnark.hpp): the same statement (X_pub, commX = Com_hk(X_hid; rX)).
 	The hidden inputs are a segment of the messages of the sum-checks (see the header of zksnark.hpp), so the witness is not folded with a random pair.
 	rowBits of setup is that of DirectSNARKZT.
 */
@@ -375,11 +375,11 @@ struct HiddenInputSNARKZT {
 		return Direct::setup(pk, vk, pp, rowBits);
 	}
 	/*
-		prove : the circuit c holds the values of the public inputs and the private witness
+		prove: the circuit c holds the values of the public inputs and the private witness
 		The last hk.size() public inputs are hidden.
-		rX : the blinding factor of commX (uniformly random)
+		rX: the blinding factor of commX (uniformly random)
 		Xpub (optional) receives the public inputs which are not hidden
-		commX (optional) receives Com_hk(X_hid ; rX)
+		commX (optional) receives Com_hk(X_hid; rX)
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const HK& hk, const Circuit<F>& c, const F& rX, std::vector<F> *Xpub = 0, G *commX = 0)
 	{

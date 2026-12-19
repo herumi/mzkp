@@ -9,7 +9,7 @@
 	A proof of 128k constraints allocates about 40 vectors of 4 to 8 MiB (175 MiB in total) and frees all of them.
 	The heap of Windows returns the pages of such a block to the OS by free and pages them in again by the next malloc
 	(about 180 MB of page faults per proof after the slots of mulVec of mcl), and glibc does the same unless mallopt is set.
-	So the large buffers are kept in a pool (one per element type) and reused (the pool holds 24 buffers, 132 MiB, for 128k constraints ;
+	So the large buffers are kept in a pool (one per element type) and reused (the pool holds 24 buffers, 132 MiB, for 128k constraints;
 	the page faults of a proof become zero, the time changes little on Windows):
 	poolTake(v, n) gives v a buffer of the capacity n or more from the pool (the contents of v are lost), and
 	poolGive(v) returns the buffer of v to the pool. The structs which hold such vectors (R1CSProducts, the witnesses,
@@ -78,7 +78,7 @@ public:
 	}
 	/*
 		v gets a buffer of the capacity n or more and the size n. The contents of v are lost (not copied).
-		The smallest buffer of the pool that fits is taken ; a new one is allocated if none fits.
+		The smallest buffer of the pool that fits is taken; a new one is allocated if none fits.
 	*/
 	void take(std::vector<T>& v, size_t n)
 	{
@@ -120,7 +120,7 @@ public:
 				vecs_.back().swap(v);
 				return;
 			}
-			// the pool is full : keep the larger of v and the smallest one
+			// the pool is full: keep the larger of v and the smallest one
 			size_t mn = 0;
 			for (size_t i = 1; i < vecs_.size(); i++) {
 				if (vecs_[i].capacity() < vecs_[mn].capacity()) mn = i;

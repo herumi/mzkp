@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief mzkp : Nova IVC on the BN254 / Grumpkin cycle built on mcl
+	@brief mzkp: Nova IVC on the BN254 / Grumpkin cycle built on mcl
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause

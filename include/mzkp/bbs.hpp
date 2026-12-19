@@ -9,25 +9,25 @@
 	This is a thin layer on mcl/bbs.h (draft-irtf-cfrg-bbs-signatures, the ciphersuite BLS12-381-SHA-256).
 	libmzkp384_256.a contains it (src/bbs.cpp of mcl). The other curves are not supported.
 
-	The messages of a signature are (m[0], ..., m[L-1], s) : L messages of the application and the blinding factor s of the holder,
+	The messages of a signature are (m[0], ..., m[L-1], s): L messages of the application and the blinding factor s of the holder,
 	which is the last message of BBS and is never disclosed. The header of BBS is not used.
-	the parameters : H_j = the generator of BBS for m[j] (j < L) and Q = that for s
-	the commitment of the messages m[0..L) with the blinding factor s :
+	the parameters: H_j = the generator of BBS for m[j] (j < L) and Q = that for s
+	the commitment of the messages m[0..L) with the blinding factor s:
 	  C = sum_j m[j] H_j + s Q (= Params::key.commit(m, s), the same form as commX of HiddenInputSNARK)
-	blindSign : the signature of the spec for (m, s) made from C (bbsSignCommitment of mcl).
-	  The issuer can add its own messages (e.g. the expiration date) to the last generators :
+	blindSign: the signature of the spec for (m, s) made from C (bbsSignCommitment of mcl).
+	  The issuer can add its own messages (e.g. the expiration date) to the last generators:
 	  the holder commits the first messages by Params::getSubKey and the issuer signs C + sum_k im[k] H_{L - n + k}.
-	verify : Verify of the spec for (m, s). The holder keeps the signature, s and the messages.
+	verify: Verify of the spec for (m, s). The holder keeps the signature, s and the messages.
 
 	The issuer must be convinced that the prover knows the opening of C before blindSign
 	(HiddenInputSNARK::verify shows it together with the statement of the circuit on the messages).
 
-	Proof : ProofGen of the spec which discloses a subset of m. The nonce of the verifier is the presentation header.
+	Proof: ProofGen of the spec which discloses a subset of m. The nonce of the verifier is the presentation header.
 	  Proof::data is the proof of the spec, so ProofVerify of another implementation of the spec (e.g. bbs-wasm) accepts it
 	  for L + 1 messages with the empty header and the scalars of the disclosed messages.
 	  Two proofs of the same signature are not linkable.
 
-	Proof with a commitment (proveWithCommitment) : some hidden messages m[com[k]] are also committed by another key hk,
+	Proof with a commitment (proveWithCommitment): some hidden messages m[com[k]] are also committed by another key hk,
 	    commX = sum_k m[com[k]] hk.gen[k] + t hk.h,
 	  and the proof shows that commX commits the signed messages (bbsProofGenCom of mcl, an extension of the spec).
 	  commX is given to HiddenInputSNARK (the same hk, rX = t) to prove a statement on the hidden messages (e.g. the range of the date of birth).
@@ -70,7 +70,7 @@ inline bool toU32(std::vector<uint32_t>& out, const size_t *idx, size_t n, size_
 	return true;
 }
 
-// the size of the proof of the spec without the undisclosed messages : Abar, Bbar, D, e^, r1^, r3^, c
+// the size of the proof of the spec without the undisclosed messages: Abar, Bbar, D, e^, r1^, r3^, c
 const size_t FIXED_PROOF_SIZE = 48 * 3 + 32 * 4;
 // commX and the response of t
 const size_t COM_EXT_SIZE = 48 + 32;
@@ -80,8 +80,8 @@ const size_t COM_EXT_SIZE = 48 + 32;
 struct Params {
 	CommitmentKey<G1> key; // key.gen[j] = H_j, key.h = Q
 	/*
-		numMsg : the number of the messages (without the blinding factor)
-		It calls bbsInit of mcl, which keeps the generators in global variables :
+		numMsg: the number of the messages (without the blinding factor)
+		It calls bbsInit of mcl, which keeps the generators in global variables:
 		call it after mzkp::init and do not call it while other threads use mcl. bbsTerm is not called.
 		return false if bbsInit fails
 	*/
@@ -274,8 +274,8 @@ private:
 public:
 	/*
 		make the proof of the signature sig of the messages m[0..n) and the blinding factor s
-		disc[0..discN) : the indexes of the disclosed messages (strictly increasing)
-		nonce : given by the verifier
+		disc[0..discN): the indexes of the disclosed messages (strictly increasing)
+		nonce: given by the verifier
 	*/
 	bool prove(const Params& params, const PublicKey& pub, const Signature& sig, const Fr *m, size_t n, const Fr& s,
 		const size_t *disc, size_t discN, const void *nonce, size_t nonceSize)
@@ -284,8 +284,8 @@ public:
 	}
 	/*
 		prove with commX = sum_k m[com[k]] hk.gen[k] + t hk.h (this->commX)
-		com[0..comN) : the indexes of the committed messages (strictly increasing, hidden), comN = hk.size()
-		t : the blinding factor of commX (uniformly random)
+		com[0..comN): the indexes of the committed messages (strictly increasing, hidden), comN = hk.size()
+		t: the blinding factor of commX (uniformly random)
 	*/
 	bool proveWithCommitment(const Params& params, const PublicKey& pub, const Signature& sig, const Fr *m, size_t n, const Fr& s,
 		const size_t *disc, size_t discN, const void *nonce, size_t nonceSize,
@@ -332,7 +332,7 @@ private:
 		std::vector<uint32_t> d, c;
 		if (n != params.numMsg() || !local::toU32(d, disc, discN, n)) return false;
 		if (hk && !toComIdx(c, com, comN, d, n)) return false;
-		// the messages of BBS : m and s
+		// the messages of BBS: m and s
 		std::vector<Fr> ms(m, m + n);
 		ms.push_back(s);
 		const uint32_t msgN = uint32_t(n + 1);

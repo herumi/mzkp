@@ -11,7 +11,7 @@
 namespace mzkp {
 
 /*
-	The step circuit is (A, B, C) over the variables 0 .. numVars : the column 0 is the constant 1 and the columns 1 .. numVars are the variables.
+	The step circuit is (A, B, C) over the variables 0 .. numVars: the column 0 is the constant 1 and the columns 1 .. numVars are the variables.
 	zInIdx[k] / zOutIdx[k] (in [1, numVars]) are the variables of the input / output z.
 	witness(W, zIn, userData) fills W[v - 1] for the variables v = 1 .. numVars (the entries of zIn are set by the caller and may be overwritten).
 	The input variables are replaced by the incoming linear combinations, so their values in W are ignored.
@@ -68,7 +68,7 @@ struct R1CSStepCircuit : StepCircuit<F> {
 			W[zInIdx[k] - 1] = zIn[k].value;
 		}
 		if (witness && !witness(W.data(), zInV.data(), userData)) return false;
-		// the variables : 0 = ONE, zIn for the input variables, allocated otherwise
+		// the variables: 0 = ONE, zIn for the input variables, allocated otherwise
 		std::vector<L> vars(numVars + 1);
 		vars[0] = ConstraintSystem<F>::one();
 		std::vector<bool> isIn(numVars + 1, false);

@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief C API of mzkp : Nova IVC on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle if MCL_USE_GRUMPKIN=2)
+	@brief C API of mzkp: Nova IVC on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle if MCL_USE_GRUMPKIN=2)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -30,10 +30,10 @@ typedef struct mzkpCompressedSNARK mzkpCompressedSNARK;
 
 /*
 	a step circuit z_{i+1} = F(z_i) as R1CS matrices and a witness generator
-	The variables are 0 .. numVars : the column 0 is the constant 1 and the columns 1 .. numVars are the variables.
-	A, B, C : COO triples (row, col, val) with (A z) o (B z) = C z for z = (1, var_1, ..., var_numVars)
-	zInIdx[k] / zOutIdx[k] (k < arity, in [1, numVars]) : the variables of the input / output z
-	witness(W, zIn, userData) : fills W[v - 1] for the variables v = 1 .. numVars given zIn[0 .. arity). W[zInIdx[k] - 1] is set to zIn[k] before the call. return nonzero if success.
+	The variables are 0 .. numVars: the column 0 is the constant 1 and the columns 1 .. numVars are the variables.
+	A, B, C: COO triples (row, col, val) with (A z) o (B z) = C z for z = (1, var_1, ..., var_numVars)
+	zInIdx[k] / zOutIdx[k] (k < arity, in [1, numVars]): the variables of the input / output z
+	witness(W, zIn, userData): fills W[v - 1] for the variables v = 1 .. numVars given zIn[0 .. arity). W[zInIdx[k] - 1] is set to zIn[k] before the call. return nonzero if success.
 	The arrays are copied by mzkpStepCircuitCreate. witness and userData are kept and called at each step.
 */
 typedef struct {
@@ -53,8 +53,8 @@ typedef struct {
 } mzkpStepCircuitR1CS;
 
 /*
-	initialize the library : mclBn_init(MCL_BN_SNARK1, compiledTimeVar), Grumpkin and the Poseidon parameters
-	compiledTimeVar : MCLBN_COMPILED_TIME_VAR
+	initialize the library: mclBn_init(MCL_BN_SNARK1, compiledTimeVar), Grumpkin and the Poseidon parameters
+	compiledTimeVar: MCLBN_COMPILED_TIME_VAR
 	return 1 if success
 	This function is not thread safe. Do not call it while other functions are running.
 */
@@ -72,22 +72,22 @@ MCL_DLL_API uint32_t mzkpStepCircuitGetArity(const mzkpStepCircuit *c);
 MCL_DLL_API mzkpPublicParams *mzkpPublicParamsCreate(const mzkpStepCircuit *c);
 /*
 	public parameters whose bn254 commitment key is the KZG SRS (powers of tau), so that the compressed SNARK uses HyperKZG on the bn254 side
-	ptauFile : a snarkjs .ptau file (e.g. powersOfTau28_hez_final_XX.ptau with 2^XX >= the padded size of the primary circuit)
-	           NULL : an INSECURE random SRS generated here (for tests only ; the prover knows tau)
+	ptauFile: a snarkjs .ptau file (e.g. powersOfTau28_hez_final_XX.ptau with 2^XX >= the padded size of the primary circuit)
+	           NULL: an INSECURE random SRS generated here (for tests only; the prover knows tau)
 	return NULL if it fails
 */
 MCL_DLL_API mzkpPublicParams *mzkpPublicParamsCreateKZG(const mzkpStepCircuit *c, const char *ptauFile);
 /*
-	the same with preprocessing = 1 : the bn254 key has sparkSize (about 2^18 for a small step circuit) generators and the compressed SNARK
-	is the preprocessing one (MicroSpartan + HyperKZG ; the verifier does not touch the R1CS matrices). The ptau must have 2^XX >= sparkSize.
+	the same with preprocessing = 1: the bn254 key has sparkSize (about 2^18 for a small step circuit) generators and the compressed SNARK
+	is the preprocessing one (MicroSpartan + HyperKZG; the verifier does not touch the R1CS matrices). The ptau must have 2^XX >= sparkSize.
 */
 MCL_DLL_API mzkpPublicParams *mzkpPublicParamsCreateKZGEx(const mzkpStepCircuit *c, const char *ptauFile, int preprocessing);
 /*
-	choose the opening of HyperKZG of the KZG parameters : numCommitments = 1 (default) or 2
-	1 : the proof has one commitment (32 bytes shorter), the prover has one MSM of the size of the circuit less,
+	choose the opening of HyperKZG of the KZG parameters: numCommitments = 1 (default) or 2
+	1: the proof has one commitment (32 bytes shorter), the prover has one MSM of the size of the circuit less,
 	    and the verifier computes three pairings (about 0.1 msec more). It needs parameters with tau^2 H, tau^3 H
-	    (those made by this version ; the serialized parameters of the older versions have only tau H, and 2 is their default).
-	2 : the proof has two commitments and the verifier computes two pairings
+	    (those made by this version; the serialized parameters of the older versions have only tau H, and 2 is their default).
+	2: the proof has two commitments and the verifier computes two pairings
 	The prover and the verifier must choose the same one (a proof of the other kind is rejected).
 	The keys are converted in place (cheap, the preprocessing is not done again).
 	return 1 if success, 0 if pp is not a KZG one or numCommitments is invalid or the parameters do not support it (pp is unchanged)
@@ -107,8 +107,8 @@ MCL_DLL_API uint32_t mzkpPublicParamsGetNumVars(const mzkpPublicParams *pp, int 
 // the digest (253 bits) as an element of Fr
 MCL_DLL_API void mzkpPublicParamsGetDigest(mclBnFr *digest, const mzkpPublicParams *pp);
 /*
-	serialize : return the written size if success else 0
-	deserialize : return NULL if the data is broken or longer than the parameters (the digest is recomputed and compared)
+	serialize: return the written size if success else 0
+	deserialize: return NULL if the data is broken or longer than the parameters (the digest is recomputed and compared)
 */
 MCL_DLL_API mclSize mzkpPublicParamsGetSerializedByteSize(const mzkpPublicParams *pp);
 MCL_DLL_API mclSize mzkpPublicParamsSerialize(void *buf, mclSize maxBufSize, const mzkpPublicParams *pp);
@@ -137,22 +137,22 @@ MCL_DLL_API uint32_t mzkpRecursiveSNARKGetArity(const mzkpRecursiveSNARK *s);
 // the current z_i (arity elements, not verified)
 MCL_DLL_API void mzkpGetOutputs(mclBnFr *zi, const mzkpRecursiveSNARK *s);
 /*
-	serialize the IVC proof (the whole state : it can be deserialized and continued by mzkpProveStep)
-	serialize : return the written size if success else 0
-	deserialize : return NULL if the data is broken or longer than the proof. The proof is not verified ; call mzkpVerify.
+	serialize the IVC proof (the whole state: it can be deserialized and continued by mzkpProveStep)
+	serialize: return the written size if success else 0
+	deserialize: return NULL if the data is broken or longer than the proof. The proof is not verified; call mzkpVerify.
 */
 MCL_DLL_API mclSize mzkpRecursiveSNARKGetSerializedByteSize(const mzkpRecursiveSNARK *s);
 MCL_DLL_API mclSize mzkpRecursiveSNARKSerialize(void *buf, mclSize maxBufSize, const mzkpRecursiveSNARK *s);
 MCL_DLL_API mzkpRecursiveSNARK *mzkpRecursiveSNARKDeserialize(const void *buf, mclSize bufSize);
 
 /*
-	compressed SNARK : a succinct zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
+	compressed SNARK: a succinct zero-knowledge proof made from an IVC proof (Spartan + IPA on both curves,
 	Spartan + HyperKZG on the bn254 side if pp is a KZG one, or the preprocessing SNARK + HyperKZG if pp is a preprocessing one).
 	The kind is decided by pp and recorded in the first byte of the serialized proof
-	(0 : IPA, 3 : HyperKZG, 4 : preprocessing + HyperKZG, 1 and 2 : 3 and 4 with mzkpPublicParamsSetKZGOpening(pp, 2)).
+	(0: IPA, 3: HyperKZG, 4: preprocessing + HyperKZG, 1 and 2: 3 and 4 with mzkpPublicParamsSetKZGOpening(pp, 2)).
 	The prover / verifier keys are derived from pp deterministically (kept in the pp handle).
-	Prove : return NULL if it fails (e.g. the IVC proof has no step)
-	Verify : return 1 if valid and write z_numSteps to zOut[0 .. arity)
+	Prove: return NULL if it fails (e.g. the IVC proof has no step)
+	Verify: return 1 if valid and write z_numSteps to zOut[0 .. arity)
 */
 MCL_DLL_API mzkpCompressedSNARK *mzkpCompressedSNARKProve(const mzkpPublicParams *pp, const mzkpRecursiveSNARK *s);
 MCL_DLL_API void mzkpCompressedSNARKDestroy(mzkpCompressedSNARK *c);

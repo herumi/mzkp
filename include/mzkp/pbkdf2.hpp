@@ -6,27 +6,27 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	PBKDF2 (RFC 8018) with HMAC-SHA256, one block of the derived key (32 bytes) :
+	PBKDF2 (RFC 8018) with HMAC-SHA256, one block of the derived key (32 bytes):
 	  U_1 = HMAC(P, S || INT(i)), U_j = HMAC(P, U_{j-1}), DK = U_1 xor ... xor U_c
-	The key P of HMAC is fixed, so the states of SHA-256 after the blocks (P xor ipad) and (P xor opad) are computed once :
+	The key P of HMAC is fixed, so the states of SHA-256 after the blocks (P xor ipad) and (P xor opad) are computed once:
 	  I = compress(IV, P xor ipad), O = compress(IV, P xor opad)
-	and one iteration is two compressions : U = compress(O, compress(I, block) || pad) where block is the padded message (one block).
+	and one iteration is two compressions: U = compress(O, compress(I, block) || pad) where block is the padded message (one block).
 	The step circuit has about 53k constraints.
 
-	The state z (8 elements). A 128-bit string is an element as a big endian integer :
-	  z[0..4) : the block of the next inner hash (512 bits). z[0], z[1] are masked (see below) if z[7] = 0
-	  z[4..6) : T = the xor of U_1, ..., U_j (256 bits)
-	  z[6]    : the commitment c = Poseidon(I (2 elements), O (2 elements), mask[0], mask[1], blind)
-	  z[7]    : 1 for the first step, 0 after that
+	The state z (8 elements). A 128-bit string is an element as a big endian integer:
+	  z[0..4): the block of the next inner hash (512 bits). z[0], z[1] are masked (see below) if z[7] = 0
+	  z[4..6): T = the xor of U_1, ..., U_j (256 bits)
+	  z[6]:    the commitment c = Poseidon(I (2 elements), O (2 elements), mask[0], mask[1], blind)
+	  z[7]:    1 for the first step, 0 after that
 	z_0 = (the padded block of S || INT(i), 0, 0, c, 1) is made by makeZ0, and the DK is T of z_c (getDK) where c is the number of the steps.
 
 	The secret (I, O, mask, blind) is the witness of each step, and c binds the steps to the same secret.
 	z_0 and z_c are public even for the (zero-knowledge) compressed SNARK, so
 	- c is hiding by blind,
-	- U_c in z_c is masked : z[k] = (the element of U) + mask[k] for k = 0, 1 (the masks are uniformly random elements).
+	- U_c in z_c is masked: z[k] = (the element of U) + mask[k] for k = 0, 1 (the masks are uniformly random elements).
 	The intermediate states are hidden by the compressed SNARK (the IVC proof itself is not zero-knowledge).
 
-	Note : the steps prove "I know I, O such that DK is derived from them", not "I know P".
+	Note: the steps prove "I know I, O such that DK is derived from them", not "I know P".
 	Pbkdf2Sha256KeyCircuit (for DirectSNARK, two compressions, about 53k constraints) proves for the same c that
 	"I know the key block K (64 bytes) such that I = compress(IV, K xor ipad), O = compress(IV, K xor opad) and c is the commitment of (I, O, ...)".
 	K is the password padded with zeros (or SHA-256(password) padded with zeros if the password is longer than 64 bytes), that is the key of HMAC.
@@ -99,7 +99,7 @@ inline void sha256WordsToBytes(uint8_t *out, const uint32_t *w, size_t n)
 
 /*
 	the native computation of HMAC-SHA256 with a fixed key and messages of one block
-	I, O : the states after the blocks (key xor ipad), (key xor opad)
+	I, O: the states after the blocks (key xor ipad), (key xor opad)
 */
 struct HmacSha256State {
 	static constexpr size_t BLOCK_BYTE = 64;
@@ -113,7 +113,7 @@ struct HmacSha256State {
 		memset(I, 0, sizeof(I));
 		memset(O, 0, sizeof(O));
 	}
-	// k = the key block of HMAC : key || 0... or SHA-256(key) || 0... if keyLen > BLOCK_BYTE
+	// k = the key block of HMAC: key || 0... or SHA-256(key) || 0... if keyLen > BLOCK_BYTE
 	static void makeKeyBlock(uint8_t k[BLOCK_BYTE], const void *key, size_t keyLen)
 	{
 		memset(k, 0, BLOCK_BYTE);
@@ -306,7 +306,7 @@ struct Pbkdf2Sha256 {
 	// the commitment of the state z
 	static const F& getCommitment(const std::vector<F>& z) { return z[Z_COMM]; }
 
-	// w[0..4) = the words of x (x must be less than 2^128) : 129 constraints
+	// w[0..4) = the words of x (x must be less than 2^128): 129 constraints
 	static void unpack(CS& cs, Word *w, const L& x)
 	{
 		std::vector<L> bits;
@@ -350,7 +350,7 @@ struct Pbkdf2Sha256 {
 		L c;
 		PoseidonGadget<F>::hash(cs, c, s, 7);
 		cs.assertEqual(c, zIn[Z_COMM]);
-		// the block : remove the masks if it is not the first step
+		// the block: remove the masks if it is not the first step
 		Word M[16];
 		const L notFirst = CS::one() - zIn[Z_FIRST];
 		for (size_t k = 0; k < 4; k++) {
@@ -366,7 +366,7 @@ struct Pbkdf2Sha256 {
 		Word H[8];
 		for (size_t i = 0; i < 8; i++) H[i] = I[i];
 		Gadget::compress(cs, H, M);
-		// the outer hash : the digest (32 bytes) || 0x80 || 0... || the bit length of 64 + 32 bytes
+		// the outer hash: the digest (32 bytes) || 0x80 || 0... || the bit length of 64 + 32 bytes
 		const uint32_t pad0[4] = { 0x80000000, 0, 0, 0 };
 		const uint32_t pad1[4] = { 0, 0, 0, (64 + 32) * 8 };
 		Word M2[16], U[8];
@@ -395,7 +395,7 @@ struct Pbkdf2Sha256 {
 		zOut[Z_FIRST] = CS::zero();
 	}
 	/*
-		the key circuit : I, O are computed from the key block, and c is the commitment of (I, O, mask, blind)
+		the key circuit: I, O are computed from the key block, and c is the commitment of (I, O, mask, blind)
 		two compressions (the states start from the constant IV)
 	*/
 	static void keyToCommitment(CS& cs, const Secret& secret, const L& c)

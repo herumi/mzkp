@@ -1,7 +1,7 @@
 #pragma once
 /**
 	@file
-	@brief Spartan with preprocessing (MicroSpartan) for committed relaxed R1CS : the sparse matrices are committed in the setup and their evaluations are proved by a LogUp style memory check
+	@brief Spartan with preprocessing (MicroSpartan) for committed relaxed R1CS: the sparse matrices are committed in the setup and their evaluations are proved by a LogUp style memory check
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
@@ -14,10 +14,10 @@
 namespace mzkp {
 
 /*
-	the preprocessing (Spark) representation of a padded shape : the COO entries of A, B, C concatenated and padded to N = sparkSize
-	row[i], col[i] : the row and the column of the entry i (padding : row 0, col N - 1)
-	valA / valB / valC : the values (disjoint ranges)
-	tsRow[a] / tsCol[a] : the number of entries whose row / col is a (the padding is counted)
+	the preprocessing (Spark) representation of a padded shape: the COO entries of A, B, C concatenated and padded to N = sparkSize
+	row[i], col[i]: the row and the column of the entry i (padding: row 0, col N - 1)
+	valA / valB / valC: the values (disjoint ranges)
+	tsRow[a] / tsCol[a]: the number of entries whose row / col is a (the padding is counted)
 */
 template<class F>
 struct SparkRepr {
@@ -63,7 +63,7 @@ struct SparkRepr {
 			tsCol[colIdx[i]] += 1;
 		}
 	}
-	// the computation commitment : the 7 vectors committed with blind 0
+	// the computation commitment: the 7 vectors committed with blind 0
 	template<class G>
 	struct Commitment {
 		G row, col, valA, valB, valC, tsRow, tsCol;
@@ -111,7 +111,7 @@ struct SparkRepr {
 			&& ck.commit(c.valC, valC, zero) && ck.commit(c.tsRow, tsRow, zero) && ck.commit(c.tsCol, tsCol, zero);
 	}
 	/*
-		the lookup oracles for the point rOuterFull (log N variables) and z : memRow = eq~(rOuterFull, .), memCol = z padded to N,
+		the lookup oracles for the point rOuterFull (log N variables) and z: memRow = eq~(rOuterFull, .), memCol = z padded to N,
 		Lrow[i] = memRow[row[i]], Lcol[i] = memCol[col[i]]
 	*/
 	void evaluationOracles(std::vector<F>& memRow, std::vector<F>& memCol, std::vector<F>& Lrow, std::vector<F>& Lcol, const std::vector<F>& rOuterFull, const std::vector<F>& z) const
@@ -138,11 +138,11 @@ namespace mzkp {
 
 namespace local {
 
-// the round evaluations of sum_i eq(i) (A(i) B(i) - C(i)) (eq, C optional ; C = constOne means the constant 1) and of A B C
+// the round evaluations of sum_i eq(i) (A(i) B(i) - C(i)) (eq, C optional; C = constOne means the constant 1) and of A B C
 template<class F>
 struct RoundPoints {
 	typedef MultilinearPoly<F> MP;
-	// p0, c3, pm1 of sum eq (A B - C) ; eq = 0 means no eq factor ; C = 0 means no C ; minusOne : subtract the constant 1 instead of C
+	// p0, c3, pm1 of sum eq (A B - C); eq = 0 means no eq factor; C = 0 means no C; minusOne: subtract the constant 1 instead of C
 	static void cubic(F& p0, F& c3, F& pm1, const MP *eq, const MP& A, const MP& B, const MP *C, bool minusOne)
 	{
 		const size_t half = A.size() / 2;
@@ -234,7 +234,7 @@ struct RoundPoints {
 		p0 = acc.v[0];
 		pm1 = acc.v[1];
 	}
-	// sum (A - B) (linear) : p(-1) = 2 p(0) - p(1)
+	// sum (A - B) (linear): p(-1) = 2 p(0) - p(1)
 	static void linearDiff(F& p0, F& pm1, const MP& A, const MP& B)
 	{
 		const size_t half = A.size() / 2;
@@ -257,9 +257,9 @@ struct RoundPoints {
 } // mzkp::local
 
 /*
-	the memory checking instance (6 claims, LogUp) :
-	0 : sum (tInvRow - wInvRow) = 0, 1 : sum (tInvCol - wInvCol) = 0
-	2 : sum eq(rho) (tInvRow (T_row + r) - tsRow) = 0, 3 : sum eq(rho) (wInvRow (W_row + r) - 1) = 0, 4 / 5 : the same for col
+	the memory checking instance (6 claims, LogUp):
+	0: sum (tInvRow - wInvRow) = 0, 1: sum (tInvCol - wInvCol) = 0
+	2: sum eq(rho) (tInvRow (T_row + r) - tsRow) = 0, 3: sum eq(rho) (wInvRow (W_row + r) - 1) = 0, 4 / 5: the same for col
 */
 template<class F>
 struct MemoryInstance : SumcheckInstance<F> {
@@ -285,7 +285,7 @@ struct MemoryInstance : SumcheckInstance<F> {
 };
 
 /*
-	the inner instance (2 claims) : 6 : sum Lrow Lcol val = factor (Az + c Bz + c^2 Cz)(rOuter), 7 : sum eq(rOuterFull) E = factor E(rOuter)
+	the inner instance (2 claims): 6: sum Lrow Lcol val = factor (Az + c Bz + c^2 Cz)(rOuter), 7: sum eq(rOuterFull) E = factor E(rOuter)
 */
 template<class F>
 struct InnerInstance : SumcheckInstance<F> {
@@ -308,7 +308,7 @@ struct InnerInstance : SumcheckInstance<F> {
 	}
 };
 
-// the witness bound instance (1 claim) : 8 : sum maskedEq W = 0 (W is zero outside [0, numVars))
+// the witness bound instance (1 claim): 8: sum maskedEq W = 0 (W is zero outside [0, numVars))
 template<class F>
 struct WitnessBoundInstance : SumcheckInstance<F> {
 	typedef MultilinearPoly<F> MP;
@@ -328,7 +328,7 @@ struct WitnessBoundInstance : SumcheckInstance<F> {
 
 /*
 	Spartan with preprocessing for committed relaxed R1CS
-	The prover commits L_row, L_col and the four memory oracles (blind 0) ; the verifier does O(log N) field work, a 15-point MSM and one evaluation argument.
+	The prover commits L_row, L_col and the four memory oracles (blind 0); the verifier does O(log N) field work, a 15-point MSM and one evaluation argument.
 */
 template<class E, class EE = IPA<typename E::Point> >
 struct PreprocessedR1CSSNARK {

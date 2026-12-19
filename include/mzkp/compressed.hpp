@@ -1,14 +1,14 @@
 #pragma once
 /**
 	@file
-	@brief CompressedSNARK : the succinct zero-knowledge proof of a RecursiveSNARK (Spartan + IPA on both curves)
+	@brief CompressedSNARK: the succinct zero-knowledge proof of a RecursiveSNARK (Spartan + IPA on both curves)
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The construction follows the CompressedSNARK of microsoft/Nova (src/nova/mod.rs) adapted to the CycleFold IVC proof :
+	The construction follows the CompressedSNARK of microsoft/Nova (src/nova/mod.rs) adapted to the CycleFold IVC proof:
 	1. fold the latest primary pair into the running primary pair (NIFS over E1::Scalar),
-	2. fold a random satisfying relaxed pair into each running pair (the primary and the EC one, NIFSRelaxed) : the folded witnesses are uniformly random (zero knowledge),
+	2. fold a random satisfying relaxed pair into each running pair (the primary and the EC one, NIFSRelaxed): the folded witnesses are uniformly random (zero knowledge),
 	3. take out the blinding factors of the folded witnesses and derandomize the instances,
 	4. prove the two derandomized relaxed pairs by RelaxedR1CSSNARK.
 	The verifier recomputes the IVC hash, replays the foldings, derandomizes and verifies the two SNARKs. The proof size is O(log |F|).
@@ -21,7 +21,7 @@
 namespace mzkp {
 
 /*
-	S1, S2 : the SNARKs of the primary / secondary relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
+	S1, S2: the SNARKs of the primary / secondary relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
 */
 template<class E1, class E2, class S1 = RelaxedR1CSSNARK<E1>, class S2 = RelaxedR1CSSNARK<E2> >
 struct CompressedSNARKT {
@@ -105,7 +105,7 @@ struct CompressedSNARKT {
 		return false;
 	}
 	/*
-		prove from the IVC proof rs (rs must be verifiable ; it is not checked here)
+		prove from the IVC proof rs (rs must be verifiable; it is not checked here)
 	*/
 	bool prove(const PP& pp, const ProverKey& pk, const RS& rs, Precomputed *pre = 0)
 	{
@@ -119,8 +119,8 @@ struct CompressedSNARKT {
 			Az, Bz, Cz are linear in z, so they are computed once for each pair (the running one, the latest one and the random one),
 			those of the folded pairs are their linear combinations and the SNARKs take them (abc1, abc2).
 			(Un1, Wn1) is the folded pair of step 1 and then that of step 2 (folded in place).
-			Those of the running pairs are taken from the cache of rs if it has them (rs.rABC1, rs.rABC2 ;
-			the caller guarantees that they are those of the running pairs : see RecursiveSNARKT::clearCache).
+			Those of the running pairs are taken from the cache of rs if it has them (rs.rABC1, rs.rABC2;
+			the caller guarantees that they are those of the running pairs: see RecursiveSNARKT::clearCache).
 		*/
 		R1CSProducts<F1> abc1;
 		if (rs.rABC1.isSize(pp.shape1.numCons)) abc1 = rs.rABC1;
@@ -256,7 +256,7 @@ struct CompressedSNARKT {
 
 // Pedersen + IPA on both curves
 typedef CompressedSNARKT<BnEngine, GrumpkinEngine> CompressedSNARK;
-// HyperKZG on the BN254 side (the primary commitment key must be a KZG key : PublicParams::setupKZG), IPA on the Grumpkin side
+// HyperKZG on the BN254 side (the primary commitment key must be a KZG key: PublicParams::setupKZG), IPA on the Grumpkin side
 typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKKZGc1;
 typedef CompressedSNARKKZGc1 CompressedSNARKKZG;
 // the preprocessing SNARK with HyperKZG on the BN254 side (PublicParams::setupKZG with preprocessing = true), IPA on the Grumpkin side

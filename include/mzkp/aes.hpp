@@ -10,15 +10,15 @@
 	The bits are those of Sha256Gadget (an allocated variable, a constant or a linear combination).
 
 	The S-box is S(x) = A(x^-1) + 0x63 for a GF(2)-linear map A (0^-1 = 0).
-	- sboxInv : z = x^-1 is the witness. For e = (x == 0), the quotient q (7 bits) and the slack r,
+	- sboxInv: z = x^-1 is the witness. For e = (x == 0), the quotient q (7 bits) and the slack r,
 	    x(T) z(T) + m(T) q(T) = (1 - e) + 2 r(T)
 	  holds as integer polynomials, where x(T), z(T), q(T) are the polynomials whose coefficients are the bits.
 	  It is checked at T = 16 by one constraint (all the coefficients of the both sides are less than 16), and e x = 0, e z = 0.
 	  Then x z = 1 - e in GF(2^8). 52 constraints (the bits of z, e, q and r are 8 + 1 + 7 + 33).
 	- the linear part (A, ShiftRows, MixColumns, AddRoundKey) is GF(2)-linear in the bits of z and the round key,
-	  so each bit of the next state is the parity of a sum of bits (parity) : the sum s is x + 2 c for a bit x and a small c.
+	  so each bit of the next state is the parity of a sum of bits (parity): the sum s is x + 2 c for a bit x and a small c.
 	  A bit of a full round is the parity of 18 to 20 bits (5 constraints).
-	One block : 9 rounds of 16 (52 + 40) and the last round of 16 (52 + 24) constraints = 14,464 for AES-128
+	One block: 9 rounds of 16 (52 + 40) and the last round of 16 (52 + 24) constraints = 14,464 for AES-128
 	(about 900 constraints per byte, the key schedule of about 4k constraints is once for a key).
 
 	The round keys are made by keyExpand from the bits of the key. The counter block of the CTR mode is a constant (ctrXor),
@@ -122,7 +122,7 @@ inline void aesEncryptBlock(uint8_t out[16], const uint8_t in[16], const uint8_t
 	uint8_t s[16], t[16];
 	for (size_t i = 0; i < 16; i++) s[i] = in[i] ^ rk[i];
 	for (size_t round = 1; round <= rounds; round++) {
-		// SubBytes and ShiftRows : the byte of (row r, column c) is s[r + 4 c]
+		// SubBytes and ShiftRows: the byte of (row r, column c) is s[r + 4 c]
 		for (size_t c = 0; c < 4; c++) {
 			for (size_t r = 0; r < 4; r++) t[r + 4 * c] = sbox[s[r + 4 * ((c + r) % 4)]];
 		}
@@ -153,7 +153,7 @@ inline void aesCtrAdd(uint8_t ctr[16], const uint8_t iv[16], uint64_t n)
 }
 
 /*
-	the CTR mode : out[0..len) = in[0..len) xor E(iv) | E(iv + 1) | ... (the counter block is a big endian integer of 128 bits)
+	the CTR mode: out[0..len) = in[0..len) xor E(iv) | E(iv + 1) | ... (the counter block is a big endian integer of 128 bits)
 	return false if keyLen is invalid
 */
 inline bool aesCtr(uint8_t *out, const uint8_t *in, size_t len, const uint8_t *key, size_t keyLen, const uint8_t iv[16])
@@ -193,7 +193,7 @@ struct AesGadget {
 	}
 	/*
 		the parity (xor) of the boolean values terms and the constant c
-		n = the number of the terms which are not constants :
+		n = the number of the terms which are not constants:
 		0 constraint if n <= 1, 1 if n = 2, 1 + (the bits of floor((n + c) / 2)) if n >= 3
 	*/
 	static T parity(CS& cs, const std::vector<T>& terms, bool c)
@@ -253,7 +253,7 @@ struct AesGadget {
 			setConstByte(z, zv);
 			return;
 		}
-		// the bits of the slack r_k (k < 15) : r_k <= floor((n_k + m_k) / 2) where n_k, m_k are the numbers of the terms of x z and m q
+		// the bits of the slack r_k (k < 15): r_k <= floor((n_k + m_k) / 2) where n_k, m_k are the numbers of the terms of x z and m q
 		static const uint8_t rBits[15] = { 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2, 2, 1, 1 };
 		const bool e = xv == 0;
 		// p = x z as an integer polynomial, q = the quotient of (p mod 2) - (1 - e) by m
@@ -324,7 +324,7 @@ struct AesGadget {
 		for (size_t k = 0; k < 5; k++) terms.push_back(z[(i + d[k]) % 8]);
 	}
 	/*
-		the GF(2)-linear map of MixColumns after the affine map of the S-box :
+		the GF(2)-linear map of MixColumns after the affine map of the S-box:
 		the i-th bit of the r-th byte of a column is the xor of the bits of z (4 bytes) whose mask is tbl[r][i].mask and the constant tbl[r][i].c
 	*/
 	struct MixTbl {
@@ -389,7 +389,7 @@ struct AesGadget {
 	/*
 		rk[128 (rounds + 1)] = the bits of the round keys for the boolean values key[8 keyLen] (keyLen = 16, 24, 32)
 		return the number of rounds (0 if keyLen is invalid)
-		AES-128 : 4,000 constraints
+		AES-128: 4,000 constraints
 	*/
 	static size_t keyExpand(CS& cs, std::vector<T>& rk, const T *key, size_t keyLen)
 	{
@@ -424,7 +424,7 @@ struct AesGadget {
 	}
 	/*
 		out[128] = the bits of the encryption of the block in[128] with the round keys rk[128 (rounds + 1)]
-		AES-128 : 14,464 constraints and 128 of the first AddRoundKey if in is not a constant
+		AES-128: 14,464 constraints and 128 of the first AddRoundKey if in is not a constant
 	*/
 	static void encryptBlock(CS& cs, T out[128], const T in[128], const T *rk, size_t rounds)
 	{
@@ -463,11 +463,11 @@ struct AesGadget {
 		for (size_t i = 0; i < 128; i++) out[i] = s[i];
 	}
 	/*
-		the CTR mode with the constant iv[16] :
+		the CTR mode with the constant iv[16]:
 		out[0..8 len) = in[0..8 len) xor the bits of E(iv + counter) | E(iv + counter + 1) | ...
-		in : the boolean values (bits[8 i + j] = the j-th bit of the i-th byte)
+		in: the boolean values (bits[8 i + j] = the j-th bit of the i-th byte)
 		The counter is for the head of the data, so a part of a long data can be processed (len of the part is a multiple of 16 except the last).
-		AES-128 : 14,464 + 128 constraints per block
+		AES-128: 14,464 + 128 constraints per block
 	*/
 	static void ctrXor(CS& cs, L *out, const L *in, size_t len, const T *rk, size_t rounds, const uint8_t iv[16], uint64_t counter = 0)
 	{

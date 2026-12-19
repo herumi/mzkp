@@ -6,7 +6,7 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	For a key (32 bytes), a nonce (12 bytes), a plaintext and an additional data (aad) :
+	For a key (32 bytes), a nonce (12 bytes), a plaintext and an additional data (aad):
 	- the key of Poly1305 is the first 32 bytes of the ChaCha20 block of the counter 0,
 	- the ciphertext is the plaintext xor the key stream of ChaCha20 from the counter 1,
 	- the tag is Poly1305 of
@@ -14,11 +14,11 @@
 	  where the lengths are 8 bytes (little endian).
 	The lengths are public (the shape of the circuit depends on them).
 
-	The gadget is made of the parts of ChaCha20Gadget and Poly1305Gadget, which can be called separately (e.g. for the steps of the IVC) :
-	  polyKey     : (r, s) of Poly1305, one ChaCha20 block
-	  xorStream   : the ciphertext (or the plaintext), one ChaCha20 block and 512 constraints per 64 bytes
-	  updatePad   : Poly1305 of the data padded with zeros
-	  updateLen   : Poly1305 of the block of the lengths
+	The gadget is made of the parts of ChaCha20Gadget and Poly1305Gadget, which can be called separately (e.g. for the steps of the IVC):
+	  polyKey:     (r, s) of Poly1305, one ChaCha20 block
+	  xorStream:   the ciphertext (or the plaintext), one ChaCha20 block and 512 constraints per 64 bytes
+	  updatePad:   Poly1305 of the data padded with zeros
+	  updateLen:   Poly1305 of the block of the lengths
 	  encrypt / tag
 	about 21.8k constraints per 64 bytes of ChaCha20 and 315 constraints per 16 bytes of Poly1305, i.e. about 360 constraints per byte.
 	The bits are those of little endian bytes (bits[8 i + j] = the j-th bit of the i-th byte).
@@ -87,7 +87,7 @@ struct ChaCha20Poly1305Gadget {
 	static constexpr size_t TAG_BYTE = 16;
 
 	/*
-		the key of Poly1305 : r and the bits of s (128 bits) for the key and the nonce
+		the key of Poly1305: r and the bits of s (128 bits) for the key and the nonce
 		one ChaCha20 block (the counter 0) and 4 constraints
 	*/
 	static void polyKey(CS& cs, Int& r, L sBits[128], const Word key[8], const Word nonce[3])
@@ -102,7 +102,7 @@ struct ChaCha20Poly1305Gadget {
 	}
 	/*
 		out[0..8 len) = in[0..8 len) xor the key stream from the block of the counter (a constant)
-		in : the boolean values. The encryption and the decryption are the same (the counter is 1 for the head of the data).
+		in: the boolean values. The encryption and the decryption are the same (the counter is 1 for the head of the data).
 		one ChaCha20 block and 512 constraints per 64 bytes
 	*/
 	static void xorStream(CS& cs, L *out, const L *in, size_t len, const Word key[8], const Word nonce[3], uint32_t counter = 1)

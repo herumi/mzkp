@@ -17,7 +17,7 @@ namespace local {
 
 /*
 	FIELD_BYTE bytes little endian of x (zero padded)
-	BLS12-381 (no cycle) : the byte size of F, that is, FIELD_BYTE for the scalar field and BASE_BYTE for the base field (buf must have MAX_FIELD_BYTE bytes for it)
+	BLS12-381 (no cycle): the byte size of F, that is, FIELD_BYTE for the scalar field and BASE_BYTE for the base field (buf must have MAX_FIELD_BYTE bytes for it)
 */
 template<class F>
 inline void toLE(uint8_t *buf, const F& x)
@@ -47,7 +47,7 @@ inline bool convertField(G& y, const F& x)
 {
 	uint8_t buf[MAX_FIELD_BYTE];
 	toLE(buf, x);
-	// the fields have the same byte size except for BLS12-381 : drop the zeros of the top
+	// the fields have the same byte size except for BLS12-381: drop the zeros of the top
 	size_t n = F::getByteSize();
 	const size_t max = G::getByteSize();
 	while (n > max && buf[n - 1] == 0) n--;
@@ -87,13 +87,13 @@ inline void toChunks(G *chunks, const F& x)
 }
 
 /*
-	the affine coordinates of P as 2 N_CHUNKS elements of B (the base field of P is not B) : the chunks of x, then those of y
+	the affine coordinates of P as 2 N_CHUNKS elements of B (the base field of P is not B): the chunks of x, then those of y
 	The point at infinity is all zeros ((0, 0) is not on the curve y^2 = x^3 + b with b != 0).
 */
 template<class B, class G>
 inline void pointToChunks(B *out, const G& P)
 {
-	// BLS12-381 (no cycle) : not supported (a coordinate is BASE_BYTE bytes, which does not fit in N_CHUNKS chunks)
+	// BLS12-381 (no cycle): not supported (a coordinate is BASE_BYTE bytes, which does not fit in N_CHUNKS chunks)
 	static_assert(sizeof(B) > 0 && FIELD_BYTE == BASE_BYTE, "pointToChunks (ROScalar) requires the fields of the same size");
 	G Q(P);
 	Q.normalize();
@@ -117,8 +117,8 @@ inline void toChallenge(G& r, const F& h)
 }
 
 /*
-	the folding scalar r of the challenge c (< 2^CHALLENGE_BIT) with the GLV endomorphism phi = [lambda] of E::Point :
-	r = (2 k1 + 1) + lambda (2 k2 + 1) where c = k1 + 2^64 k2 (k1, k2 : 64 bits)
+	the folding scalar r of the challenge c (< 2^CHALLENGE_BIT) with the GLV endomorphism phi = [lambda] of E::Point:
+	r = (2 k1 + 1) + lambda (2 k2 + 1) where c = k1 + 2^64 k2 (k1, k2: 64 bits)
 	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^127 for BN254 / Grumpkin and >= 2^190 for BN382 / Grumpkin382, and |2 k + 1| < 2^65),
 	so r ranges over 2^CHALLENGE_BIT values as the plain challenge does.
 	The EC circuit computes [r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings (PointGadget::scalarMulGLV),
@@ -149,8 +149,8 @@ inline void challengeToGLVScalar(typename E::Scalar& r, const typename E::Scalar
 } // mzkp::local
 
 /*
-	random oracle for the engine E : Poseidon over E::Base
-	The elements of E::Scalar (u, X, digest) are absorbed as described in the circuit of the other curve :
+	random oracle for the engine E: Poseidon over E::Base
+	The elements of E::Scalar (u, X, digest) are absorbed as described in the circuit of the other curve:
 	a point as (x, y, isZero), a small scalar (u, digest < 2^HASH_BIT) as one element, a full scalar (X) as N_CHUNKS chunks (the lowest first).
 */
 template<class E>
@@ -213,20 +213,20 @@ struct RO {
 	{
 		Hash::hash(h, v.data(), v.size());
 	}
-	// the challenge : the lowest CHALLENGE_BIT bits of the hash as an element of F
+	// the challenge: the lowest CHALLENGE_BIT bits of the hash as an element of F
 	void squeezeChallenge(F& r) const
 	{
 		B h;
 		squeeze(h);
 		local::toChallenge(r, h);
 	}
-	// the folding scalar of the challenge : the challenge itself (the verifier circuit of E::Base computes [r] Q by the plain double-and-add)
+	// the folding scalar of the challenge: the challenge itself (the verifier circuit of E::Base computes [r] Q by the plain double-and-add)
 	static void toScalar(F& r, const F& c) { r = c; }
 };
 
 /*
 	random oracle for the engine E over E::Scalar (the circuit of E::Scalar folds the instances of E itself as in CycleFold)
-	The scalars (u, X, digest) are native. A point (coordinates in E::Base) is absorbed as 2 N_CHUNKS chunks the chunks of x, then those of y ; the point at infinity as zeros.
+	The scalars (u, X, digest) are native. A point (coordinates in E::Base) is absorbed as 2 N_CHUNKS chunks the chunks of x, then those of y; the point at infinity as zeros.
 */
 template<class E>
 struct ROScalar {
@@ -266,14 +266,14 @@ struct ROScalar {
 		squeeze(h);
 		local::toChallenge(r, h);
 	}
-	// the folding scalar of the challenge : the GLV form (the point operations are delegated to the EC circuit, which uses the endomorphism)
+	// the folding scalar of the challenge: the GLV form (the point operations are delegated to the EC circuit, which uses the endomorphism)
 	static void toScalar(F& r, const F& c) { local::challengeToGLVScalar<E>(r, c); }
 };
 
 /*
 	random oracle for the engine E by SHA-256 (Transcript) for a folding which no circuit verifies (DirectSNARK)
 	Poseidon is needed only when the challenge is recomputed in a circuit. It absorbs X one element at a time
-	(about 9 usec for each), which costs 57 ms for 3082 public inputs on the prover and on the verifier ; SHA-256 takes 0.1 ms.
+	(about 9 usec for each), which costs 57 ms for 3082 public inputs on the prover and on the verifier; SHA-256 takes 0.1 ms.
 	The challenge is the lowest CHALLENGE_BIT bits of the squeezed value and the folding scalar is the challenge itself.
 */
 template<class E>
@@ -301,12 +301,12 @@ struct ROTranscript {
 };
 
 /*
-	NIFS : fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
+	NIFS: fold a relaxed pair (U1, w1) and a strict pair (U2, w2) of the shape S into a relaxed pair (U, w)
 	The challenge c = RO_(ppDigest, U1, U2, commT) (CHALLENGE_BIT bits) and the folding scalar r = RO_::toScalar(c).
-	RO_ = RO<E> (Poseidon over E::Base ; the verifier is written in the circuit of the other curve, r = c),
-	ROScalar<E> (Poseidon over E::Scalar ; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold,
-	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2 : local::challengeToGLVScalar)
-	or ROTranscript<E> (SHA-256 ; only for a folding which no circuit verifies, r = c).
+	RO_ = RO<E> (Poseidon over E::Base; the verifier is written in the circuit of the other curve, r = c),
+	ROScalar<E> (Poseidon over E::Scalar; the verifier is written in the circuit of E::Scalar and the point operations are delegated as in CycleFold,
+	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2: local::challengeToGLVScalar)
+	or ROTranscript<E> (SHA-256; only for a folding which no circuit verifies, r = c).
 */
 template<class E, class RO_ = RO<E> >
 struct NIFS {
@@ -315,7 +315,7 @@ struct NIFS {
 	typedef R1CS<E> R;
 	typedef RO_ RO;
 
-	// the challenge c (< 2^CHALLENGE_BIT) ; the folding scalar is RO_::toScalar(c)
+	// the challenge c (< 2^CHALLENGE_BIT); the folding scalar is RO_::toScalar(c)
 	static void computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		RO_ ro;
@@ -332,10 +332,10 @@ struct NIFS {
 		RO_::toScalar(r, c);
 	}
 	/*
-		prover : (U1, w1) relaxed, (U2, w2) strict -> (U, w) relaxed and the proof commT
-		rT : the blinding factor of commT (random for zk, 0 otherwise)
+		prover: (U1, w1) relaxed, (U2, w2) strict -> (U, w) relaxed and the proof commT
+		rT: the blinding factor of commT (random for zk, 0 otherwise)
 		return false if the sizes do not match S
-		abc1, abc2 (optional) : Az, Bz, Cz of the two pairs (see R1CS::commitTrelaxed).
+		abc1, abc2 (optional): Az, Bz, Cz of the two pairs (see R1CS::commitTrelaxed).
 		If abc1 is given, it holds those of the folded pair (U, w) on return (abc1 += r abc2).
 	*/
 	static bool prove(G& commT, RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w,
@@ -359,7 +359,7 @@ struct NIFS {
 		if (abc1) abc1->addMul(*abc2, r);
 		return true;
 	}
-	// verifier : U = fold(U1, U2) with the proof commT
+	// verifier: U = fold(U1, U2) with the proof commT
 	static void verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		F r;
@@ -397,7 +397,7 @@ struct NIFSRelaxed {
 	}
 	/*
 		(U, w) may be the same objects as (U1, w1) (folded in place without a copy of the witness).
-		abc1, abc2 (optional) : Az, Bz, Cz of the two pairs (see R1CS::commitTrelaxed).
+		abc1, abc2 (optional): Az, Bz, Cz of the two pairs (see R1CS::commitTrelaxed).
 		If abc1 is given, it holds those of the folded pair (U, w) on return (abc1 += r abc2).
 	*/
 	static bool prove(G& commT, RelaxedR1CSInstance<E>& U, RelaxedR1CSWitness<E>& w,

@@ -9,10 +9,10 @@
 	The key is (r, s) of 16 bytes each (little endian integers), where some bits of r are cleared (the clamp).
 	  h = 0, h = (h + (the block of at most 16 bytes with one more byte 1)) r mod p for each block, p = 2^130 - 5
 	  tag = (h + s) mod 2^128
-	The gadget uses BigNumGadget (limbs of 32 bits) :
-	- update : one block of 16 bytes, 315 constraints (the allocation of the bits of the block is not included).
+	The gadget uses BigNumGadget (limbs of 32 bits):
+	- update: one block of 16 bytes, 315 constraints (the allocation of the bits of the block is not included).
 	  h is less than 2^130 (it may not be the canonical one),
-	- final : h is asserted to be less than p (the tag depends on the representative) and s is added : 301 constraints.
+	- final: h is asserted to be less than p (the tag depends on the representative) and s is added: 301 constraints.
 	The bits are those of little endian bytes (bits[8 i + j] = the j-th bit of the i-th byte), the same as ChaCha20Gadget.
 	h is one element of the field (toElem / fromElem) for a state of the IVC.
 */
@@ -94,8 +94,8 @@ struct Poly1305Gadget {
 	}
 	/*
 		h = (h + block) r mod p for the block of numBytes bytes (1 <= numBytes <= 16)
-		bits[0..8 numBytes) : the boolean values of the bytes
-		315 constraints for 16 bytes (312 for the first block : h is a constant)
+		bits[0..8 numBytes): the boolean values of the bytes
+		315 constraints for 16 bytes (312 for the first block: h is a constant)
 	*/
 	static bool update(CS& cs, Int& h, const Int& r, const L *bits, size_t numBytes)
 	{
@@ -125,7 +125,7 @@ struct Poly1305Gadget {
 	}
 	/*
 		tag[0..128) = the bits of (h + s) mod 2^128 for the canonical h (h < p is asserted)
-		sBits[0..128) : the boolean values of the last 16 bytes of the key
+		sBits[0..128): the boolean values of the last 16 bytes of the key
 		301 constraints
 	*/
 	static bool final(CS& cs, L tag[128], const Int& h, const L *sBits)
@@ -167,7 +167,7 @@ struct Poly1305Gadget {
 		}
 		return x;
 	}
-	// h of the element x, which is checked to be less than 2^130 : 136 constraints
+	// h of the element x, which is checked to be less than 2^130: 136 constraints
 	static void fromElem(CS& cs, Int& h, const L& x)
 	{
 		std::vector<L> bits;

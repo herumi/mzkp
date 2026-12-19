@@ -6,12 +6,12 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The protocol follows src/spartan/snark.rs of microsoft/Nova :
-	- outer sum-check : sum_x eq~(tau, x) (Az(x) Bz(x) - (u Cz(x) + E(x))) = 0 over the padded shape, z = (W, u, X)
-	- inner sum-check : sum_y (A~(r_x, y) + r B~(r_x, y) + r^2 C~(r_x, y)) z~(y) = claimAz + r claimBz + r^2 claimCz, z zero padded to 2 numVars
+	The protocol follows src/spartan/snark.rs of microsoft/Nova:
+	- outer sum-check: sum_x eq~(tau, x) (Az(x) Bz(x) - (u Cz(x) + E(x))) = 0 over the padded shape, z = (W, u, X)
+	- inner sum-check: sum_y (A~(r_x, y) + r B~(r_x, y) + r^2 C~(r_x, y)) z~(y) = claimAz + r claimBz + r^2 claimCz, z zero padded to 2 numVars
 	- the evaluations W~(r_y[1..]) and E~(r_x) are batched into one IPA
 	The verifier evaluates A~, B~, C~ at (r_x, r_y) directly in O(nnz) (no preprocessing).
-	The witness must be derandomized (rW = rE = 0) : the commitments are plain MSMs.
+	The witness must be derandomized (rW = rE = 0): the commitments are plain MSMs.
 */
 #include <mzkp/spartan/sumcheck.hpp>
 #include <mzkp/spartan/ipa.hpp>
@@ -19,7 +19,7 @@
 namespace mzkp {
 
 /*
-	EE : the evaluation argument (IPA<G> or HyperKZG<E>) with
+	EE: the evaluation argument (IPA<G> or HyperKZG<E>) with
 	ProverKey, VerifierKey, Proof, setup(pk, vk, ck), prove(proof, ck, pk, T, comm, poly, point, eval), verify(vk, ck, T, comm, point, eval, proof)
 */
 template<class E, class EE> struct ZkR1CSSNARK;
@@ -150,8 +150,8 @@ struct RelaxedR1CSSNARK {
 		return t;
 	}
 	/*
-		prove : S is the (unpadded or padded) shape, (U, W) a satisfying relaxed pair with W.rW = W.rE = 0
-		abc (optional) : Az, Bz, Cz of (U, W) for S0 if it is set (the caller guarantees it). They are taken (abc becomes empty).
+		prove: S is the (unpadded or padded) shape, (U, W) a satisfying relaxed pair with W.rW = W.rE = 0
+		abc (optional): Az, Bz, Cz of (U, W) for S0 if it is set (the caller guarantees it). They are taken (abc becomes empty).
 	*/
 	static bool prove(Proof& proof, const CommitmentKey<G>& ck, const ProverKey& pk, const R1CSShape<F>& S0, const RelaxedR1CSInstance<E>& U, const RelaxedR1CSWitness<E>& W0, R1CSProducts<F> *abc = 0)
 	{
@@ -164,7 +164,7 @@ struct RelaxedR1CSSNARK {
 		if (ck.size() < S.numCons) return false;
 		const size_t numVars = S.numVars;
 		const size_t numCons = S.numCons;
-		// the zero-extended W and E : the only copies of the witness (they are consumed by the last sum-check)
+		// the zero-extended W and E: the only copies of the witness (they are consumed by the last sum-check)
 		std::vector<MP> P(2);
 		copyPad(P[0].Z, W0.W, numVars);
 		copyPad(P[1].Z, W0.E_, numCons);
@@ -247,7 +247,7 @@ struct RelaxedR1CSSNARK {
 		// W~(ry[1..])
 		MP::evaluateWith(proof.evalW, padW, numVars, ry.data() + 1, nvLog);
 		T.absorb("w", proof.evalW);
-		// batch the two evaluations : (W, ry[1..], evalW) and (E, rx, evalE)
+		// batch the two evaluations: (W, ry[1..], evalW) and (E, rx, evalE)
 		F rho;
 		T.squeeze("r", rho);
 		std::vector<F> coeffs(2);
@@ -418,7 +418,7 @@ private:
 	}
 	/*
 		ABC[col] = sum_row eqRx[row] (A + r B + r2 C)[row][col]
-		parallel : a thread owns a range of the columns and reads all the nonzeros to add those of its columns,
+		parallel: a thread owns a range of the columns and reads all the nonzeros to add those of its columns,
 		so that no thread needs a private table of the size of ABC and nothing is merged
 		(reading the column indices is much cheaper than clearing, filling and merging the private tables).
 		The ranges are balanced by the number of the nonzeros.
@@ -454,7 +454,7 @@ private:
 				}
 			});
 		}
-		// the ranges of the columns of the same number of the nonzeros : the histogram of the columns by the blocks of 2^COL_SHIFT
+		// the ranges of the columns of the same number of the nonzeros: the histogram of the columns by the blocks of 2^COL_SHIFT
 		const size_t COL_SHIFT = 8;
 		const size_t numBlocks = (len >> COL_SHIFT) + 1;
 		std::vector<uint32_t> hist(numBlocks);

@@ -1,16 +1,16 @@
 #pragma once
 /**
 	@file
-	@brief Nova IVC with CycleFold : the primary circuit, the EC circuit, PublicParams and RecursiveSNARK on the BN254 / Grumpkin cycle
+	@brief Nova IVC with CycleFold: the primary circuit, the EC circuit, PublicParams and RecursiveSNARK on the BN254 / Grumpkin cycle
 	@author MITSUNARI Shigeo(@herumi)
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	The construction follows CycleFold (Kothapalli and Setty, ePrint 2023/1192) applied to Nova :
-	- the primary circuit over E1::Scalar runs the step circuit F and folds the primary instances (the ones of E1) itself : u and X are native,
+	The construction follows CycleFold (Kothapalli and Setty, ePrint 2023/1192) applied to Nova:
+	- the primary circuit over E1::Scalar runs the step circuit F and folds the primary instances (the ones of E1) itself: u and X are native,
 	  the two point operations of E1 (W + r W2 and E + r T, coordinates in E1::Base) are delegated to the EC circuit,
 	- the EC circuit C_EC over E2::Scalar (= E1::Base) computes R1 = P1 + r Q1 and R2 = P2 + r Q2 natively with the public IO (c, P1, Q1, R1, P2, Q2, R2),
-	  where c is the CHALLENGE_BIT-bit challenge and r = (2 k1 + 1) + lambda (2 k2 + 1) (c = k1 + 2^64 k2) is the folding scalar : the GLV
+	  where c is the CHALLENGE_BIT-bit challenge and r = (2 k1 + 1) + lambda (2 k2 + 1) (c = k1 + 2^64 k2) is the folding scalar: the GLV
 	  endomorphism phi = [lambda] of E1 halves the scalar multiplications of C_EC ([r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings),
 	- the primary circuit reads the results from the public IO of the EC instance u_EC and folds u_EC into the running EC instance U_EC (the Nova verifier for E2 whose points are native in E1::Scalar),
 	- the public IO of the primary circuit is the hash H(params, i + 1, z0, z_{i+1}, U_{i+1}, U_EC_{i+1}) (one element),
@@ -32,7 +32,7 @@ namespace mzkp {
 static const size_t NUM_IO = 1;
 
 /*
-	the step function F of the IVC : z_{i+1} = F(z_i)
+	the step function F of the IVC: z_{i+1} = F(z_i)
 	synthesize writes the constraints of one step to cs and the output zOut[0..arity) (linear combinations with values).
 	It is called with recordShape = true at setup (the values are dummy) and with recordShape = false at each step, so the constraints must not depend on the values.
 	return false if the step fails (e.g. a value out of range).
@@ -69,11 +69,11 @@ inline void truncateHash(F& out, const F& h)
 } // mzkp::local
 
 /*
-	the EC circuit C_EC of CycleFold over F = E::Base (the base field of the points of E) :
+	the EC circuit C_EC of CycleFold over F = E::Base (the base field of the points of E):
 	R1 = P1 + r Q1, R2 = P2 + r Q2 for the points of E and the challenge c (< 2^CHALLENGE_BIT), r = ROScalar<E>::toScalar(c) = (2 k1 + 1) + lambda (2 k2 + 1)
-	(c = k1 + 2^64 k2, lambda : the GLV endomorphism of E, local::challengeToGLVScalar) computed as [2 k1 + 1] Q + [2 k2 + 1] phi(Q) by PointGadget::scalarMulGLV
-	public IO : (c, P1, Q1, R1, P2, Q2, R2), a point as (x, y) in affine coordinates and (0, 0) for the point at infinity
-	((0, 0) is not on the curve y^2 = x^3 + b, so the flag of infinity is determined by (x, y) : PointGadget::assertOnCurve)
+	(c = k1 + 2^64 k2, lambda: the GLV endomorphism of E, local::challengeToGLVScalar) computed as [2 k1 + 1] Q + [2 k2 + 1] phi(Q) by PointGadget::scalarMulGLV
+	public IO: (c, P1, Q1, R1, P2, Q2, R2), a point as (x, y) in affine coordinates and (0, 0) for the point at infinity
+	((0, 0) is not on the curve y^2 = x^3 + b, so the flag of infinity is determined by (x, y): PointGadget::assertOnCurve)
 	about 1.6k constraints (2 scalarMulGLV of 64 steps, the 128 bits of c and their 64 products, 2 complete additions, the on-curve checks)
 */
 template<class E>
@@ -174,7 +174,7 @@ private:
 
 /*
 	the IVC hash H(params, i, z0, zi, U, Uec) in E1::Scalar
-	U : the running primary instance (of E1), Uec : the running EC instance (of E2)
+	U: the running primary instance (of E1), Uec: the running EC instance (of E2)
 */
 template<class E1, class E2>
 inline void ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params, uint64_t i, const std::vector<typename E1::Scalar>& z0, const std::vector<typename E1::Scalar>& zi, const RelaxedR1CSInstance<E1>& U, const RelaxedR1CSInstance<E2>& Uec)
@@ -224,9 +224,9 @@ struct AugmentedCircuit {
 		R1CSInstance<E1> u; // the latest primary instance (the output of the previous step)
 		G1 T; // the proof of the folding of U and u
 		RelaxedR1CSInstance<E2> Uec; // the running EC instance
-		R1CSInstance<E2> uec; // the EC instance of this step : X = (r, U.W, u.W, Unew.W, U.E, T, Unew.E)
+		R1CSInstance<E2> uec; // the EC instance of this step: X = (r, U.W, u.W, Unew.W, U.E, T, Unew.E)
 		G2 Tec; // the proof of the folding of Uec and uec
-		// the base case : i = 0, zi = 0, the instances are default, T = 0
+		// the base case: i = 0, zi = 0, the instances are default, T = 0
 		void setBase(const F& _params, const std::vector<F>& _z0)
 		{
 			params = _params;
@@ -264,7 +264,7 @@ struct AugmentedCircuit {
 	}
 	/*
 		synthesize the primary circuit
-		zNext : the values of z_{i+1}
+		zNext: the values of z_{i+1}
 		The public IO is H(params, i + 1, z0, z_{i+1}, U_{i+1}, Uec_{i+1}).
 	*/
 	bool synthesize(CS& cs, const Inputs& in, std::vector<F>& zNext) const
@@ -286,7 +286,7 @@ struct AugmentedCircuit {
 			z0[k] = cs.allocLin(in.z0[k]);
 			zi[k] = cs.allocLin(in.zi[k]);
 		}
-		// the running instances are bound by the input hash to the outputs of the previous step : no range checks
+		// the running instances are bound by the input hash to the outputs of the previous step: no range checks
 		typename SG::Relaxed U;
 		SG::alloc(cs, U, in.U, false);
 		typename IG::Relaxed Uec;
@@ -310,15 +310,15 @@ struct AugmentedCircuit {
 		L isBase;
 		cs.isZero(isBase, i);
 
-		// non-base case : check u.X[0] = H(params, i, z0, zi, U, Uec)
+		// non-base case: check u.X[0] = H(params, i, z0, zi, U, Uec)
 		L hashIn;
 		hashGadget(cs, hashIn, params, i, z0, zi, U, Uec);
 		L checkPass;
 		cs.isEqual(checkPass, u.X[0], hashIn);
-		// isBase or checkPass : (1 - isBase) (1 - checkPass) = 0
+		// isBase or checkPass: (1 - isBase) (1 - checkPass) = 0
 		cs.enforce(CS::one() - isBase, CS::one() - checkPass, CS::zero());
 
-		// fold u into U : r = RO(params, U, u, T), u += r, X += r x, the commitments from the EC circuit
+		// fold u into U: r = RO(params, U, u, T), u += r, X += r x, the commitments from the EC circuit
 		std::vector<L> rBits;
 		SG::computeChallenge(cs, rBits, params, U, u, T);
 		typename SG::Relaxed Ufold;
@@ -328,7 +328,7 @@ struct AugmentedCircuit {
 			SG::toChunks(EnewC, Enew);
 			SG::fold(cs, Ufold, U, u, rBits, WnewC, EnewC);
 		}
-		// the public IO of the EC instance : (r, U.W, u.W, Wnew, U.E, T, Enew) as limbs
+		// the public IO of the EC instance: (r, U.W, u.W, Wnew, U.E, T, Enew) as limbs
 		{
 			typename SG::PointL UW, UE;
 			SG::limbsFromChunks(cs, UW, U.W);
@@ -345,7 +345,7 @@ struct AugmentedCircuit {
 		typename IG::Relaxed UecFold;
 		IG::nifsVerify(cs, UecFold, params, Uec, uec, Tec);
 
-		// base case : the default instances
+		// base case: the default instances
 		typename SG::Relaxed Unew;
 		{
 			typename SG::Relaxed Udef;
@@ -380,7 +380,7 @@ struct AugmentedCircuit {
 };
 
 /*
-	public parameters : the shapes of the primary and the EC circuits, the commitment keys and the digest
+	public parameters: the shapes of the primary and the EC circuits, the commitment keys and the digest
 */
 template<class E1, class E2>
 struct PublicParamsT {
@@ -404,12 +404,12 @@ struct PublicParamsT {
 	/*
 		setup from the step circuit
 		return false if the synthesis fails
-		preprocessing = true : the primary commitment key has sparkSize() generators (pow2(max(nnz, 2 numVars, numCons))) so that the preprocessing SNARK
+		preprocessing = true: the primary commitment key has sparkSize() generators (pow2(max(nnz, 2 numVars, numCons))) so that the preprocessing SNARK
 		(PreprocessedR1CSSNARK) can be used. The IVC uses only the first numVars generators.
 	*/
 	bool setup(const StepCircuit<F1>& step, bool preprocessing = false) { return setupInternal(step, 0, preprocessing); }
 	/*
-		setup with the KZG SRS (powers of tau) of BN254 as the primary commitment key : the primary commitments become KZG commitments
+		setup with the KZG SRS (powers of tau) of BN254 as the primary commitment key: the primary commitments become KZG commitments
 		so that CompressedSNARKKZG (HyperKZG) can be used. srs.size() must be at least the padded size of the primary circuit (sparkSize if preprocessing).
 	*/
 	bool setupKZG(const StepCircuit<F1>& step, const KZGSRS& srs, bool preprocessing = false) { return setupInternal(step, &srs, preprocessing); }
@@ -490,7 +490,7 @@ public:
 	static constexpr uint32_t MAGIC = 0x7070766e; // "nvpp"
 	static constexpr uint32_t VERSION = 2;
 	/*
-		serialize : return the written size if success else 0
+		serialize: return the written size if success else 0
 		buf = 0 returns the size
 	*/
 	size_t serialize(void *buf, size_t maxBufSize) const
@@ -508,7 +508,7 @@ public:
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
 	/*
-		deserialize : return true if success. All of buf[0, bufSize) must be used.
+		deserialize: return true if success. All of buf[0, bufSize) must be used.
 		The digest is recomputed and compared with the stored one.
 	*/
 	bool deserialize(const void *buf, size_t bufSize)
@@ -540,8 +540,8 @@ public:
 	the IVC proof and the prover / verifier
 	init(pp, step, z0), then proveStep(pp, step) numSteps times, then verify(pp, numSteps, z0).
 	The first proveStep only sets i = 1 (the step of z0 is synthesized by init) as in microsoft/Nova.
-	The proof is (rU1, rW1) : the running primary pair (the steps < i), (lu1, lw1) : the latest primary pair (the step i, strict),
-	(rU2, rW2) : the running EC pair. lu1.X[0] = H(params, i, z0, z_i, rU1, rU2).
+	The proof is (rU1, rW1): the running primary pair (the steps < i), (lu1, lw1): the latest primary pair (the step i, strict),
+	(rU2, rW2): the running EC pair. lu1.X[0] = H(params, i, z0, z_i, rU1, rU2).
 */
 template<class E1, class E2>
 struct RecursiveSNARKT {
@@ -565,9 +565,9 @@ struct RecursiveSNARKT {
 	std::vector<F1> z0;
 	std::vector<F1> zi;
 	/*
-		cache : Az, Bz, Cz of the running pairs (rU1, rW1) and (rU2, rW2), carried over the steps by proveStep
+		cache: Az, Bz, Cz of the running pairs (rU1, rW1) and (rU2, rW2), carried over the steps by proveStep
 		(they are linear in z, so those of the folded pair are the linear combination).
-		empty means "not computed" (after init, deserialize, or a failed proveStep) ; then the next proveStep computes them.
+		empty means "not computed" (after init, deserialize, or a failed proveStep); then the next proveStep computes them.
 		CompressedSNARK::prove also uses them if they are set.
 		They are not serialized and not compared. Call clearCache() after modifying rU1, rW1, rU2 or rW2 directly.
 	*/
@@ -589,7 +589,7 @@ struct RecursiveSNARKT {
 	}
 	static constexpr uint32_t MAGIC = 0x6e73766e; // "nvsn"
 	static constexpr uint32_t VERSION = 2;
-	// serialize : return the written size if success else 0. buf = 0 returns the size
+	// serialize: return the written size if success else 0. buf = 0 returns the size
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);
@@ -607,7 +607,7 @@ struct RecursiveSNARKT {
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
-	// deserialize : return true if success. All of buf[0, bufSize) must be used (the proof is not verified ; call verify)
+	// deserialize: return true if success. All of buf[0, bufSize) must be used (the proof is not verified; call verify)
 	bool deserialize(const void *buf, size_t bufSize)
 	{
 		// load into a temporary so that *this is unchanged on failure
@@ -655,7 +655,7 @@ private:
 		return finishTrace(u, w, cs, pp.shape2, pp.ck2);
 	}
 public:
-	// the base step : synthesize the primary circuit for i = 0
+	// the base step: synthesize the primary circuit for i = 0
 	bool init(const PP& pp, const StepCircuit<F1>& step, const std::vector<F1>& _z0)
 	{
 		if (_z0.size() != pp.arity || step.arity() != pp.arity) return false;
@@ -680,7 +680,7 @@ public:
 			return true;
 		}
 		/*
-			take the cache out : it is put back only if the step succeeds
+			take the cache out: it is put back only if the step succeeds
 			(NIFS::prove updates it in place, so it is dropped on failure and computed again by the next call)
 		*/
 		R1CSProducts<F1> abc1;

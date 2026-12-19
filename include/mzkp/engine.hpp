@@ -38,7 +38,7 @@ namespace mzkp {
 #endif
 
 // the BN side of the cycle: BN254 (BN_SNARK1) or BN382
-// MCL_USE_GRUMPKIN=0: the only engine. The curve is BN254, BN382 or BLS12-381 (MZKP_CURVE ; the name is kept for BLS12-381)
+// MCL_USE_GRUMPKIN=0: the only engine. The curve is BN254, BN382 or BLS12-381 (MZKP_CURVE; the name is kept for BLS12-381)
 struct BnEngine {
 	typedef mcl::Fr Scalar;
 	typedef mcl::Fp Base;

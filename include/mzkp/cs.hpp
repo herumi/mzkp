@@ -14,9 +14,9 @@ namespace mzkp {
 
 /*
 	a variable of the constraint system
-	ONE : the constant 1
-	input : public IO (allocated by the augmented circuit only)
-	aux : witness
+	ONE: the constant 1
+	input: public IO (allocated by the augmented circuit only)
+	aux: witness
 	The column index of R1CSShape is assigned by ConstraintSystem::getShape (aux k -> k, ONE -> numVars, input i -> numVars + 1 + i).
 */
 struct Var {
@@ -45,10 +45,10 @@ struct Lin {
 	std::vector<Term> terms;
 	F value;
 	/*
-		trackTerms() = false : only the values are computed (the terms are left empty).
+		trackTerms() = false: only the values are computed (the terms are left empty).
 		The additions and the subtractions then touch only the values (no multiplication by 1 or -1).
 		The terms are needed only to record the shape at setup, so the prover (ConstraintSystem with recordShape = false) skips the merging of the linear combinations.
-		It is a state of the thread (a Lin does not know its ConstraintSystem) : the terms are skipped only while
+		It is a state of the thread (a Lin does not know its ConstraintSystem): the terms are skipped only while
 		all the ConstraintSystems alive on the thread are of recordShape = false.
 		Then a ConstraintSystem of recordShape = true always gets the terms, whichever others are made or destroyed meanwhile
 		(the others only become slower).
@@ -111,7 +111,7 @@ struct Lin {
 		if (trackTerms() && !c.isZero()) terms.push_back(Term(Var::one(), c));
 		value = c;
 	}
-	// add c * v (the value of v is val) : the term is merged if v already exists
+	// add c * v (the value of v is val): the term is merged if v already exists
 	void addTerm(const Var& v, const F& c, const F& val)
 	{
 		if (c.isZero()) return;
@@ -227,11 +227,11 @@ struct Lin {
 
 /*
 	constraint system
-	recordShape = true : record the matrices (setup). false : compute the values only (prove).
+	recordShape = true: record the matrices (setup). false: compute the values only (prove).
 	The values are always computed, so the same synthesize code serves both.
 	A ConstraintSystem must be used and destroyed on the thread which made it.
 	Several ConstraintSystems may be alive on a thread (see Lin::trackTerms).
-	checkSat : check each constraint on the values. ok becomes false if a constraint does not hold (a bug of a gadget or a wrong witness).
+	checkSat: check each constraint on the values. ok becomes false if a constraint does not hold (a bug of a gadget or a wrong witness).
 */
 template<class F>
 class ConstraintSystem {
@@ -261,7 +261,7 @@ public:
 	bool checkSat;
 	bool ok;
 	/*
-		if it is set, enforce appends the values of a, b and c to rec->Az, Bz and Cz :
+		if it is set, enforce appends the values of a, b and c to rec->Az, Bz and Cz:
 		they are Az, Bz and Cz of the shape of the same synthesize code (the rows are in the order of enforce)
 	*/
 	R1CSProducts<F> *rec;
@@ -331,7 +331,7 @@ public:
 	static Lin<F> one() { return Lin<F>(F(1)); }
 	static Lin<F> zero() { return Lin<F>(); }
 
-	// z = a b : the witnesses are mostly 0 or 1, so the multiplication is skipped for them
+	// z = a b: the witnesses are mostly 0 or 1, so the multiplication is skipped for them
 	static void mulValue(F& z, const F& a, const F& b)
 	{
 		if (a.isZero() || b.isZero()) {
@@ -369,7 +369,7 @@ public:
 	{
 		F v;
 		mulValue(v, a.value, b.value);
-		Lin<F> t = allocLin(v); // t : z may alias a or b
+		Lin<F> t = allocLin(v); // t: z may alias a or b
 		enforce(a, b, t);
 		z = t;
 	}
@@ -395,14 +395,14 @@ public:
 		assertBoolean(x);
 		return x;
 	}
-	// z = cond ? a : b  (cond must be boolean) : z - b = cond * (a - b)
+	// z = cond ? a : b  (cond must be boolean): z - b = cond * (a - b)
 	void select(Lin<F>& z, const Lin<F>& cond, const Lin<F>& a, const Lin<F>& b)
 	{
 		Lin<F> t = allocLin(cond.value.isZero() ? b.value : a.value);
 		enforce(cond, a - b, t - b);
 		z = t;
 	}
-	// e = (a == b) ? 1 : 0 : (a - b) * w = 1 - e, (a - b) * e = 0
+	// e = (a == b) ? 1 : 0: (a - b) * w = 1 - e, (a - b) * e = 0
 	void isEqual(Lin<F>& e, const Lin<F>& a, const Lin<F>& b)
 	{
 		Lin<F> d = a - b;
@@ -423,9 +423,9 @@ public:
 	{
 		isEqual(e, a, zero());
 	}
-	// e = a AND b (both boolean) : e = a * b
+	// e = a AND b (both boolean): e = a * b
 	void andBit(Lin<F>& e, const Lin<F>& a, const Lin<F>& b) { mul(e, a, b); }
-	// e = a OR b : e = a + b - a b
+	// e = a OR b: e = a + b - a b
 	void orBit(Lin<F>& e, const Lin<F>& a, const Lin<F>& b)
 	{
 		Lin<F> ab;
@@ -434,7 +434,7 @@ public:
 	}
 	static Lin<F> notBit(const Lin<F>& a) { return one() - a; }
 	/*
-		z = num / den : z * den = num
+		z = num / den: z * den = num
 		If den = 0 then z = 0 and the constraint requires num = 0 (used for the incomplete point addition).
 	*/
 	void div(Lin<F>& z, const Lin<F>& num, const Lin<F>& den)
@@ -474,8 +474,8 @@ public:
 		enforce(sum, one(), x);
 	}
 	/*
-		strict bit decomposition : bits (bitSize of F) and the value represented by the bits is less than the modulus of F
-		(the decomposition is canonical : a malicious prover cannot use x + p)
+		strict bit decomposition: bits (bitSize of F) and the value represented by the bits is less than the modulus of F
+		(the decomposition is canonical: a malicious prover cannot use x + p)
 	*/
 	void toBitsStrict(std::vector<Lin<F> >& bits, const Lin<F>& x)
 	{
@@ -485,9 +485,9 @@ public:
 	}
 	/*
 		assert that the integer sum_i 2^i bits[i] is less than the modulus p of F
-		Compare with m = p - 1 from the MSB : eq = "the prefix equals that of m".
-		m_i = 1 : eq_new = eq AND bits[i] (if bits[i] = 0 the value is less)
-		m_i = 0 : eq AND bits[i] = 0 (bits[i] must be 0 while the prefix is equal)
+		Compare with m = p - 1 from the MSB: eq = "the prefix equals that of m".
+		m_i = 1: eq_new = eq AND bits[i] (if bits[i] = 0 the value is less)
+		m_i = 0: eq AND bits[i] = 0 (bits[i] must be 0 while the prefix is equal)
 	*/
 	void assertLessThanModulus(const std::vector<Lin<F> >& bits)
 	{
@@ -520,7 +520,7 @@ public:
 			pw += pw;
 		}
 	}
-	// x is in [0, 2^n) : n + 1 constraints
+	// x is in [0, 2^n): n + 1 constraints
 	void assertRange(const Lin<F>& x, size_t n)
 	{
 		std::vector<Lin<F> > bits;

@@ -6,7 +6,7 @@
 	@license modified new BSD license
 	http://opensource.org/licenses/BSD-3-Clause
 
-	C = A B for A (a x b), B (b x c) and C (a x c) (Thaler, "Time-optimal interactive proofs for circuit evaluation", 2013) :
+	C = A B for A (a x b), B (b x c) and C (a x c) (Thaler, "Time-optimal interactive proofs for circuit evaluation", 2013):
 	a matrix M (rows x cols) is the multilinear polynomial M~(x, y) of rowVars = log2ceil(rows) and colVars = log2ceil(cols) variables
 	(the table is row-major and padded by zeros to 2^rowVars x 2^colVars), and
 	  C~(ri, rk) = sum_j A~(ri, j) B~(j, rk)
@@ -14,9 +14,9 @@
 	the claims A~(ri, rj) and B~(rj, rk). The prover costs O(a b + b c) multiplications and does not use C.
 	A matrix-vector product is the case c = 1 (rk is empty).
 
-	- DenseMatrix : a matrix and its multilinear extension
-	- MatMulProof : the interactive part. The claims of the evaluations are left to the caller.
-	- MatMulArgumentT : MatMulProof with the commitments of A, B and C and the evaluation arguments (IPA / HyperKZG). It is not zero-knowledge.
+	- DenseMatrix: a matrix and its multilinear extension
+	- MatMulProof: the interactive part. The claims of the evaluations are left to the caller.
+	- MatMulArgumentT: MatMulProof with the commitments of A, B and C and the evaluation arguments (IPA / HyperKZG). It is not zero-knowledge.
 
 	The order of the variables is that of spartan/poly.hpp (the first variable is the most significant bit of the index).
 */
@@ -96,7 +96,7 @@ struct DenseMatrix {
 		return true;
 	}
 	/*
-		the table of the multilinear extension : out[(i << colVars) + j] = M(i, j), the size is 2^numVars
+		the table of the multilinear extension: out[(i << colVars) + j] = M(i, j), the size is 2^numVars
 		The commitment of a matrix is that of this table.
 	*/
 	void getTable(std::vector<F>& out) const
@@ -178,7 +178,7 @@ struct DenseMatrix {
 };
 
 /*
-	the interactive part : the claim C~(ri, rk) = claim is reduced to evalA = A~(ri, rj) and evalB = B~(rj, rk),
+	the interactive part: the claim C~(ri, rk) = claim is reduced to evalA = A~(ri, rj) and evalB = B~(rj, rk),
 	which the caller checks by the commitments (or by the next protocol).
 	The caller must fix A, B, C and the claim in the transcript before prove / verify (ri and rk are chosen after the commitments).
 */
@@ -201,7 +201,7 @@ struct MatMulProof {
 		r.readElem(evalB);
 	}
 	/*
-		prover : ri.size() = A.rowVars(), rk.size() = B.colVars()
+		prover: ri.size() = A.rowVars(), rk.size() = B.colVars()
 		claim = (A B)~(ri, rk), rj (A.colVars() elements)
 		return false if the sizes are wrong
 	*/
@@ -221,7 +221,7 @@ struct MatMulProof {
 		T.absorb("ev", ev, 2);
 		return true;
 	}
-	// verifier : numVars = colVars of A (= rowVars of B)
+	// verifier: numVars = colVars of A (= rowVars of B)
 	bool verify(std::vector<F>& rj, const F& claim, size_t numVars, Transcript<F>& T) const
 	{
 		F e;
@@ -234,10 +234,10 @@ struct MatMulProof {
 };
 
 /*
-	the argument for committed matrices : commA, commB and commC are the commitments of the tables (DenseMatrix::getTable, blind 0)
+	the argument for committed matrices: commA, commB and commC are the commitments of the tables (DenseMatrix::getTable, blind 0)
 	of A (a x b), B (b x c) and C (a x c), and C = A B.
 	The proof is the claim of C at a random point, MatMulProof and the three evaluation arguments.
-	EE : the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= the sizes of the tables.
+	EE: the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= the sizes of the tables.
 	Each matrix must have at least two elements. Not zero-knowledge.
 */
 template<class E, class EE = IPA<typename E::Point> >
