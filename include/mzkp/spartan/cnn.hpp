@@ -114,6 +114,17 @@ struct CNNLayer {
 	bool isLinear() const { return type != Pool; }
 	size_t outVars() const { return out.vars(); }
 	size_t numLimbs() const { return limbBits.size(); }
+	// limbBits of lo (shift bits): each limb has at most `bits` bits (bits >= 1). none for Pool
+	void makeLimbBits(uint32_t bits)
+	{
+		limbBits.clear();
+		if (!isLinear()) return;
+		for (uint32_t rem = shift; rem > 0;) {
+			const uint32_t w = (std::min)(rem, bits);
+			limbBits.push_back(w);
+			rem -= w;
+		}
+	}
 	size_t khb() const { return log2ceil(kh); }
 	size_t kwb() const { return log2ceil(kw); }
 	// the matrix of the weights: out.c rows and numCols columns
@@ -152,6 +163,12 @@ struct CNNLayer {
 	}
 };
 
+/*
+	the model: the shape of the input and the layers
+	Make it only by setInput, addDense / addConv / addPool and finalize.
+	The table, the layouts and limbBits of the layers are made by finalize from the other members,
+	so a model whose member is changed after finalize is inconsistent (the argument is not sound for it) until finalize is called again.
+*/
 template<class F>
 struct CNNModel {
 	typedef std::vector<std::vector<F> > Cols;
@@ -195,11 +212,7 @@ private:
 		if (bits == 0 || shift + bits > 62 || !L.out.isValid()) return false;
 		L.shift = shift;
 		L.relu = relu;
-		for (uint32_t rem = shift; rem > 0;) {
-			const uint32_t w = (std::min)(rem, bits);
-			L.limbBits.push_back(w);
-			rem -= w;
-		}
+		L.makeLimbBits(bits);
 		layers.push_back(L);
 		table.clear();
 		return true;
@@ -237,15 +250,24 @@ public:
 		table.clear();
 		return true;
 	}
-	// call this after all the layers are added
+	/*
+		call this after all the layers are added
+		limbBits of the layers are made again from (shift, bits), so they always agree with the statement.
+		return false if bits or shift is out of the range of setInput / addDense / addConv.
+	*/
 	bool finalize()
 	{
 		const size_t n = layers.size();
 		table.clear();
-		if (n == 0 || bits == 0) return false;
+		if (n == 0 || bits == 0 || bits > 20) return false;
 		bool hasLinear = false;
 		for (size_t l = 0; l < n; l++) {
-			if (layers[l].isLinear()) hasLinear = true;
+			CNNLayer& L = layers[l];
+			if (L.isLinear()) {
+				hasLinear = true;
+				if (uint64_t(L.shift) + bits > 62) return false;
+			}
+			L.makeLimbBits(bits);
 		}
 		if (!hasLinear) return false;
 		layModel = PackedLayout();

@@ -472,6 +472,52 @@ CYBOZU_TEST_AUTO(model)
 	CYBOZU_TEST_ASSERT(model.isValid());
 	CYBOZU_TEST_EQUAL(model.numIn(), size_t(3 * 9 * 8));
 	CYBOZU_TEST_EQUAL(model.numOut(), size_t(10));
+	// finalize makes limbBits from shift and bits
+	{
+		const std::vector<uint32_t> w5 = { 5 }, w3 = { 3 }, w8 = { 4, 4 }, none;
+		CNNModel<F> a = model;
+		CYBOZU_TEST_ASSERT(a.layers[0].limbBits == w5);
+		CYBOZU_TEST_ASSERT(a.layers[1].limbBits == none); // Pool
+		a.layers[0].shift = 3;
+		CYBOZU_TEST_ASSERT(a.finalize());
+		CYBOZU_TEST_ASSERT(a.layers[0].limbBits == w3);
+		CYBOZU_TEST_ASSERT(a.layers[2].limbBits == w5);
+		// the same as the model made with the shift 3
+		CNNModel<F> b;
+		CYBOZU_TEST_ASSERT(b.setInput(3, 9, 8));
+		CYBOZU_TEST_ASSERT(b.addConv(4, 2, 3, 3, true));
+		CYBOZU_TEST_ASSERT(b.addPool());
+		CYBOZU_TEST_ASSERT(b.addDense(10, 5, false));
+		CYBOZU_TEST_ASSERT(b.finalize());
+		for (size_t l = 0; l < 3; l++) CYBOZU_TEST_ASSERT(a.layers[l].limbBits == b.layers[l].limbBits);
+		CYBOZU_TEST_ASSERT(a.slotLo == b.slotLo);
+		CYBOZU_TEST_ASSERT(a.scaleBits == b.scaleBits);
+		CYBOZU_TEST_EQUAL(a.layWit.size(), b.layWit.size());
+		CYBOZU_TEST_EQUAL(a.layLook.size(), b.layLook.size());
+		// a broken limbBits is replaced
+		a.layers[0].limbBits = w8;
+		a.layers[1].limbBits = w8;
+		CYBOZU_TEST_ASSERT(a.finalize());
+		CYBOZU_TEST_ASSERT(a.layers[0].limbBits == w3);
+		CYBOZU_TEST_ASSERT(a.layers[1].limbBits == none);
+		// bits
+		a.bits = 4;
+		a.layers[0].shift = 8;
+		CYBOZU_TEST_ASSERT(a.finalize());
+		CYBOZU_TEST_ASSERT(a.layers[0].limbBits == w8);
+		// out of the range
+		a.layers[0].shift = 59;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		CYBOZU_TEST_ASSERT(!a.isValid());
+		a.layers[0].shift = 0xffffffff;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a.layers[0].shift = 8;
+		a.bits = 21;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a.bits = 12;
+		CYBOZU_TEST_ASSERT(a.finalize());
+		CYBOZU_TEST_ASSERT(a.isValid());
+	}
 	// only Pool
 	CNNModel<F> m2;
 	CYBOZU_TEST_ASSERT(m2.setInput(1, 4, 4));

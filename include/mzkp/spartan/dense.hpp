@@ -32,6 +32,8 @@ namespace mzkp {
 
 /*
 	the parameters of a layer and the table of the lookup
+	Set the members only by init. limbBits and table are made from (shift, bits, relu) there,
+	so a layer whose member is changed after init is inconsistent and the argument is not sound for it.
 */
 template<class F>
 struct DenseLayer {
