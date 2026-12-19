@@ -41,7 +41,7 @@ struct BinSection {
 	bool empty() const { return pos == 0; }
 };
 
-// find the sections of id < maxId (the first one if duplicated)
+// find the sections of id < maxId (the first one if duplicated). The file must end at the end of the last section.
 inline bool readBinSections(BinSection *sec, uint32_t maxId, const uint8_t *buf, size_t size, const char *magic, uint32_t version)
 {
 	Reader r(buf, size);
@@ -59,7 +59,7 @@ inline bool readBinSections(BinSection *sec, uint32_t maxId, const uint8_t *buf,
 		}
 		r.pos += size_t(len);
 	}
-	return r.ok;
+	return r.isEnd();
 }
 
 // true if p[n] (little endian) is the characteristic of F (n <= MAX_FIELD_BYTE)

@@ -79,7 +79,7 @@ struct CircomR1CST {
 			numPrvIn = r.readU32();
 			r.readU64(); // the number of labels
 			numCons = r.readU32();
-			if (!r.ok) return false;
+			if (!r.isEnd()) return false;
 		}
 		if (numCons > sec[2].size / 12) return false; // a constraint has 3 counters
 		const uint64_t numPub = uint64_t(numPubOut) + numPubIn;
@@ -111,7 +111,7 @@ struct CircomR1CST {
 					}
 				}
 			}
-			if (!r.ok) return false;
+			if (!r.isEnd()) return false;
 		}
 		if (!shape.set(numCons, numVars, numIO,
 			row[0].data(), col[0].data(), val[0].data(), val[0].size(),
@@ -143,9 +143,9 @@ struct CircomR1CST {
 			uint8_t prime[FIELD_BYTE];
 			if (!r.read(prime, FIELD_BYTE) || !local::isModulusOf<F>(prime)) return false;
 			const uint32_t n = r.readU32();
-			if (!r.ok || n != numWires) return false;
+			if (!r.isEnd() || n != numWires) return false;
 		}
-		if (numWires == 0 || sec[2].size / FIELD_BYTE != numWires) return false;
+		if (numWires == 0 || sec[2].size != uint64_t(numWires) * FIELD_BYTE) return false;
 		const uint32_t numIO = shape.numIO;
 		W.resize(shape.numVars);
 		X.resize(numIO);

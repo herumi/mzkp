@@ -444,6 +444,12 @@ CYBOZU_TEST_AUTO(zkey)
 		CYBOZU_TEST_ASSERT(!vk.loadZkey(g_cubicZkey, 100));
 		CYBOZU_TEST_ASSERT(!vk.loadZkey(g_cubicR1cs, sizeof(g_cubicR1cs)));
 		CYBOZU_TEST_ASSERT(!vk.loadZkey("no-such-file.zkey"));
+		// a byte after the last section
+		std::vector<uint8_t> t(g_cubicZkey, g_cubicZkey + sizeof(g_cubicZkey));
+		t.push_back(0);
+		CYBOZU_TEST_ASSERT(!vk.loadZkey(t.data(), t.size()));
+		groth16::ProvingKey pk;
+		CYBOZU_TEST_ASSERT(!pk.loadZkey(t.data(), t.size()));
 	}
 	// a broken byte : the key is rejected or the proof is rejected, or the byte is not used by the verifying key
 	{
@@ -518,6 +524,19 @@ CYBOZU_TEST_AUTO(prove)
 	for (size_t i = 0; i < sizeof(g_cubicWtns); i++) {
 		std::vector<Fr> t;
 		CYBOZU_TEST_ASSERT(!groth16::loadWitness(t, g_cubicWtns, i));
+	}
+	{
+		// a byte after the last section
+		std::vector<uint8_t> b(g_cubicWtns, g_cubicWtns + sizeof(g_cubicWtns));
+		b.push_back(0);
+		std::vector<Fr> t;
+		CYBOZU_TEST_ASSERT(!groth16::loadWitness(t, b.data(), b.size()));
+		// the byte is in the section of the values: the size is not a multiple of that of a value
+		// the header (12 bytes), the section 1 (12 + 40 bytes), then the id (u32) and the size (u64) of the section 2 at 64
+		CYBOZU_TEST_EQUAL(b[64], 2);
+		CYBOZU_TEST_EQUAL(b[68], 6 * 32);
+		b[68]++;
+		CYBOZU_TEST_ASSERT(!groth16::loadWitness(t, b.data(), b.size()));
 	}
 
 	const std::vector<Fr> X(z.begin() + 1, z.begin() + 1 + pk.numPublic);

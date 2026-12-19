@@ -376,6 +376,34 @@ CYBOZU_TEST_AUTO(loadFail)
 		CYBOZU_TEST_EQUAL(r.numWires, 6u);
 		CYBOZU_TEST_ASSERT(r.loadWitness(W, X, f.wtns.data(), f.wtns.size()));
 	}
+	// a byte after the last section, a section with a fraction of a value
+	{
+		CircomR1CS r;
+		std::vector<uint8_t> t = f.r1cs;
+		t.push_back(0);
+		CYBOZU_TEST_ASSERT(!r.load(t.data(), t.size()));
+		CYBOZU_TEST_ASSERT(r.load(f.r1cs.data(), f.r1cs.size()));
+		t = f.wtns;
+		t.push_back(0);
+		CYBOZU_TEST_ASSERT(!r.loadWitness(W, X, t.data(), t.size()));
+		for (int extra = 0; extra < 2; extra++) {
+			BinWriter header;
+			header.u32(32);
+			header.prime();
+			header.u32(6);
+			BinWriter vals;
+			vals.buf.resize(6 * 32 + extra, 0);
+			vals.buf[0] = 1;
+			BinWriter w;
+			w.put("wtns", 4);
+			w.u32(2);
+			w.u32(2);
+			w.section(1, header);
+			w.section(2, vals);
+			// the values do not satisfy the circuit, which is not checked
+			CYBOZU_TEST_EQUAL(r.loadWitness(W, X, w.buf.data(), w.buf.size()), extra == 0);
+		}
+	}
 	// numWires which does not match shape
 	{
 		CircomR1CS r;

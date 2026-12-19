@@ -293,7 +293,7 @@ struct ZkeyHeader {
 		}
 		{
 			Reader r(buf + sec[1].pos, sec[1].size);
-			if (r.readU32() != 1 || !r.ok) return false;
+			if (r.readU32() != 1 || !r.isEnd()) return false;
 		}
 		Reader r(buf + sec[2].pos, sec[2].size);
 		uint8_t prime[MAX_FIELD_BYTE];
@@ -303,10 +303,10 @@ struct ZkeyHeader {
 		numPublic = r.readU32();
 		domainSize = r.readU32();
 		uint8_t pts[ZK_G1_BYTE * 3 + ZK_G2_BYTE * 3];
-		if (!r.read(pts, sizeof(pts))) return false;
+		if (!r.read(pts, sizeof(pts)) || !r.isEnd()) return false;
 		if (numVars == 0 || numPublic >= numVars) return false;
 		if (domainSize == 0 || (domainSize & (domainSize - 1)) != 0) return false;
-		if (sec[3].size / ZK_G1_BYTE != size_t(numPublic) + 1) return false;
+		if (sec[3].size != (uint64_t(numPublic) + 1) * ZK_G1_BYTE) return false;
 		const uint8_t *p = pts;
 		if (!mont.readG1(alpha1, p) || alpha1.isZero()) return false;
 		p += ZK_G1_BYTE;
@@ -661,7 +661,7 @@ inline bool loadWitness(std::vector<mcl::Fr>& z, const void *data, size_t size)
 	uint8_t prime[FIELD_BYTE];
 	if (r.readU32() != FIELD_BYTE || !r.read(prime, FIELD_BYTE) || !local::isModulusOf<mcl::Fr>(prime)) return false;
 	const uint32_t n = r.readU32();
-	if (!r.ok || n == 0 || sec[2].size / FIELD_BYTE != n) return false;
+	if (!r.isEnd() || n == 0 || sec[2].size != uint64_t(n) * FIELD_BYTE) return false;
 	z.resize(n);
 	const uint8_t *p = buf + sec[2].pos;
 	std::atomic<int> failed(0);
@@ -775,15 +775,16 @@ private:
 		const local::MontConv& mont = h.mont;
 		const size_t n = h.numVars;
 		const size_t numPrv = n - h.numPublic - 1;
-		if (h.sec[5].size / local::ZK_G1_BYTE != n || h.sec[6].size / local::ZK_G1_BYTE != n || h.sec[7].size / local::ZK_G2_BYTE != n) return false;
-		if (h.sec[8].size / local::ZK_G1_BYTE != numPrv || h.sec[9].size / local::ZK_G1_BYTE != h.domainSize) return false;
+		// the sizes of the sections are exact
+		if (h.sec[5].size != uint64_t(n) * local::ZK_G1_BYTE || h.sec[6].size != uint64_t(n) * local::ZK_G1_BYTE || h.sec[7].size != uint64_t(n) * local::ZK_G2_BYTE) return false;
+		if (h.sec[8].size != uint64_t(numPrv) * local::ZK_G1_BYTE || h.sec[9].size != uint64_t(h.domainSize) * local::ZK_G1_BYTE) return false;
 		if (!initDomain(h.domainSize)) return false;
 		// the coefficients: nCoefs, { matrix (0 = A, 1 = B), row, wire, value }
 		{
 			const size_t unit = 12 + local::ZK_FR_BYTE;
 			local::Reader r(buf + h.sec[4].pos, h.sec[4].size);
 			const size_t nCoefs = r.readU32();
-			if (!r.ok || r.remain() / unit != nCoefs) return false;
+			if (!r.ok || r.remain() != uint64_t(nCoefs) * unit) return false;
 			const uint8_t *p = buf + h.sec[4].pos + 4;
 			std::vector<uint32_t> row[2], col[2];
 			std::vector<Fr> val[2];
