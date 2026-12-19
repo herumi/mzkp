@@ -186,7 +186,7 @@ The following example proves $\mathrm{lo} \le x \le \mathrm{hi}$ for the hidden 
 #include <mzkp/mzkp.hpp>
 #include <mzkp/hidden.hpp>
 
-const size_t bits = 32; // lo, hi, x < 2^bits
+const size_t bits = 32; // lo, hi, x < 2^bits (bits <= RangeCircuit::maxBits())
 DirectPublicParams pp;
 pp.setup(RangeCircuit(bits));
 HiddenInputSNARK::ProverKey pk;
@@ -204,13 +204,14 @@ proof.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, x), rX, 0, &commX);
 
 // the verifier
 std::vector<mcl::Fr> Xpub; // the public inputs which are not hidden
-RangeCircuit::makeX(Xpub, lo, hi);
+if (!RangeCircuit::makeX(Xpub, bits, lo, hi)) return false; // bits is too large or lo, hi >= 2^bits
 bool ok = proof.verify(vk, pp, hk, Xpub, commX);
 ```
 
 - k is the size of `hk`. Nobody may know a linear relation among the generators of `hk` (`setup` derives them from a label).
 - The verifier must derive `hk` by itself (or use a key it trusts) and must not accept `hk` from the prover. `verify` can't detect a malicious `hk`, with which a false statement can be proved.
 - `rX` must be uniformly random.
+- `RangeCircuit` compares integers only if `bits <= RangeCircuit::maxBits()` (the bit size of Fr minus 3) and lo, hi < 2^bits. `setup` and `prove` fail otherwise, and the verifier must make `Xpub` by `makeX`, which checks them. If lo > hi, then no x is accepted.
 - `HiddenInputSNARKKZG` uses HyperKZG (`pp.setupKZG(c, srs)`). `hk` is still a Pedersen key.
 
 ## Groth16

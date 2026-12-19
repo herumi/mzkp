@@ -255,9 +255,15 @@ public:
 };
 
 /*
-	"lo[i] <= x[i] <= hi[i]" (i < n) for the hidden x[i] of less than 2^bits :
+	"lo[i] <= x[i] <= hi[i]" (i < n) as integers for the hidden x[i]
 	X = (lo[0], hi[0], ..., lo[n-1], hi[n-1], x[0], ..., x[n-1]) and x are the hidden inputs (a key of n generators)
-	lo and hi must be less than 2^bits (the verifier makes them).
+	The circuit shows d1 = x - lo < 2^bits and d2 = hi - x < 2^bits in F, which means the inequality of the integers only if
+	- bits <= maxBits() (then 2^(bits + 2) <= p, where p is the modulus of F) and
+	- lo, hi < 2^bits.
+	(x = lo + d1 and hi = x + d2 hold as integers because lo + d1 < 2^(bits + 1) < p and x + d2 < 3 2^bits < p.)
+	If lo > hi, then the range is empty and no x is accepted.
+	setup and prove fail if bits > maxBits().
+	The verifier must make X by makeX, which checks the two conditions, and must not use X if it returns false.
 	2 n (bits + 1) constraints
 */
 template<class F>
@@ -274,24 +280,54 @@ struct RangeCircuitT : Circuit<F> {
 	}
 	RangeCircuitT(size_t _bits, const F& _lo, const F& _hi, const F& _x) : bits(_bits), lo(1, _lo), hi(1, _hi), x(1, _x) {}
 	RangeCircuitT(size_t _bits, const F *_lo, const F *_hi, const F *_x, size_t n) : bits(_bits), lo(_lo, _lo + n), hi(_hi, _hi + n), x(_x, _x + n) {}
-	// the public input without the hidden ones
-	static void makeX(std::vector<F>& X, const F *_lo, const F *_hi, size_t n)
+	// the max of bits : 2^(maxBits() + 2) <= the modulus of F
+	static size_t maxBits() { return F::getBitSize() - 3; }
+	// v < 2^_bits
+	static bool isInRange(const F& v, size_t _bits)
+	{
+		uint8_t buf[MAX_FIELD_BYTE];
+		const size_t len = v.getLittleEndian(buf, sizeof(buf));
+		if (len == 0) return false;
+		for (size_t i = _bits / 8; i < len; i++) {
+			const uint8_t mask = i == _bits / 8 ? uint8_t(0xff << (_bits % 8)) : 0xff;
+			if (buf[i] & mask) return false;
+		}
+		return true;
+	}
+	// _bits <= maxBits() and _lo[i], _hi[i] < 2^_bits
+	static bool isValidBound(size_t _bits, const F *_lo, const F *_hi, size_t n)
+	{
+		if (_bits > maxBits()) return false;
+		for (size_t i = 0; i < n; i++) {
+			if (!isInRange(_lo[i], _bits) || !isInRange(_hi[i], _bits)) return false;
+		}
+		return true;
+	}
+	/*
+		the public input without the hidden ones
+		return false (X is cleared) if _bits > maxBits() or one of _lo[i], _hi[i] is not less than 2^_bits
+	*/
+	[[nodiscard]] static bool makeX(std::vector<F>& X, size_t _bits, const F *_lo, const F *_hi, size_t n)
 	{
 		X.clear();
+		if (!isValidBound(_bits, _lo, _hi, n)) return false;
 		for (size_t i = 0; i < n; i++) {
 			X.push_back(_lo[i]);
 			X.push_back(_hi[i]);
 		}
+		return true;
 	}
-	static void makeX(std::vector<F>& X, const F& _lo, const F& _hi)
+	[[nodiscard]] static bool makeX(std::vector<F>& X, size_t _bits, const F& _lo, const F& _hi)
 	{
-		makeX(X, &_lo, &_hi, 1);
+		return makeX(X, _bits, &_lo, &_hi, 1);
 	}
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
 		typedef Lin<F> L;
 		const size_t n = x.size();
 		if (lo.size() != n || hi.size() != n) return false;
+		// the differences do not mean the inequality of the integers otherwise (see the comment of the class)
+		if (!isValidBound(bits, lo.data(), hi.data(), n)) return false;
 		std::vector<L> llo(n), lhi(n);
 		for (size_t i = 0; i < n; i++) {
 			llo[i] = cs.allocInputLin(lo[i]);

@@ -579,12 +579,17 @@ CYBOZU_TEST_AUTO(range)
 		if (!tbl[i].ok) continue;
 		CYBOZU_TEST_ASSERT(hk.commit(expected, &x, 1, t));
 		CYBOZU_TEST_EQUAL(commX, expected);
-		RangeCircuit::makeX(X, lo, hi);
+		CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, bits, lo, hi));
 		CYBOZU_TEST_ASSERT(X == Xpub);
 		CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, commX));
 		// another range
-		RangeCircuit::makeX(X, lo, hi + 1);
-		CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, hk, X, commX));
+		if (RangeCircuit::makeX(X, bits, lo, hi + 1)) {
+			CYBOZU_TEST_ASSERT(!snark.verify(vk, pp, hk, X, commX));
+		} else {
+			// hi + 1 = 2^bits is rejected
+			CYBOZU_TEST_EQUAL(tbl[i].hi + 1, uint64_t(1) << bits);
+			CYBOZU_TEST_ASSERT(X.empty());
+		}
 		// the commitment of another value
 		const F x2 = x + 1;
 		CYBOZU_TEST_ASSERT(hk.commit(expected, &x2, 1, t));
@@ -595,6 +600,95 @@ CYBOZU_TEST_AUTO(range)
 		RangeCircuit c(bits, F(0), F(100), F(-1));
 		HiddenInputSNARK snark;
 		CYBOZU_TEST_ASSERT(!snark.prove(pp, pk, hk, c, F(1)));
+	}
+}
+
+/*
+	bits near the bit size of the field
+	x - lo, hi - x < 2^bits do not mean lo <= x <= hi as integers if the sum of them exceeds the modulus,
+	so bits is limited to maxBits().
+*/
+CYBOZU_TEST_AUTO(rangeLargeBits)
+{
+	const size_t maxBits = RangeCircuit::maxBits();
+	CYBOZU_TEST_EQUAL(maxBits, F::getBitSize() - 3);
+	// 2^(maxBits + 2) <= p
+	{
+		mpz_class t = 1;
+		t <<= maxBits + 2;
+		CYBOZU_TEST_ASSERT(t <= F::getOp().mp);
+	}
+	std::vector<F> X;
+	// too large bits : lo = hi = 0 and x = (p-1)/2 satisfied the constraints for bits = bitSize - 1
+	{
+		const size_t tbl[] = { maxBits + 1, F::getBitSize() - 1, F::getBitSize(), F::getBitSize() + 100 };
+		const F half = F(-1) / F(2);
+		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+			DirectPublicParams pp;
+			CYBOZU_TEST_ASSERT(!pp.setup(RangeCircuit(tbl[i])));
+			ConstraintSystem<F> cs;
+			CYBOZU_TEST_ASSERT(!RangeCircuit(tbl[i], F(0), F(0), half).synthesize(cs));
+			CYBOZU_TEST_ASSERT(!RangeCircuit::makeX(X, tbl[i], F(0), F(0)));
+			CYBOZU_TEST_ASSERT(X.empty());
+		}
+	}
+	// the bound of lo and hi
+	{
+		F pw = 1; // 2^maxBits
+		for (size_t i = 0; i < maxBits; i++) pw += pw;
+		CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, maxBits, pw - 1, pw - 1));
+		CYBOZU_TEST_ASSERT(!RangeCircuit::makeX(X, maxBits, pw, pw - 1));
+		CYBOZU_TEST_ASSERT(!RangeCircuit::makeX(X, maxBits, F(0), pw));
+		CYBOZU_TEST_ASSERT(!RangeCircuit::makeX(X, maxBits, F(0), F(-1)));
+		CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, 8, F(255), F(0)));
+		CYBOZU_TEST_ASSERT(!RangeCircuit::makeX(X, 8, F(256), F(0)));
+		CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, 0, F(0), F(0)));
+		CYBOZU_TEST_ASSERT(!RangeCircuit::makeX(X, 0, F(1), F(0)));
+	}
+	// the max bits
+	const size_t bits = maxBits;
+	DirectPublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(RangeCircuit(bits)));
+	HiddenInputSNARK::ProverKey pk;
+	HiddenInputSNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(HiddenInputSNARK::setup(pk, vk, pp));
+	CommitmentKey<G> hk;
+	hk.setup("range_test", 1);
+	F pw = 1; // 2^bits
+	for (size_t i = 0; i < bits; i++) pw += pw;
+	const F maxV = pw - 1;
+	const F half = F(-1) / F(2);
+	const struct {
+		F lo, hi, x;
+		bool ok;
+	} tbl[] = {
+		{ F(0), maxV, maxV, true },
+		{ F(0), maxV, F(0), true },
+		{ maxV, maxV, maxV, true },
+		{ F(0), maxV, pw, false },
+		{ F(0), maxV, F(-1), false },
+		{ F(0), F(0), half, false },
+		{ F(0), maxV, half, false },
+		{ F(1), maxV, F(0), false },
+		// lo > hi : the empty range
+		{ maxV, F(0), F(0), false },
+		{ maxV, F(0), maxV, false },
+		{ maxV, F(0), half, false },
+		{ maxV, F(0), pw, false },
+		{ maxV, F(0), F(-1), false },
+		{ maxV, F(0), maxV + maxV, false },
+		{ maxV, maxV - 1, maxV, false },
+		{ maxV, maxV - 1, maxV - 1, false },
+	};
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+		HiddenInputSNARK snark;
+		std::vector<F> Xpub;
+		G commX;
+		CYBOZU_TEST_EQUAL(snark.prove(pp, pk, hk, RangeCircuit(bits, tbl[i].lo, tbl[i].hi, tbl[i].x), F(1), &Xpub, &commX), tbl[i].ok);
+		if (!tbl[i].ok) continue;
+		CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, bits, tbl[i].lo, tbl[i].hi));
+		CYBOZU_TEST_ASSERT(X == Xpub);
+		CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, commX));
 	}
 }
 
@@ -806,7 +900,7 @@ CYBOZU_TEST_AUTO(bbsRange)
 	CYBOZU_TEST_EQUAL(commX, prf.commX);
 	// the verifier
 	std::vector<F> X;
-	RangeCircuit::makeX(X, lo, hi);
+	CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, bits, lo, hi));
 	CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 1));
 	CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, prf.commX));
 	printf("bbs proof with a commitment %zu bytes, the range proof %zu bytes\n", prf.getSerializedByteSize(), snark.getSerializedByteSize());
@@ -906,7 +1000,7 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 	HiddenInputSNARK snark;
 	CYBOZU_TEST_ASSERT(snark.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, x, 2), t));
 	std::vector<F> X;
-	RangeCircuit::makeX(X, lo, hi, 2);
+	CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, bits, lo, hi, 2));
 	CYBOZU_TEST_EQUAL(X.size(), 4u);
 	CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(params, pub, 0, 0, 0, nonce, nonceSize, hk, com, 2));
 	CYBOZU_TEST_ASSERT(snark.verify(vk, pp, hk, X, prf.commX));
@@ -931,7 +1025,7 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 			const bool ok = s2.prove(pp, pk, hk, RangeCircuit(bits, lo2, hi2, x, 2), t);
 			CYBOZU_TEST_EQUAL(ok, k < 2);
 			if (!ok) continue;
-			RangeCircuit::makeX(X, lo2, hi2, 2);
+			CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, bits, lo2, hi2, 2));
 			CYBOZU_TEST_ASSERT(s2.verify(vk, pp, hk, X, prf.commX));
 		}
 	}
@@ -941,7 +1035,7 @@ CYBOZU_TEST_AUTO(bbsIssuerMsg)
 		HiddenInputSNARK s2;
 		G c2;
 		CYBOZU_TEST_ASSERT(s2.prove(pp, pk, hk, RangeCircuit(bits, lo, hi, x2, 2), t, 0, &c2));
-		RangeCircuit::makeX(X, lo, hi, 2);
+		CYBOZU_TEST_ASSERT(RangeCircuit::makeX(X, bits, lo, hi, 2));
 		CYBOZU_TEST_ASSERT(s2.verify(vk, pp, hk, X, c2));
 		CYBOZU_TEST_ASSERT(!s2.verify(vk, pp, hk, X, prf.commX));
 	}

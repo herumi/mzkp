@@ -1258,7 +1258,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[0], tc.attr[jpki::ATTR_NAME], strlen(tc.attr[jpki::ATTR_NAME]), param.maxLen[jpki::ATTR_NAME]));
 			CYBOZU_TEST_ASSERT(jpki::attrToScalar(dm[1], tc.attr[jpki::ATTR_GENDER], strlen(tc.attr[jpki::ATTR_GENDER]), param.maxLen[jpki::ATTR_GENDER]));
 			std::vector<F> Xr;
-			RangeCircuit::makeX(Xr, F(today), hi);
+			CYBOZU_TEST_ASSERT(RangeCircuit::makeX(Xr, jpki::BIRTH_BIT, F(today), hi));
 			cybozu::CpuClock pvclk;
 			pvclk.begin();
 			CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(bp, pub, dm, disc, 2, nonce, strlen(nonce), pred.key, com, 1));
@@ -1266,7 +1266,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 			pvclk.end();
 			if (i == 0 && srs == 0) printf("the name and the gender : prove %.1f msec, verify %.1f msec, the BBS proof %zu bytes + the range proof %zu bytes\n", msec(pclk), msec(pvclk), prf.getSerializedByteSize(), valid.getSerializedByteSize());
 			// the last day and the next day
-			RangeCircuit::makeX(Xr, F(expiry), hi);
+			CYBOZU_TEST_ASSERT(RangeCircuit::makeX(Xr, jpki::BIRTH_BIT, F(expiry), hi));
 			CYBOZU_TEST_ASSERT(!valid.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
 			CYBOZU_TEST_ASSERT(valid.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, F(expiry), hi, m[MSG_EXPIRY]), t));
 			CYBOZU_TEST_ASSERT(valid.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
@@ -1310,7 +1310,7 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 				if (!ok) continue;
 				// the verifier
 				std::vector<F> Xr;
-				RangeCircuit::makeX(Xr, lo, hi, 2);
+				CYBOZU_TEST_ASSERT(RangeCircuit::makeX(Xr, jpki::BIRTH_BIT, lo, hi, 2));
 				cybozu::CpuClock pvclk;
 				pvclk.begin();
 				CYBOZU_TEST_ASSERT(prf.verifyWithCommitment(bp, pub, 0, 0, 0, nonce, strlen(nonce), pred.key, com, 2));
@@ -1319,12 +1319,12 @@ void testBbs(const char *name, const KZGSRS *srs, const jpki::Param& param)
 				if (srs == 0) printf("age >= %d (birth %s) : prove %.1f msec, verify %.1f msec, the BBS proof %zu bytes + the range proof %zu bytes\n", int(years), tc.attr[jpki::ATTR_BIRTH], msec(pclk), msec(pvclk), prf.getSerializedByteSize(), age.getSerializedByteSize());
 				// a larger age with the same proof
 				hi[0] = jpki::birthLimit(today, years + 1);
-				RangeCircuit::makeX(Xr, lo, hi, 2);
+				CYBOZU_TEST_ASSERT(RangeCircuit::makeX(Xr, jpki::BIRTH_BIT, lo, hi, 2));
 				CYBOZU_TEST_ASSERT(!age.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
 				hi[0] = jpki::birthLimit(today, years);
 				// the verifier of the next day of the expiration
 				const F lo2[] = { F(0), F(expiry + 1) };
-				RangeCircuit::makeX(Xr, lo2, hi, 2);
+				CYBOZU_TEST_ASSERT(RangeCircuit::makeX(Xr, jpki::BIRTH_BIT, lo2, hi, 2));
 				CYBOZU_TEST_ASSERT(!age.verify(pred.vk, pred.pp, pred.key, Xr, prf.commX));
 				CYBOZU_TEST_ASSERT(!age.prove(pred.pp, pred.pk, pred.key, RangeCircuit(jpki::BIRTH_BIT, lo2, hi, x, 2), t));
 				// the order of the committed messages is fixed
