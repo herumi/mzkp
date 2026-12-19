@@ -265,7 +265,7 @@ struct PointGadget {
 		T_i.x = (d1_i == d2_i) ? S.x : M.x, T_i.y = d1_i ((d1_i == d2_i) ? S.y : M.y)
 		After the step i, acc = [a] Q + [b] phi(Q) with a = 2^(n-i) + sum_{j>=i} 2^(j-i) d1_j (odd, 0 < a < 2^(n-i+1)) and the same b,
 		so the doubled acc has even coefficients and is never +-T_i, and no intermediate value is infinity because [a] Q + [b] phi(Q) = 0 needs
-		a + b lambda = 0 mod the order, impossible for 0 < a, b < 2^(n+1) (the nonzero lattice vectors have |a| or |b| >= 2^127 for BN254 / Grumpkin).
+		a + b lambda = 0 mod the order, impossible for 0 < a, b < 2^(n+1) (the nonzero lattice vectors have |a| or |b| >= 2^126 for BN254 / Grumpkin).
 		So the incomplete formulas are safe for Q not infinity (Q = +-phi(Q) also needs Q = 0). The quiet (0, 0) of Q infinity goes through
 		the formulas and the result is selected to infinity.
 		andBits[i] = bits[i] bits[n + i] if given (shared by the two scalar multiplications of the EC circuit), otherwise computed here.

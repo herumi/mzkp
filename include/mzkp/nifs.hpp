@@ -119,7 +119,7 @@ inline void toChallenge(G& r, const F& h)
 /*
 	the folding scalar r of the challenge c (< 2^CHALLENGE_BIT) with the GLV endomorphism phi = [lambda] of E::Point:
 	r = (2 k1 + 1) + lambda (2 k2 + 1) where c = k1 + 2^64 k2 (k1, k2: 64 bits)
-	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^127 for BN254 / Grumpkin and >= 2^190 for BN382 / Grumpkin382, and |2 k + 1| < 2^65),
+	The map c -> r is injective (a + b lambda = 0 mod the order needs |a| or |b| >= 2^126 for BN254 / Grumpkin and >= 2^190 for BN382 / Grumpkin382, and |2 k + 1| < 2^65),
 	so r ranges over 2^CHALLENGE_BIT values as the plain challenge does.
 	The EC circuit computes [r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings (PointGadget::scalarMulGLV),
 	about half of the plain double-and-add of 128 bits. The circuit of E::Scalar computes r from the bits of c linearly (free).
