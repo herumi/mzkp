@@ -306,6 +306,40 @@ CYBOZU_TEST_AUTO(assertLess)
 		Big::add(s, a, a);
 		CYBOZU_TEST_ASSERT(!Big::assertLess(cs, s, m));
 	}
+	/*
+		the width of the limb: the largest one is (the bit size of F) - 2.
+		For w = (the bit size of F) - 1, m - a - 1 < 0 wraps around to a value less than 2^w and a = 2^w - 1 < 5 is satisfied.
+	*/
+	{
+		const size_t bitSize = F::getBitSize();
+		for (int isConst = 0; isConst < 2; isConst++) {
+			for (size_t w = bitSize - 3; w < bitSize; w++) {
+				const BigUint tbl[] = { 0, 4, 5, 6, Big::pow2(w - 1), Big::pow2(w) - 2, Big::pow2(w) - 1 };
+				for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+					ConstraintSystem<F> cs(true);
+					Int a, m;
+					Big::alloc(cs, a, tbl[i], w, w);
+					makeMod(cs, m, 5, w, w, isConst != 0);
+					CYBOZU_TEST_ASSERT(isSat(cs));
+					const bool b = Big::assertLess(cs, a, m);
+					CYBOZU_TEST_EQUAL(b, w + 2 <= bitSize);
+					if (b) CYBOZU_TEST_EQUAL(isSat(cs), tbl[i] < 5);
+				}
+			}
+		}
+		// two limbs of the largest width
+		const size_t w = bitSize - 2;
+		const BigUint vm = Big::pow2(w) + 3;
+		const BigUint tbl[] = { 0, Big::pow2(w) - 1, Big::pow2(w), vm - 1, vm, vm + 1, Big::pow2(2 * w) - 1 };
+		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+			ConstraintSystem<F> cs(true);
+			Int a, m;
+			Big::alloc(cs, a, tbl[i], 2 * w, w);
+			Big::alloc(cs, m, vm, 2 * w, w);
+			CYBOZU_TEST_ASSERT(Big::assertLess(cs, a, m));
+			CYBOZU_TEST_EQUAL(isSat(cs), tbl[i] < vm);
+		}
+	}
 }
 
 /*

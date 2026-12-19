@@ -636,11 +636,14 @@ struct BigNumGadget {
 	/*
 		assert a < m for normalized a and m: m - 1 - a >= 0 by the subtraction with the borrows
 		about (w + 2) (the number of limbs) constraints
+		return false if w + 2 > (the bit size of F): the difference of the limbs must not wrap around in F
 	*/
 	static bool assertLess(CS& cs, const Int& a, const Int& m)
 	{
 		const size_t w = a.w;
 		if (w == 0 || m.w != w || !a.isNormalized() || !m.isNormalized()) return false;
+		// d is in [-2^w - 1, 2^(w+1)) as an integer and is checked to be in [0, 2^w) in F, so 2^(w+1) + 1 <= p is necessary
+		if (w + 2 > F::getBitSize()) return false;
 		const size_t n = a.size() > m.size() ? a.size() : m.size();
 		const F pw = toF(pow2(w));
 		L borrow;
