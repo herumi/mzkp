@@ -106,6 +106,41 @@ CYBOZU_TEST_AUTO(compressed)
 		bad[0] += 1;
 		CYBOZU_TEST_ASSERT(!cs.verify(zOut, vk, pp, numSteps, bad));
 	}
+	/*
+		u of the instances of the secondary curve must be less than r (it is hashed as an element of Fr).
+		The random pair scaled by s = uBig / u, (s W, s u, s X, s^2 E), satisfies the relaxed R1CS with u = uBig >= r.
+		prove and verify reject it (u and u R^-1 mod r gave the same challenge with NDEBUG and the proof was accepted).
+	*/
+	{
+		typedef GrumpkinEngine E2;
+		typedef E2::Scalar F2;
+		F2 uBig;
+		uBig.setMpz(F::getOp().mp + 5);
+		CompressedSNARK::Precomputed pre;
+		CYBOZU_TEST_ASSERT(CompressedSNARK::precompute(pre, pp));
+		RelaxedR1CSInstance<E2>& U = pre.pair2.U;
+		RelaxedR1CSWitness<E2>& W = pre.pair2.W;
+		const F2 s = uBig / U.u;
+		const F2 s2 = s * s;
+		for (size_t i = 0; i < W.W.size(); i++) W.W[i] *= s;
+		for (size_t i = 0; i < W.E_.size(); i++) W.E_[i] *= s2;
+		W.rW *= s;
+		W.rE *= s2;
+		U.commW *= s;
+		U.commE *= s2;
+		for (size_t i = 0; i < U.X.size(); i++) U.X[i] *= s;
+		U.u *= s;
+		CYBOZU_TEST_EQUAL(U.u, uBig);
+		CYBOZU_TEST_ASSERT(R1CS<E2>::isSatRelaxed(pp.shape2, pp.ck2, U, W));
+		CompressedSNARK bad;
+		CYBOZU_TEST_ASSERT(!bad.prove(pp, pk, snark, &pre));
+		bad = cs;
+		bad.lur2.u = uBig;
+		CYBOZU_TEST_ASSERT(!bad.verify(zOut, vk, pp, numSteps, z0));
+		bad = cs;
+		bad.rU2.u = uBig;
+		CYBOZU_TEST_ASSERT(!bad.verify(zOut, vk, pp, numSteps, z0));
+	}
 	// tampered proof
 	{
 		CompressedSNARK bad = cs;

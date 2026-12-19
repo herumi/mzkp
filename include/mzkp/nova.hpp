@@ -175,9 +175,10 @@ private:
 /*
 	the IVC hash H(params, i, z0, zi, U, Uec) in E1::Scalar
 	U: the running primary instance (of E1), Uec: the running EC instance (of E2)
+	return false if u of Uec is not less than the modulus of E1::Scalar (RO<E2> can not absorb it)
 */
 template<class E1, class E2>
-inline void ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params, uint64_t i, const std::vector<typename E1::Scalar>& z0, const std::vector<typename E1::Scalar>& zi, const RelaxedR1CSInstance<E1>& U, const RelaxedR1CSInstance<E2>& Uec)
+inline bool ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params, uint64_t i, const std::vector<typename E1::Scalar>& z0, const std::vector<typename E1::Scalar>& zi, const RelaxedR1CSInstance<E1>& U, const RelaxedR1CSInstance<E2>& Uec)
 {
 	typedef typename E1::Scalar F;
 	ROScalar<E1> ro;
@@ -196,6 +197,7 @@ inline void ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params,
 	F h;
 	ro.squeeze(h);
 	local::truncateHash(out, h);
+	return ro2.isOk();
 }
 
 /*
@@ -761,7 +763,7 @@ public:
 		if (lu1.X.size() != NUM_IO || rU1.X.size() != NUM_IO || rU2.X.size() != Circuit2::NUM_IO) return false;
 		// the hash
 		F1 h;
-		ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zi, rU1, rU2);
+		if (!ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zi, rU1, rU2)) return false;
 		if (lu1.X[0] != h) return false;
 		// the satisfiability
 		if (!R1CS<E1>::isSatRelaxed(pp.shape1, pp.ck1, rU1, rW1)) return false;

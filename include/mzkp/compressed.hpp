@@ -179,14 +179,14 @@ struct CompressedSNARKT {
 		if (rU2.X.size() != PP::Circuit2::NUM_IO || lur2.X.size() != PP::Circuit2::NUM_IO) return false;
 		// the IVC hash
 		F1 h;
-		ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zn, rU1, rU2);
+		if (!ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zn, rU1, rU2)) return false;
 		if (lu1.X[0] != h) return false;
 		// replay the foldings
 		RelaxedR1CSInstance<E1> Uf1, Un1;
-		NIFS1::verify(Uf1, pp.digest1, rU1, lu1, T1);
-		NIFSRelaxed1::verify(Un1, pp.digest1, Uf1, lur1, Tn1);
+		if (!NIFS1::verify(Uf1, pp.digest1, rU1, lu1, T1)) return false;
+		if (!NIFSRelaxed1::verify(Un1, pp.digest1, Uf1, lur1, Tn1)) return false;
 		RelaxedR1CSInstance<E2> Un2;
-		NIFSRelaxed2::verify(Un2, pp.digest2, rU2, lur2, Tn2);
+		if (!NIFSRelaxed2::verify(Un2, pp.digest2, rU2, lur2, Tn2)) return false;
 		// derandomize
 		Un1.derandomize(pp.ck1.h, blindW1, blindE1);
 		Un2.derandomize(pp.ck2.h, blindW2, blindE2);

@@ -359,6 +359,65 @@ CYBOZU_TEST_AUTO(nifsRelaxed)
 }
 
 // the RO absorbs the same elements for a point regardless of the representation (Jacobian / affine)
+#if MCL_USE_GRUMPKIN != 0
+/*
+	u of an instance of the secondary curve (an element of Fp) is absorbed as an element of Fr (r < p).
+	u >= r is not absorbed: u and another value would give the same hash.
+*/
+CYBOZU_TEST_AUTO(roSmall)
+{
+	typedef GrumpkinEngine E;
+	typedef E::Scalar F;
+	typedef E::Point G;
+	const mpz_class r = mcl::Fr::getOp().mp;
+	CYBOZU_TEST_ASSERT(r < F::getOp().mp);
+	F uMax, uBig;
+	uMax.setMpz(r - 1);
+	uBig.setMpz(r + 5);
+	{
+		RO<E> ro;
+		CYBOZU_TEST_ASSERT(ro.isOk());
+		ro.absorbSmall(uMax);
+		CYBOZU_TEST_ASSERT(ro.isOk());
+		ro.absorbSmall(uBig);
+		CYBOZU_TEST_ASSERT(!ro.isOk());
+		ro.absorbSmall(uMax);
+		CYBOZU_TEST_ASSERT(!ro.isOk());
+		ro.clear();
+		CYBOZU_TEST_ASSERT(ro.isOk());
+		ro.absorbDigest(uBig);
+		CYBOZU_TEST_ASSERT(!ro.isOk());
+	}
+	RelaxedR1CSInstance<E> U, Ubig, out;
+	U.commW = E::getBasePoint();
+	U.commE = E::getBasePoint();
+	U.u = uMax;
+	U.X.assign(2, F(3));
+	Ubig = U;
+	Ubig.u = uBig;
+	R1CSInstance<E> u;
+	u.commW = E::getBasePoint();
+	u.X.assign(2, F(4));
+	const G T = E::getBasePoint();
+	const F digest = 7;
+	F c;
+	CYBOZU_TEST_ASSERT((NIFS<E>::computeChallenge(c, digest, U, u, T)));
+	CYBOZU_TEST_ASSERT((NIFS<E>::verify(out, digest, U, u, T)));
+	CYBOZU_TEST_ASSERT(!(NIFS<E>::computeChallenge(c, digest, Ubig, u, T)));
+	CYBOZU_TEST_ASSERT(!(NIFS<E>::computeScalar(c, digest, Ubig, u, T)));
+	CYBOZU_TEST_ASSERT(!(NIFS<E>::verify(out, digest, Ubig, u, T)));
+	CYBOZU_TEST_ASSERT((NIFSRelaxed<E>::verify(out, digest, U, U, T)));
+	CYBOZU_TEST_ASSERT(!(NIFSRelaxed<E>::verify(out, digest, Ubig, U, T)));
+	CYBOZU_TEST_ASSERT(!(NIFSRelaxed<E>::verify(out, digest, U, Ubig, T)));
+	CYBOZU_TEST_ASSERT(!(NIFSRelaxed<E>::computeChallenge(c, digest, U, Ubig, T)));
+	// the digest
+	CYBOZU_TEST_ASSERT(!(NIFSRelaxed<E>::verify(out, uBig, U, U, T)));
+	// the other oracles absorb u as it is
+	CYBOZU_TEST_ASSERT((NIFSRelaxed<E, ROScalar<E> >::verify(out, digest, U, Ubig, T)));
+	CYBOZU_TEST_ASSERT((NIFSRelaxed<E, ROTranscript<E> >::verify(out, digest, U, Ubig, T)));
+}
+#endif
+
 CYBOZU_TEST_AUTO(roPoint)
 {
 	typedef BnEngine E;

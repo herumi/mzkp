@@ -160,15 +160,28 @@ struct RO {
 	typedef typename E::Point G;
 	typedef typename PoseidonOf<B>::type Hash;
 	std::vector<B> v;
+	bool ok; // false if a value given to absorbSmall is not less than the modulus of B
 
-	void clear() { v.clear(); }
+	RO() : ok(true) {}
+	void clear()
+	{
+		v.clear();
+		ok = true;
+	}
+	// false if the absorbed values do not determine the input (the hash must not be used then)
+	bool isOk() const { return ok; }
 	void absorbBase(const B& x) { v.push_back(x); }
-	// x must be less than the modulus of B
+	/*
+		x must be less than the modulus of B.
+		Otherwise x and another value of F would be the same element of B, so zero is absorbed and isOk() returns false.
+	*/
 	void absorbSmall(const F& x)
 	{
 		B y;
-		bool b = local::convertField(y, x);
-		assert(b); (void)b;
+		if (!local::convertField(y, x)) {
+			y.clear();
+			ok = false;
+		}
 		v.push_back(y);
 	}
 	void absorbDigest(const F& x) { absorbSmall(x); }
@@ -236,6 +249,7 @@ struct ROScalar {
 	std::vector<F> v;
 
 	void clear() { v.clear(); }
+	bool isOk() const { return true; }
 	void absorb(const F& x) { v.push_back(x); }
 	void absorbDigest(const F& x) { v.push_back(x); }
 	void absorbPoint(const G& P)
@@ -283,6 +297,7 @@ struct ROTranscript {
 	Transcript<F> T;
 
 	ROTranscript() : T("NIFS") {}
+	bool isOk() const { return true; }
 	void absorbDigest(const F& x) { T.absorb("pp", x); }
 	void absorbPoint(const G& P) { T.absorbPoint("P", P); }
 	void absorb(const R1CSInstance<E>& U)
@@ -315,8 +330,11 @@ struct NIFS {
 	typedef R1CS<E> R;
 	typedef RO_ RO;
 
-	// the challenge c (< 2^CHALLENGE_BIT); the folding scalar is RO_::toScalar(c)
-	static void computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
+	/*
+		the challenge c (< 2^CHALLENGE_BIT); the folding scalar is RO_::toScalar(c)
+		return false if RO_ can not absorb the instances (RO<E>: u of U1 is not less than the modulus of E::Base)
+	*/
+	static bool computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		RO_ ro;
 		ro.absorbDigest(ppDigest);
@@ -324,12 +342,14 @@ struct NIFS {
 		ro.absorb(U2);
 		ro.absorbPoint(commT);
 		ro.squeezeChallenge(c);
+		return ro.isOk();
 	}
-	static void computeScalar(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
+	static bool computeScalar(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		F c;
-		computeChallenge(c, ppDigest, U1, U2, commT);
+		if (!computeChallenge(c, ppDigest, U1, U2, commT)) return false;
 		RO_::toScalar(r, c);
+		return true;
 	}
 	/*
 		prover: (U1, w1) relaxed, (U2, w2) strict -> (U, w) relaxed and the proof commT
@@ -351,7 +371,7 @@ struct NIFS {
 		if (abc1 && abc2 == 0) abc2 = &tmp2; // needed to fold abc1
 		if (!R::commitT(T, commT, S, ck, U1, w1, U2, w2, rT, abc1, abc2)) return false;
 		F r;
-		computeScalar(r, ppDigest, U1, U2, commT);
+		if (!computeScalar(r, ppDigest, U1, U2, commT)) return false;
 		U = U1;
 		U.fold(U2, commT, r);
 		w = w1;
@@ -359,13 +379,14 @@ struct NIFS {
 		if (abc1) abc1->addMul(*abc2, r);
 		return true;
 	}
-	// verifier: U = fold(U1, U2) with the proof commT
-	static void verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
+	// verifier: U = fold(U1, U2) with the proof commT. return false if the challenge is not computed (see computeChallenge)
+	static bool verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
 		F r;
-		computeScalar(r, ppDigest, U1, U2, commT);
+		if (!computeScalar(r, ppDigest, U1, U2, commT)) return false;
 		U = U1;
 		U.fold(U2, commT, r);
+		return true;
 	}
 };
 
@@ -380,7 +401,8 @@ struct NIFSRelaxed {
 	typedef R1CS<E> R;
 	typedef RO_ RO;
 
-	static void computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	// return false if RO_ can not absorb the instances (RO<E>: u of U1 or U2 is not less than the modulus of E::Base)
+	static bool computeChallenge(F& c, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
 		RO_ ro;
 		ro.absorbDigest(ppDigest);
@@ -388,12 +410,14 @@ struct NIFSRelaxed {
 		ro.absorb(U2);
 		ro.absorbPoint(commT);
 		ro.squeezeChallenge(c);
+		return ro.isOk();
 	}
-	static void computeScalar(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	static bool computeScalar(F& r, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
 		F c;
-		computeChallenge(c, ppDigest, U1, U2, commT);
+		if (!computeChallenge(c, ppDigest, U1, U2, commT)) return false;
 		RO_::toScalar(r, c);
+		return true;
 	}
 	/*
 		(U, w) may be the same objects as (U1, w1) (folded in place without a copy of the witness).
@@ -413,7 +437,7 @@ struct NIFSRelaxed {
 		if (abc1 && abc2 == 0) abc2 = &tmp2; // needed to fold abc1
 		if (!R::commitTrelaxed(T, commT, S, ck, U1, w1, U2, w2, rT, abc1, abc2)) return false;
 		F r;
-		computeScalar(r, ppDigest, U1, U2, commT);
+		if (!computeScalar(r, ppDigest, U1, U2, commT)) return false;
 		if (&U != &U1) U = U1;
 		U.foldRelaxed(U2, commT, r);
 		if (&w != &w1) w = w1;
@@ -421,12 +445,14 @@ struct NIFSRelaxed {
 		if (abc1) abc1->addMul(*abc2, r);
 		return true;
 	}
-	static void verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
+	// return false if the challenge is not computed (see computeChallenge)
+	static bool verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
 		F r;
-		computeScalar(r, ppDigest, U1, U2, commT);
+		if (!computeScalar(r, ppDigest, U1, U2, commT)) return false;
 		U = U1;
 		U.foldRelaxed(U2, commT, r);
+		return true;
 	}
 };
 

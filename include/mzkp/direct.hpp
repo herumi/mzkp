@@ -411,7 +411,7 @@ public:
 			F zero;
 			zero.clear();
 			Uz.X.assign(pp.shape.numIO, zero);
-			NIFS::verify(Un, pp.digestF, U1, Uz, T);
+			if (!NIFS::verify(Un, pp.digestF, U1, Uz, T)) return false;
 		}
 		Un.derandomize(pp.ck.h, blindW, blindE);
 		return S::verify(snark, vk.vk, pp.ck, Un);
