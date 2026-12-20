@@ -120,7 +120,14 @@ struct Param {
 	size_t numScalars() const { return NUM_ATTR + addrChunks; }
 	// the bytes of the address which are split into the chunks
 	size_t addrSkip() const { return ADDR_CHUNK_BYTE * addrChunks; }
-	bool isValid() const { return (addrChunks == 0 || hiddenAttr) && addrSkip() <= maxLen[ATTR_ADDRESS]; }
+	bool isValid() const
+	{
+		if (maxBlocks == 0 || w == 0) return false;
+		for (size_t i = 0; i < NUM_ATTR; i++) {
+			if (maxLen[i] > 255) return false;
+		}
+		return (addrChunks == 0 || hiddenAttr) && addrSkip() <= maxLen[ATTR_ADDRESS];
+	}
 };
 
 /*

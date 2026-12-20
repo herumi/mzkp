@@ -1029,6 +1029,23 @@ CYBOZU_TEST_AUTO(addrChunks)
 		cs.checkSat = false;
 		CYBOZU_TEST_ASSERT(!c.synthesize(cs));
 	}
+	// the sizes
+	{
+		CYBOZU_TEST_ASSERT(jpki::Param().isValid());
+		jpki::Param bad;
+		bad.maxBlocks = 0;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = jpki::Param();
+		bad.w = 0;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		for (size_t i = 0; i < jpki::NUM_ATTR; i++) {
+			bad = jpki::Param();
+			bad.maxLen[i] = 255;
+			CYBOZU_TEST_ASSERT(bad.isValid());
+			bad.maxLen[i] = 256;
+			CYBOZU_TEST_ASSERT(!bad.isValid());
+		}
+	}
 	// the chunks are in the bound of the address
 	{
 		jpki::Param p2 = param;
