@@ -222,6 +222,14 @@ CYBOZU_TEST_AUTO(serialize)
 		// the order of the keys does not matter
 		const char *swapped = "{\"pi_c\":[\"1\",\"2\",\"1\"],\"pi_b\":[],\"pi_a\":[]}";
 		CYBOZU_TEST_ASSERT(!p.setJson(swapped));
+		// a key appears twice (before or after the true one)
+		const char *dupKeys[] = { "pi_a", "pi_b", "pi_c" };
+		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(dupKeys); i++) {
+			const std::string kv = std::string("\"") + dupKeys[i] + "\": [\"1\"]";
+			CYBOZU_TEST_ASSERT(!p.setJson("{" + kv + "," + s.substr(1)));
+			CYBOZU_TEST_ASSERT(!p.setJson(s.substr(0, s.rfind('}')) + "," + kv + "}"));
+		}
+		CYBOZU_TEST_ASSERT(p.setJson("{\"x\": [\"1\"]," + s.substr(1))); // another key is ignored
 	}
 	// the public signals
 	{
@@ -373,6 +381,16 @@ CYBOZU_TEST_AUTO(vkJson)
 			CYBOZU_TEST_ASSERT(!v.setJson(t));
 			CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
 		}
+		// a key appears twice (before or after the true one)
+		const char *dupKeys[] = { "protocol", "curve", "nPublic", "vk_alpha_1", "vk_beta_2", "vk_gamma_2", "vk_delta_2", "IC" };
+		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(dupKeys); i++) {
+			const std::string kv = std::string("\"") + dupKeys[i] + "\": [\"1\"]";
+			CYBOZU_TEST_ASSERT(!v.setJson("{" + kv + "," + json.substr(1)));
+			CYBOZU_TEST_ASSERT(!v.setJson(json.substr(0, json.rfind('}')) + "," + kv + "}"));
+			CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
+		}
+		CYBOZU_TEST_ASSERT(v.setJson("{\"x\": [\"1\"]," + json.substr(1))); // another key is ignored
+		CYBOZU_TEST_ASSERT(sameKey(v, c.vk));
 		// truncated
 		for (size_t n = 0; n + 3 < json.size(); n++) {
 			CYBOZU_TEST_ASSERT(!v.setJson(std::string_view(json).substr(0, n)));

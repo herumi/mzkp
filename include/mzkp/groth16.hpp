@@ -64,21 +64,26 @@ inline bool nextJsonDec(std::string& out, std::string_view s, size_t& pos, const
 	return false;
 }
 
-// the position after "key": of s
+/*
+	the position after "key": of s
+	return false if there is no key or it appears twice or more (JSON parsers do not agree on which value is used)
+*/
 inline bool findJsonKey(size_t& pos, std::string_view s, std::string_view key)
 {
 	const size_t n = s.size();
 	const size_t keyLen = key.size();
+	bool found = false;
 	for (size_t i = 0; i + keyLen + 2 <= n; i++) {
 		if (s[i] != '"' || s.compare(i + 1, keyLen, key) != 0 || s[i + 1 + keyLen] != '"') continue;
 		size_t q = i + keyLen + 2;
 		while (q < n && mcl::fp::isSpace(s[q])) q++;
 		if (q < n && s[q] == ':') {
+			if (found) return false;
+			found = true;
 			pos = q + 1;
-			return true;
 		}
 	}
-	return false;
+	return found;
 }
 
 // num decimal strings of the value of key
