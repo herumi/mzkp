@@ -355,7 +355,11 @@ The proof of PBKDF2-HMAC-SHA256 of a secret password consists of two parts, whic
 - `Pbkdf2Sha256StepCircuit` (IVC, one iteration per step): "I know the HMAC states of a password whose PBKDF2 with the salt and c iterations is DK".
 - `Pbkdf2Sha256KeyCircuit` (DirectSNARK): "I know the key block of HMAC (the password padded with zeros) whose states are committed".
 
+The verifier must verify both proofs with the same commitment: the proof of the steps alone shows only the knowledge of the HMAC states, not that of the password.
+
 The salt is at most 51 bytes and the DK is one block (32 bytes).
+
+Use a `Secret` for only one derivation (`Secret::init` takes a new random mask and blind). The last HMAC output in the public state is hidden by the mask, so two proofs made from the same `Secret` (another salt or another number of iterations) share the mask and disclose that output, that is the DK of c - 1 iterations.
 
 `bin/pbkdf2.exe prove -p password -s salt -c 1000 [-kzg]` writes the two proofs (about 16.6 KiB, or 18.6 KiB with `-kzg`) and `bin/pbkdf2.exe verify -dk <DK in hex> -s salt -c 1000 [-kzg]` verifies them (`sample/pbkdf2.cpp`).
 
