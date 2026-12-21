@@ -363,7 +363,7 @@ public:
 		return data == rhs.data && commX == rhs.commX;
 	}
 	static constexpr uint32_t MAGIC = 0x7062766e; // "nvbp"
-	static constexpr uint32_t VERSION = 3;
+	static constexpr uint32_t VERSION = 1;
 	// MAGIC, VERSION, the size of data (8 bytes) and data
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{

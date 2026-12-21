@@ -501,7 +501,7 @@ public:
 		return arity == rhs.arity && shape1 == rhs.shape1 && shape2 == rhs.shape2 && ck1 == rhs.ck1 && ck2 == rhs.ck2 && memcmp(digest, rhs.digest, 32) == 0;
 	}
 	static constexpr uint32_t MAGIC = 0x7070766e; // "nvpp"
-	static constexpr uint32_t VERSION = 2;
+	static constexpr uint32_t VERSION = 1;
 	/*
 		serialize: return the written size if success else 0
 		buf = 0 returns the size
@@ -604,7 +604,7 @@ struct RecursiveSNARKT {
 			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi && ri == rhs.ri;
 	}
 	static constexpr uint32_t MAGIC = 0x6e73766e; // "nvsn"
-	static constexpr uint32_t VERSION = 2;
+	static constexpr uint32_t VERSION = 1;
 	// serialize: return the written size if success else 0. buf = 0 returns the size
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{

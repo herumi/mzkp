@@ -209,7 +209,7 @@ struct CompressedSNARKT {
 			&& snark1 == rhs.snark1 && snark2 == rhs.snark2 && zn == rhs.zn && ri == rhs.ri;
 	}
 	static constexpr uint32_t MAGIC = 0x7363766e; // "nvcs"
-	static constexpr uint32_t VERSION = 2;
+	static constexpr uint32_t VERSION = 1;
 	size_t serialize(void *buf, size_t maxBufSize) const
 	{
 		local::Writer w(buf, maxBufSize);
