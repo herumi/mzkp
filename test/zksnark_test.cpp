@@ -392,6 +392,8 @@ CYBOZU_TEST_AUTO(preimage)
 			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
 			bad[8] = 11; // 2^rowBits is not less than the padded number of variables
 			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
+			bad[8] = 6; // the key is long enough, but rowBits is in the digest
+			CYBOZU_TEST_ASSERT(!ppB.deserialize(bad.data(), bad.size()));
 			bad = buf;
 			bad.erase(bad.begin() + 8, bad.begin() + 12);
 			bad[4] = 1; // VERSION without rowBits

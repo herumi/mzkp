@@ -179,6 +179,8 @@ public:
 		h.update("mzkp.direct", 11);
 		shape.update(h);
 		ck.update(h);
+		// the way of the setup (rowBits is in the serialized header)
+		h.update(&rowBits, sizeof(rowBits));
 		uint8_t md[32];
 		h.digest(md, sizeof(md), 0, 0);
 		memcpy(digest, md, 32);
