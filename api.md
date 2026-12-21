@@ -361,7 +361,10 @@ The verifier must verify both proofs with the same commitment: the proof of the 
 
 The salt is at most 51 bytes and the DK is one block (32 bytes).
 
-Use a `Secret` for only one derivation (`Secret::init` takes a new random mask and blind). The last HMAC output in the public state is hidden by the mask, so two proofs made from the same `Secret` (another salt or another number of iterations) share the mask and disclose that output, that is the DK of c - 1 iterations.
+Use a `Secret` for only one proof (`Secret::init` takes a new random mask and blind). The last HMAC output U_c in the public state is hidden only by the mask, so two proofs made from the same `Secret` (another salt, another block or another number of iterations) share the mask and disclose the difference of their U_c. They also share the commitment, so they are linkable. In particular:
+
+- The proofs of c and c + 1 iterations with the same salt disclose U_c and U_{c+1} = HMAC(P, U_c) (U_{c+1} is the xor of the two DKs). Then a candidate of the password is tested by one HMAC instead of c iterations, that is, the cost of the dictionary attack does not depend on c any more.
+- For c = 1, the mask hides nothing (DK = U_1): it is computed from the public values, and it gives U_c of the other proofs made from the same `Secret`.
 
 `bin/pbkdf2.exe prove -p password -s salt -c 1000 [-kzg]` writes the two proofs (about 16.6 KiB, or 18.6 KiB with `-kzg`) and `bin/pbkdf2.exe verify -dk <DK in hex> -s salt -c 1000 [-kzg]` verifies them (`sample/pbkdf2.cpp`).
 
