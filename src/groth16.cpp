@@ -91,8 +91,10 @@ int mzkpGroth16Init(int compiledTimeVar)
 	mclBn_setETHserialization(1);
 	if (mclBn_setMapToMode(MCL_MAP_TO_MODE_HASH_TO_CURVE) != 0) return 0;
 #endif
-	mzkp::registerMclParallelFor();
-	return 1;
+	return guard(0, [&]() {
+		mzkp::registerMclParallelFor();
+		return 1;
+	});
 #endif
 }
 
