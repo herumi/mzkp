@@ -25,11 +25,12 @@
 	(it is not valid UTF-8, so it does not appear in the strings).
 
 	JpkiIssueCircuit adds the possession of the private key and the validity period:
-	statement: X = (N, c, h (2 elements), now)
+	statement: X = (N, c, h (2 elements), now, serial)
 	witness:   + the signature sig of the card, the offsets of the public key and the validity
 	  4. n' = the modulus of subjectPublicKeyInfo in tbs (RSA-2048, e = 65537)
 	  5. sig^65537 = EM(h) mod n' where h = SHA-256(msg) is computed out of the circuit (msg is public)
 	  6. now <= notAfter < 2050 (UTCTime, YYMMDDHHMMSS as a decimal integer)
+	  7. serial = serialNumber of tbs (public: the verifier checks the revocation and the double issuance by it)
 	msg should contain the nonce of the verifier and c so that the signature is bound to the session.
 	notAfter is kept secret (it may be related to the birthday). notBefore is not compared.
 
