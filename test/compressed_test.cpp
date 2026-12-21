@@ -228,6 +228,70 @@ CYBOZU_TEST_AUTO(compressed)
 }
 
 // HyperKZG on the BN254 side
+/*
+	the step with a secret witness x (x^2 = 9): x = 3 and x = -3 give the same statement
+*/
+struct SecretSignCircuit : StepCircuit<F> {
+	F x = F(3);
+	size_t arity() const override { return 1; }
+	bool synthesize(ConstraintSystem<F>& cs, const L *zIn, L *zOut) const override
+	{
+		const L a = cs.allocLin(x);
+		cs.enforce(a, a, L(F(9)));
+		zOut[0] = zIn[0] + F(1);
+		return true;
+	}
+};
+
+/*
+	the instances of the IVC proof (rU1, lu1, rU2) are put into the proof of CompressedSNARK as they are,
+	so their commitments must be blinded at each step: otherwise they are deterministic in the witness and
+	a candidate witness is checked by computing the IVC proof again
+*/
+CYBOZU_TEST_AUTO(compressedHidesWitness)
+{
+	SecretSignCircuit step;
+	PublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(step));
+	CompressedSNARK::ProverKey pk;
+	CompressedSNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(CompressedSNARK::setup(pk, vk, pp));
+	const std::vector<F> z0(1, F(0));
+	const uint64_t numSteps = 4;
+	const size_t N = 3; // 0 and 1: the same witness, 2: the other witness
+	RecursiveSNARK ivc[N];
+	CompressedSNARK proof[N];
+	for (size_t j = 0; j < N; j++) {
+		step.x = j < 2 ? F(3) : F(-3);
+		CYBOZU_TEST_ASSERT(ivc[j].init(pp, step, z0));
+		for (uint64_t i = 0; i < numSteps; i++) CYBOZU_TEST_ASSERT(ivc[j].proveStep(pp, step));
+		std::vector<F> z;
+		CYBOZU_TEST_ASSERT(ivc[j].verify(z, pp, numSteps, z0));
+		CYBOZU_TEST_EQUAL(z[0], F(numSteps));
+		// all the blinding factors of the IVC proof are set
+		CYBOZU_TEST_ASSERT(!ivc[j].lw1.rW.isZero());
+		CYBOZU_TEST_ASSERT(!ivc[j].rW1.rW.isZero());
+		CYBOZU_TEST_ASSERT(!ivc[j].rW1.rE.isZero());
+		CYBOZU_TEST_ASSERT(!ivc[j].rW2.rW.isZero());
+		CYBOZU_TEST_ASSERT(!ivc[j].rW2.rE.isZero());
+		CYBOZU_TEST_ASSERT(proof[j].prove(pp, pk, ivc[j]));
+		CYBOZU_TEST_ASSERT(proof[j].verify(z, vk, pp, numSteps, z0));
+		CYBOZU_TEST_EQUAL(z[0], F(numSteps));
+	}
+	// the same witness does not give the same commitments (the distinguisher compares them with those of a candidate witness)
+	for (size_t j = 1; j < N; j++) {
+		CYBOZU_TEST_ASSERT(proof[0].rU1.commW != proof[j].rU1.commW);
+		CYBOZU_TEST_ASSERT(proof[0].rU1.commE != proof[j].rU1.commE);
+		CYBOZU_TEST_ASSERT(proof[0].lu1.commW != proof[j].lu1.commW);
+		CYBOZU_TEST_ASSERT(proof[0].rU2.commW != proof[j].rU2.commW);
+		CYBOZU_TEST_ASSERT(proof[0].rU2.commE != proof[j].rU2.commE);
+	}
+	// two proofs made from the same IVC proof share its instances (documented: they are linkable)
+	CompressedSNARK again;
+	CYBOZU_TEST_ASSERT(again.prove(pp, pk, ivc[0]));
+	CYBOZU_TEST_ASSERT(again.rU1 == proof[0].rU1);
+}
+
 CYBOZU_TEST_AUTO(compressedKZG)
 {
 	CubicCircuit step;

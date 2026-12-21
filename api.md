@@ -136,7 +136,7 @@ The SRS must have `pp.keySize(preprocessing)` points (call `pp.setup(c)` before 
 References:
 
 - Spartan: [Setty, CRYPTO 2020](https://eprint.iacr.org/2019/550)
-- The folding with a random relaxed pair for zero knowledge: NovaBlindFold, Section 7 of HyperNova [Kothapalli, Setty, CRYPTO 2024](https://eprint.iacr.org/2023/573). The public inputs of the random pair are zero in mzkp.
+- The folding with a random relaxed pair for zero knowledge: NovaBlindFold, Section 7 of HyperNova [Kothapalli, Setty, CRYPTO 2024](https://eprint.iacr.org/2023/573). The public inputs of the random pair are zero in mzkp. The commitments of each step of `RecursiveSNARK` (the witness and the cross term) are blinded as in microsoft/Nova, because the instances of the IVC proof are put into the compressed proof as they are; two compressed proofs made from the same `RecursiveSNARK` share them.
 - IPA: Bulletproofs [Bünz et al., IEEE S&P 2018](https://eprint.iacr.org/2017/1066)
 - HyperKZG and the preprocessing version (MicroSpartan): MicroNova [Zhao, Setty, Cui, Zaverucha, IEEE S&P 2025](https://eprint.iacr.org/2024/2099). The folding of the polynomial is from Gemini [Bootle et al., EUROCRYPT 2022](https://eprint.iacr.org/2022/420), and the three points are opened by Shplonk [Boneh, Drake, Fisch, Gabizon 2020](https://eprint.iacr.org/2020/081).
 

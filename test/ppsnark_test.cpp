@@ -387,6 +387,12 @@ CYBOZU_TEST_AUTO(ppAugmented)
 	RecursiveSNARK snark;
 	CYBOZU_TEST_ASSERT(snark.init(pp, step, z0));
 	for (int i = 0; i < 2; i++) CYBOZU_TEST_ASSERT(snark.proveStep(pp, step));
+	// the SNARK takes a derandomized pair (the commitments of the IVC are blinded)
+	{
+		F rW, rE;
+		snark.rW1.derandomize(rW, rE);
+		snark.rU1.derandomize(pp.ck1.h, rW, rE);
+	}
 	typedef PreprocessedR1CSSNARK<BnEngine> SNARK;
 	SNARK::ProverKey pk;
 	SNARK::VerifierKey vk;

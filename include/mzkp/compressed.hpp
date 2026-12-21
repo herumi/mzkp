@@ -11,6 +11,8 @@
 	2. fold a random satisfying relaxed pair into each running pair (the primary and the EC one, NIFSRelaxed): the folded witnesses are uniformly random (zero knowledge),
 	3. take out the blinding factors of the folded witnesses and derandomize the instances,
 	4. prove the two derandomized relaxed pairs by RelaxedR1CSSNARK.
+	The instances of the IVC proof (rU1, lu1, rU2) are in the proof as they are. They are hiding because RecursiveSNARK blinds
+	the commitments of each step (commW and the cross term T). Two proofs made from the same IVC proof share them (they are linkable).
 	The verifier recomputes the IVC hash, replays the foldings, derandomizes and verifies the two SNARKs. The proof size is O(log |F|).
 */
 #include <mzkp/nova.hpp>

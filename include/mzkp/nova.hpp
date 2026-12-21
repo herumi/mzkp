@@ -639,7 +639,13 @@ private:
 		if (!cs.ok) return false;
 		if (cs.numCons() != S.numCons || cs.numVars() != S.numVars || cs.numIO() != S.numIO) return false;
 		cs.getWitness(w.W, u.X);
-		w.rW.clear();
+		/*
+			commW must be hiding: CompressedSNARK puts the instances of the IVC proof (rU1, lu1, rU2) into its proof as they are,
+			and the folding with a random pair hides only the folded witness
+		*/
+		bool b;
+		w.rW.setByCSPRNG(&b);
+		if (!b) return false;
 		return w.commit(u.commW, ck);
 	}
 	// synthesize the primary circuit
@@ -695,8 +701,11 @@ public:
 		RelaxedR1CSWitness<E1> rW1new;
 		F1 c; // the challenge (the folding scalar is NIFS1::RO::toScalar(c))
 		{
+			// T is blinded for the same reason as commW (see finishTrace): commE of the running instance is in the proof of CompressedSNARK
 			F1 rT;
-			rT.clear();
+			bool b;
+			rT.setByCSPRNG(&b);
+			if (!b) return false;
 			if (!NIFS1::prove(T1, rU1new, rW1new, pp.ck1, pp.digest1, pp.shape1, rU1, rW1, lu1, lw1, rT, &abc1)) return false;
 			NIFS1::computeChallenge(c, pp.digest1, rU1, lu1, T1);
 		}
@@ -719,8 +728,11 @@ public:
 		RelaxedR1CSInstance<E2> rU2new;
 		RelaxedR1CSWitness<E2> rW2new;
 		{
+			// T is blinded for the same reason as commW (see finishTrace): commE of the running instance is in the proof of CompressedSNARK
 			F2 rT;
-			rT.clear();
+			bool b;
+			rT.setByCSPRNG(&b);
+			if (!b) return false;
 			if (!NIFS2::prove(T2, rU2new, rW2new, pp.ck2, pp.digest2, pp.shape2, rU2, rW2, lu2, lw2, rT, &abc2)) return false;
 		}
 		// the primary circuit verifies both foldings and runs the step

@@ -200,7 +200,8 @@ CYBOZU_TEST_AUTO(serialize)
 	CYBOZU_TEST_ASSERT(snark2.verify(zOut2, pp, 3, z0));
 	CYBOZU_TEST_ASSERT(snark.verify(zOut, pp2, 3, z0));
 	CYBOZU_TEST_EQUAL(zOut[0], zOut2[0]);
-	CYBOZU_TEST_ASSERT(snark == snark2);
+	// the commitments of a step are blinded, so the two proofs are different
+	CYBOZU_TEST_ASSERT(!(snark == snark2));
 	// broken proof data
 	CYBOZU_TEST_ASSERT(!snark2.deserialize(sbuf.data(), sbuf.size() - 1));
 	{
@@ -218,6 +219,32 @@ CYBOZU_TEST_AUTO(serialize)
 		}
 	}
 }
+
+/*
+	a deterministic random source only for the tests which compare two runs of the prover
+	(the blinding factors of a step are random)
+*/
+struct FixedRng {
+	uint64_t state;
+	static uint32_t read(void *self, void *out, uint32_t n)
+	{
+		uint64_t& s = static_cast<FixedRng *>(self)->state;
+		uint8_t *p = static_cast<uint8_t *>(out);
+		for (uint32_t i = 0; i < n; i++) {
+			s ^= s << 13;
+			s ^= s >> 7;
+			s ^= s << 17;
+			p[i] = uint8_t(s >> 24);
+		}
+		return n;
+	}
+	void set(uint64_t seed)
+	{
+		state = seed;
+		mcl::fp::RandGen::setRandFunc(this, read);
+	}
+	~FixedRng() { mcl::fp::RandGen::setRandFunc(0, 0); }
+};
 
 // Az, Bz, Cz of the running pairs carried over the steps are those of the pairs, and the proof does not depend on the cache
 template<class E, class FF>
@@ -240,13 +267,18 @@ CYBOZU_TEST_AUTO(cache)
 	z0[0] = 2;
 	z0[1] = 7;
 	RecursiveSNARK a, b; // a : with the cache, b : the cache is cleared before each step
+	FixedRng rng;
+	rng.set(1);
 	CYBOZU_TEST_ASSERT(a.init(pp, step, z0));
+	rng.set(1);
 	CYBOZU_TEST_ASSERT(b.init(pp, step, z0));
 	CYBOZU_TEST_ASSERT(a.rABC1.empty() && a.rABC2.empty());
 	const size_t N = 5;
 	for (size_t i = 0; i < N; i++) {
+		rng.set(i + 2);
 		CYBOZU_TEST_ASSERT(a.proveStep(pp, step));
 		b.clearCache();
+		rng.set(i + 2);
 		CYBOZU_TEST_ASSERT(b.proveStep(pp, step));
 		CYBOZU_TEST_ASSERT(a == b);
 		if (i == 0) {
@@ -268,7 +300,9 @@ CYBOZU_TEST_AUTO(cache)
 		CYBOZU_TEST_ASSERT(!c.proveStep(pp, bad));
 		CYBOZU_TEST_ASSERT(c == a);
 		CYBOZU_TEST_ASSERT(c.rABC1.empty() && c.rABC2.empty());
+		rng.set(100);
 		CYBOZU_TEST_ASSERT(c.proveStep(pp, step));
+		rng.set(100);
 		CYBOZU_TEST_ASSERT(a.proveStep(pp, step));
 		CYBOZU_TEST_ASSERT(c == a);
 		CYBOZU_TEST_ASSERT(c.verify(zOut, pp, N + 1, z0));
