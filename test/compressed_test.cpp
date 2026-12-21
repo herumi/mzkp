@@ -292,6 +292,62 @@ CYBOZU_TEST_AUTO(compressedHidesWitness)
 	CYBOZU_TEST_ASSERT(again.rU1 == proof[0].rU1);
 }
 
+/*
+	The hash of the first step is X[0] / u of the running instance of the proof of two steps
+	(the default instance is folded with that of the first step), and X and u are in the proof of CompressedSNARK.
+	It must have the random element of the step, otherwise a candidate of z_1 is tested by one hash.
+*/
+CYBOZU_TEST_AUTO(compressedHidesIntermediateState)
+{
+	SecretSignCircuit step;
+	step.x = F(3);
+	PublicParams pp;
+	CYBOZU_TEST_ASSERT(pp.setup(step));
+	CompressedSNARK::ProverKey pk;
+	CompressedSNARK::VerifierKey vk;
+	CYBOZU_TEST_ASSERT(CompressedSNARK::setup(pk, vk, pp));
+	const std::vector<F> z0(1, F(0));
+	RelaxedR1CSInstance<BnEngine> Udef;
+	Udef.setDefault(NUM_IO);
+	RelaxedR1CSInstance<GrumpkinEngine> UecDef;
+	UecDef.setDefault(PublicParams::Circuit2::NUM_IO);
+	F h1[2];
+	for (size_t j = 0; j < 2; j++) {
+		RecursiveSNARK rs;
+		CYBOZU_TEST_ASSERT(rs.init(pp, step, z0));
+		CYBOZU_TEST_ASSERT(rs.proveStep(pp, step));
+		const std::vector<F> z1 = rs.zi;
+		const F r1 = rs.ri;
+		h1[j] = rs.lu1.X[0];
+		F h;
+		CYBOZU_TEST_ASSERT((ivcHash<BnEngine, GrumpkinEngine>(h, pp.digest1, 1, z0, z1, Udef, UecDef, r1)));
+		CYBOZU_TEST_EQUAL(h, h1[j]);
+		// the candidate of z_1 is right, but the hash is not computed without r1
+		CYBOZU_TEST_ASSERT((ivcHash<BnEngine, GrumpkinEngine>(h, pp.digest1, 1, z0, z1, Udef, UecDef, F(0))));
+		CYBOZU_TEST_ASSERT(h != h1[j]);
+		CYBOZU_TEST_ASSERT(rs.proveStep(pp, step));
+		// a new random element for each step
+		CYBOZU_TEST_ASSERT(rs.ri != r1);
+		CompressedSNARK cs;
+		CYBOZU_TEST_ASSERT(cs.prove(pp, pk, rs));
+		std::vector<F> z;
+		CYBOZU_TEST_ASSERT(cs.verify(z, vk, pp, 2, z0));
+		CYBOZU_TEST_EQUAL(z[0], F(2));
+		CYBOZU_TEST_EQUAL(cs.rU1.X[0], cs.rU1.u * h1[j]);
+		// only the random element of the latest step is in the proof
+		CYBOZU_TEST_EQUAL(cs.ri, rs.ri);
+		CYBOZU_TEST_ASSERT(cs.ri != r1);
+		CompressedSNARK bad = cs;
+		bad.ri += F(1);
+		CYBOZU_TEST_ASSERT(!bad.verify(z, vk, pp, 2, z0));
+		RecursiveSNARK badRs = rs;
+		badRs.ri += F(1);
+		CYBOZU_TEST_ASSERT(!badRs.verify(z, pp, 2, z0));
+	}
+	// the same witness does not give the same hash
+	CYBOZU_TEST_ASSERT(h1[0] != h1[1]);
+}
+
 CYBOZU_TEST_AUTO(compressedKZG)
 {
 	CubicCircuit step;
@@ -491,7 +547,7 @@ CYBOZU_TEST_AUTO(compressedPP)
 		clk.clear();
 		clk.begin();
 		F h1;
-		ivcHash<BnEngine, GrumpkinEngine>(h1, pp.digest1, numSteps, z0, cs.zn, cs.rU1, cs.rU2);
+		ivcHash<BnEngine, GrumpkinEngine>(h1, pp.digest1, numSteps, z0, cs.zn, cs.rU1, cs.rU2, cs.ri);
 		CYBOZU_TEST_EQUAL(h1, cs.lu1.X[0]);
 		RelaxedR1CSInstance<BnEngine> Uf1, Un1;
 		CompressedSNARKPPc2::NIFS1::verify(Uf1, pp.digest1, cs.rU1, cs.lu1, cs.T1);

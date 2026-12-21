@@ -13,9 +13,13 @@
 	  where c is the CHALLENGE_BIT-bit challenge and r = (2 k1 + 1) + lambda (2 k2 + 1) (c = k1 + 2^64 k2) is the folding scalar: the GLV
 	  endomorphism phi = [lambda] of E1 halves the scalar multiplications of C_EC ([r] Q = [2 k1 + 1] Q + [2 k2 + 1] phi(Q) with 64 shared doublings),
 	- the primary circuit reads the results from the public IO of the EC instance u_EC and folds u_EC into the running EC instance U_EC (the Nova verifier for E2 whose points are native in E1::Scalar),
-	- the public IO of the primary circuit is the hash H(params, i + 1, z0, z_{i+1}, U_{i+1}, U_EC_{i+1}) (one element),
-	- the IVC proof is (U_primary, W_primary), (u_primary, w_primary), (U_EC, W_EC).
+	- the public IO of the primary circuit is the hash H(params, i + 1, z0, z_{i+1}, U_{i+1}, U_EC_{i+1}, r_{i+1}) (one element),
+	- the IVC proof is (U_primary, W_primary), (u_primary, w_primary), (U_EC, W_EC) and r_i of the latest step.
 	The hashes are Poseidon over E1::Scalar truncated to HASH_BIT bits.
+	r_i is a random element taken at each step by the prover as in microsoft/Nova. It hides z_i of the intermediate steps:
+	the hashes of the steps are folded into X of the running instance, which CompressedSNARK puts into its proof
+	(without r_i, X[0] / u of the running instance of two steps is the hash of (params, 1, z0, z_1) and the default instances,
+	then z_1 is tested by the hash). Only r_i of the latest step is disclosed.
 */
 #include <mzkp/config.hpp>
 #if MCL_USE_GRUMPKIN == 0
@@ -173,12 +177,12 @@ private:
 };
 
 /*
-	the IVC hash H(params, i, z0, zi, U, Uec) in E1::Scalar
-	U: the running primary instance (of E1), Uec: the running EC instance (of E2)
+	the IVC hash H(params, i, z0, zi, U, Uec, r) in E1::Scalar
+	U: the running primary instance (of E1), Uec: the running EC instance (of E2), r: the random element of the step
 	return false if u of Uec is not less than the modulus of E1::Scalar (RO<E2> can not absorb it)
 */
 template<class E1, class E2>
-inline bool ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params, uint64_t i, const std::vector<typename E1::Scalar>& z0, const std::vector<typename E1::Scalar>& zi, const RelaxedR1CSInstance<E1>& U, const RelaxedR1CSInstance<E2>& Uec)
+inline bool ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params, uint64_t i, const std::vector<typename E1::Scalar>& z0, const std::vector<typename E1::Scalar>& zi, const RelaxedR1CSInstance<E1>& U, const RelaxedR1CSInstance<E2>& Uec, const typename E1::Scalar& r)
 {
 	typedef typename E1::Scalar F;
 	ROScalar<E1> ro;
@@ -194,6 +198,7 @@ inline bool ivcHash(typename E1::Scalar& out, const typename E1::Scalar& params,
 	RO<E2> ro2;
 	ro2.absorb(Uec);
 	ro.v.insert(ro.v.end(), ro2.v.begin(), ro2.v.end());
+	ro.absorb(r);
 	F h;
 	ro.squeeze(h);
 	local::truncateHash(out, h);
@@ -228,7 +233,9 @@ struct AugmentedCircuit {
 		RelaxedR1CSInstance<E2> Uec; // the running EC instance
 		R1CSInstance<E2> uec; // the EC instance of this step: X = (r, U.W, u.W, Unew.W, U.E, T, Unew.E)
 		G2 Tec; // the proof of the folding of Uec and uec
-		// the base case: i = 0, zi = 0, the instances are default, T = 0
+		F ri; // the random element of the input hash u.X[0] (not used in the base case)
+		F rNext; // the random element of the output hash
+		// the base case: i = 0, zi = 0, the instances are default, T = 0 (rNext = 0: set it after this)
 		void setBase(const F& _params, const std::vector<F>& _z0)
 		{
 			params = _params;
@@ -241,6 +248,8 @@ struct AugmentedCircuit {
 			Uec.setDefault(EC::NUM_IO);
 			uec.setDefault(EC::NUM_IO);
 			Tec.clear();
+			ri.clear();
+			rNext.clear();
 		}
 	};
 
@@ -248,8 +257,8 @@ struct AugmentedCircuit {
 
 	explicit AugmentedCircuit(const StepCircuit<F> *_step) : step(_step) {}
 
-	// the hash H(params, i, z0, zi, U, Uec) truncated to HASH_BIT bits (the same as ivcHash<E1, E2>)
-	static void hashGadget(CS& cs, L& out, const L& params, const L& i, const std::vector<L>& z0, const std::vector<L>& zi, const typename SG::Relaxed& U, const typename IG::Relaxed& Uec)
+	// the hash H(params, i, z0, zi, U, Uec, r) truncated to HASH_BIT bits (the same as ivcHash<E1, E2>)
+	static void hashGadget(CS& cs, L& out, const L& params, const L& i, const std::vector<L>& z0, const std::vector<L>& zi, const typename SG::Relaxed& U, const typename IG::Relaxed& Uec, const L& r)
 	{
 		ROGadget<F> ro;
 		ro.absorb(params);
@@ -258,6 +267,7 @@ struct AugmentedCircuit {
 		for (size_t k = 0; k < zi.size(); k++) ro.absorb(zi[k]);
 		SG::absorb(ro, U);
 		IG::absorb(ro, Uec);
+		ro.absorb(r);
 		L h;
 		ro.squeeze(cs, h);
 		std::vector<L> bits;
@@ -267,7 +277,7 @@ struct AugmentedCircuit {
 	/*
 		synthesize the primary circuit
 		zNext: the values of z_{i+1}
-		The public IO is H(params, i + 1, z0, z_{i+1}, U_{i+1}, Uec_{i+1}).
+		The public IO is H(params, i + 1, z0, z_{i+1}, U_{i+1}, Uec_{i+1}, rNext).
 	*/
 	bool synthesize(CS& cs, const Inputs& in, std::vector<F>& zNext) const
 	{
@@ -288,6 +298,9 @@ struct AugmentedCircuit {
 			z0[k] = cs.allocLin(in.z0[k]);
 			zi[k] = cs.allocLin(in.zi[k]);
 		}
+		// the random elements of the hashes (free witnesses: the prover chooses them)
+		L ri = cs.allocLin(in.ri);
+		L rNext = cs.allocLin(in.rNext);
 		// the running instances are bound by the input hash to the outputs of the previous step: no range checks
 		typename SG::Relaxed U;
 		SG::alloc(cs, U, in.U, false);
@@ -312,9 +325,9 @@ struct AugmentedCircuit {
 		L isBase;
 		cs.isZero(isBase, i);
 
-		// non-base case: check u.X[0] = H(params, i, z0, zi, U, Uec)
+		// non-base case: check u.X[0] = H(params, i, z0, zi, U, Uec, ri)
 		L hashIn;
-		hashGadget(cs, hashIn, params, i, z0, zi, U, Uec);
+		hashGadget(cs, hashIn, params, i, z0, zi, U, Uec, ri);
 		L checkPass;
 		cs.isEqual(checkPass, u.X[0], hashIn);
 		// isBase or checkPass: (1 - isBase) (1 - checkPass) = 0
@@ -372,7 +385,7 @@ struct AugmentedCircuit {
 
 		// the output hash
 		L hashOut;
-		hashGadget(cs, hashOut, params, iNew, z0, zOut, Unew, UecNew);
+		hashGadget(cs, hashOut, params, iNew, z0, zOut, Unew, UecNew, rNext);
 
 		// public IO
 		L X0 = cs.allocInputLin(hashOut.value);
@@ -543,7 +556,7 @@ public:
 	init(pp, step, z0), then proveStep(pp, step) numSteps times, then verify(pp, numSteps, z0).
 	The first proveStep only sets i = 1 (the step of z0 is synthesized by init) as in microsoft/Nova.
 	The proof is (rU1, rW1): the running primary pair (the steps < i), (lu1, lw1): the latest primary pair (the step i, strict),
-	(rU2, rW2): the running EC pair. lu1.X[0] = H(params, i, z0, z_i, rU1, rU2).
+	(rU2, rW2): the running EC pair. lu1.X[0] = H(params, i, z0, z_i, rU1, rU2, ri) where ri is the random element taken at the step i.
 */
 template<class E1, class E2>
 struct RecursiveSNARKT {
@@ -566,6 +579,7 @@ struct RecursiveSNARKT {
 	uint64_t i;
 	std::vector<F1> z0;
 	std::vector<F1> zi;
+	F1 ri; // the random element of the hash lu1.X[0]
 	/*
 		cache: Az, Bz, Cz of the running pairs (rU1, rW1) and (rU2, rW2), carried over the steps by proveStep
 		(they are linear in z, so those of the folded pair are the linear combination).
@@ -576,7 +590,7 @@ struct RecursiveSNARKT {
 	R1CSProducts<F1> rABC1;
 	R1CSProducts<F2> rABC2;
 
-	RecursiveSNARKT() : i(0) {}
+	RecursiveSNARKT() : i(0) { ri.clear(); }
 	void clearCache()
 	{
 		rABC1.clear();
@@ -587,7 +601,7 @@ struct RecursiveSNARKT {
 	bool operator==(const RecursiveSNARKT& rhs) const
 	{
 		return rU1 == rhs.rU1 && rW1 == rhs.rW1 && lu1 == rhs.lu1 && lw1 == rhs.lw1 && rU2 == rhs.rU2 && rW2 == rhs.rW2
-			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi;
+			&& i == rhs.i && z0 == rhs.z0 && zi == rhs.zi && ri == rhs.ri;
 	}
 	static constexpr uint32_t MAGIC = 0x6e73766e; // "nvsn"
 	static constexpr uint32_t VERSION = 2;
@@ -600,6 +614,7 @@ struct RecursiveSNARKT {
 		w.writeU64(i);
 		w.writeVec(z0);
 		w.writeVec(zi);
+		w.writeElem(ri);
 		rU1.save(w);
 		rW1.save(w);
 		lu1.save(w);
@@ -620,6 +635,7 @@ struct RecursiveSNARKT {
 		t.i = r.readU64();
 		r.readVec(t.z0);
 		r.readVec(t.zi);
+		r.readElem(t.ri);
 		t.rU1.load(r);
 		t.rW1.load(r);
 		t.lu1.load(r);
@@ -671,7 +687,13 @@ public:
 		Circuit1 c1(&step);
 		typename Circuit1::Inputs in1;
 		in1.setBase(pp.digest1, z0);
+		{
+			bool b;
+			in1.rNext.setByCSPRNG(&b);
+			if (!b) return false;
+		}
 		if (!tracePrimary(lu1, lw1, zi, c1, in1, pp)) return false;
+		ri = in1.rNext;
 		rU1.setDefault(pp.shape1);
 		rW1.setDefault(pp.shape1);
 		rU2.setDefault(pp.shape2);
@@ -748,12 +770,20 @@ public:
 		in1.Uec = rU2;
 		in1.uec = lu2;
 		in1.Tec = T2;
+		in1.ri = ri;
+		{
+			// a new random element for each step: only that of the latest step is disclosed
+			bool b;
+			in1.rNext.setByCSPRNG(&b);
+			if (!b) return false;
+		}
 		R1CSInstance<E1> lu1new;
 		R1CSWitness<E1> lw1new;
 		std::vector<F1> ziNew;
 		if (!tracePrimary(lu1new, lw1new, ziNew, c1, in1, pp)) return false;
 		// update
 		zi.swap(ziNew);
+		ri = in1.rNext;
 		rU1 = std::move(rU1new);
 		rW1 = std::move(rW1new);
 		lu1 = std::move(lu1new);
@@ -775,7 +805,7 @@ public:
 		if (lu1.X.size() != NUM_IO || rU1.X.size() != NUM_IO || rU2.X.size() != Circuit2::NUM_IO) return false;
 		// the hash
 		F1 h;
-		if (!ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zi, rU1, rU2)) return false;
+		if (!ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zi, rU1, rU2, ri)) return false;
 		if (lu1.X[0] != h) return false;
 		// the satisfiability
 		if (!R1CS<E1>::isSatRelaxed(pp.shape1, pp.ck1, rU1, rW1)) return false;

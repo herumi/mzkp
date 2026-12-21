@@ -11,8 +11,9 @@
 	2. fold a random satisfying relaxed pair into each running pair (the primary and the EC one, NIFSRelaxed): the folded witnesses are uniformly random (zero knowledge),
 	3. take out the blinding factors of the folded witnesses and derandomize the instances,
 	4. prove the two derandomized relaxed pairs by RelaxedR1CSSNARK.
-	The instances of the IVC proof (rU1, lu1, rU2) are in the proof as they are. They are hiding because RecursiveSNARK blinds
-	the commitments of each step (commW and the cross term T). Two proofs made from the same IVC proof share them (they are linkable).
+	The instances of the IVC proof (rU1, lu1, rU2) and the random element ri of the latest IVC hash are in the proof as they are.
+	They are hiding because RecursiveSNARK blinds the commitments of each step (commW and the cross term T) and
+	puts a random element into the IVC hash of each step (see nova.hpp). Two proofs made from the same IVC proof share them (they are linkable).
 	The verifier recomputes the IVC hash, replays the foldings, derandomizes and verifies the two SNARKs. The proof size is O(log |F|).
 */
 #include <mzkp/nova.hpp>
@@ -60,7 +61,9 @@ struct CompressedSNARKT {
 	typename S1::Proof snark1;
 	typename S2::Proof snark2;
 	std::vector<F1> zn;
+	F1 ri; // the random element of the IVC hash lu1.X[0]
 
+	CompressedSNARKT() { ri.clear(); }
 	static bool setup(ProverKey& pk, VerifierKey& vk, const PP& pp)
 	{
 		if (!S1::setup(pk.pk1, vk.vk1, pp.ck1, pp.shape1)) return false;
@@ -169,6 +172,7 @@ struct CompressedSNARKT {
 		if (!S1::prove(snark1, pp.ck1, pk.pk1, pp.shape1, Un1, Wn1, &abc1)) return false;
 		if (!S2::prove(snark2, pp.ck2, pk.pk2, pp.shape2, Un2, Wn2, &abc2)) return false;
 		zn = rs.zi;
+		ri = rs.ri;
 		return true;
 	}
 	/*
@@ -181,7 +185,7 @@ struct CompressedSNARKT {
 		if (rU2.X.size() != PP::Circuit2::NUM_IO || lur2.X.size() != PP::Circuit2::NUM_IO) return false;
 		// the IVC hash
 		F1 h;
-		if (!ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zn, rU1, rU2)) return false;
+		if (!ivcHash<E1, E2>(h, pp.digest1, numSteps, z0, zn, rU1, rU2, ri)) return false;
 		if (lu1.X[0] != h) return false;
 		// replay the foldings
 		RelaxedR1CSInstance<E1> Uf1, Un1;
@@ -202,7 +206,7 @@ struct CompressedSNARKT {
 	{
 		return rU1 == rhs.rU1 && lu1 == rhs.lu1 && T1 == rhs.T1 && lur1 == rhs.lur1 && Tn1 == rhs.Tn1 && rU2 == rhs.rU2 && lur2 == rhs.lur2 && Tn2 == rhs.Tn2
 			&& blindW1 == rhs.blindW1 && blindE1 == rhs.blindE1 && blindW2 == rhs.blindW2 && blindE2 == rhs.blindE2
-			&& snark1 == rhs.snark1 && snark2 == rhs.snark2 && zn == rhs.zn;
+			&& snark1 == rhs.snark1 && snark2 == rhs.snark2 && zn == rhs.zn && ri == rhs.ri;
 	}
 	static constexpr uint32_t MAGIC = 0x7363766e; // "nvcs"
 	static constexpr uint32_t VERSION = 2;
@@ -226,6 +230,7 @@ struct CompressedSNARKT {
 		snark1.save(w);
 		snark2.save(w);
 		w.writeVec(zn);
+		w.writeElem(ri);
 		return w.ok ? w.pos : 0;
 	}
 	size_t getSerializedByteSize() const { return serialize(0, 0); }
@@ -250,6 +255,7 @@ struct CompressedSNARKT {
 		t.snark1.load(r);
 		t.snark2.load(r);
 		r.readVec(t.zn);
+		r.readElem(t.ri);
 		if (!r.isEnd()) return false;
 		*this = std::move(t);
 		return true;

@@ -98,10 +98,10 @@ CYBOZU_TEST_AUTO(cubic)
 	// u of the EC instance which is not less than r is not hashed
 	{
 		F h;
-		CYBOZU_TEST_ASSERT((ivcHash<BnEngine, GrumpkinEngine>(h, pp.digest1, numSteps, z0, snark.zi, snark.rU1, snark.rU2)));
+		CYBOZU_TEST_ASSERT((ivcHash<BnEngine, GrumpkinEngine>(h, pp.digest1, numSteps, z0, snark.zi, snark.rU1, snark.rU2, snark.ri)));
 		RecursiveSNARK bad = snark;
 		bad.rU2.u.setMpz(F::getOp().mp + 5);
-		CYBOZU_TEST_ASSERT(!(ivcHash<BnEngine, GrumpkinEngine>(h, pp.digest1, numSteps, z0, bad.zi, bad.rU1, bad.rU2)));
+		CYBOZU_TEST_ASSERT(!(ivcHash<BnEngine, GrumpkinEngine>(h, pp.digest1, numSteps, z0, bad.zi, bad.rU1, bad.rU2, bad.ri)));
 		CYBOZU_TEST_ASSERT(!bad.verify(zOut, pp, numSteps, z0));
 	}
 	// tampered running instance
