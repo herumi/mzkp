@@ -28,6 +28,10 @@ static int64_t randSigned(uint32_t n)
 	return int64_t(g_rg.get64() & (uint64_t(2 * half) - 1)) - half;
 }
 
+/*
+	testPacked and testPackedMulti check only the reductions, so the transcripts do not absorb the layouts and the claims.
+	A caller must absorb them before prove / verify (see the comment before PackedOpenProof in packed.hpp).
+*/
 template<class F>
 void testPacked()
 {
