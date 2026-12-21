@@ -52,6 +52,16 @@ struct PackedLayout {
 		return true;
 	}
 	size_t size() const { return size_t(1) << numVars; }
+	// the slot is a block of 2^vars[slot] elements in the table: aligned and not beyond the end
+	bool isValidSlot(size_t slot) const
+	{
+		if (offset.size() != vars.size() || slot >= vars.size()) return false;
+		if (numVars >= sizeof(size_t) * 8) return false;
+		const size_t k = vars[slot];
+		if (k > numVars) return false;
+		const size_t n = size_t(1) << k;
+		return (offset[slot] & (n - 1)) == 0 && offset[slot] <= size() - n;
+	}
 	/*
 		the weight of the slot at rho (numVars elements): eq~(the bits of offset >> vars, the first numVars - vars elements of rho).
 		packed~(rho) = sum_slot prefixWeight(slot, rho) slot~(the last vars[slot] elements of rho)
@@ -124,9 +134,9 @@ struct PackedOpenProof {
 private:
 	static bool isValidClaims(const PackedLayout& lay, const Claims& claims)
 	{
-		if (claims.empty() || lay.offset.size() != lay.vars.size()) return false;
+		if (claims.empty()) return false;
 		for (size_t i = 0; i < claims.size(); i++) {
-			if (claims[i].slot >= lay.vars.size() || claims[i].point.size() != lay.vars[claims[i].slot]) return false;
+			if (!lay.isValidSlot(claims[i].slot) || claims[i].point.size() != lay.vars[claims[i].slot]) return false;
 		}
 		return true;
 	}
@@ -230,9 +240,9 @@ struct PackedOpenMulti {
 private:
 	static bool isValidClaims(const PackedLayout& lay, const Claims& claims)
 	{
-		if (claims.empty() || lay.offset.size() != lay.vars.size()) return false;
+		if (claims.empty()) return false;
 		for (size_t i = 0; i < claims.size(); i++) {
-			if (claims[i].slot >= lay.vars.size() || claims[i].point.size() != lay.vars[claims[i].slot]) return false;
+			if (!lay.isValidSlot(claims[i].slot) || claims[i].point.size() != lay.vars[claims[i].slot]) return false;
 		}
 		return true;
 	}

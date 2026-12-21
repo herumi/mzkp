@@ -393,6 +393,12 @@ CYBOZU_TEST_AUTO(bbsProof)
 			CYBOZU_TEST_ASSERT(!prf.hasCommit());
 			CYBOZU_TEST_ASSERT(prf.commX.isZero());
 			CYBOZU_TEST_ASSERT(prf.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			{
+				// commX of a proof without the commitment is zero (it is not bound to the proof)
+				bbs::Proof bad = prf;
+				bad.commX = params.key.h;
+				CYBOZU_TEST_ASSERT(!bad.verify(params, pub, dm.data(), disc.data(), dn, nonce, nonceSize));
+			}
 			if (mask == 0) printf("bbs proof n=%zu : %zu bytes (nothing is disclosed)\n", n, prf.getSerializedByteSize());
 			{
 				// data is a proof of the spec for (m, s) without the header where the nonce is the presentation header

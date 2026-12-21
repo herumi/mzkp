@@ -379,9 +379,10 @@ struct NIFS {
 		if (abc1) abc1->addMul(*abc2, r);
 		return true;
 	}
-	// verifier: U = fold(U1, U2) with the proof commT. return false if the challenge is not computed (see computeChallenge)
+	// verifier: U = fold(U1, U2) with the proof commT. return false if the sizes of X are not the same or the challenge is not computed (see computeChallenge)
 	static bool verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const R1CSInstance<E>& U2, const G& commT)
 	{
+		if (U1.X.size() != U2.X.size()) return false;
 		F r;
 		if (!computeScalar(r, ppDigest, U1, U2, commT)) return false;
 		U = U1;
@@ -445,9 +446,10 @@ struct NIFSRelaxed {
 		if (abc1) abc1->addMul(*abc2, r);
 		return true;
 	}
-	// return false if the challenge is not computed (see computeChallenge)
+	// return false if the sizes of X are not the same or the challenge is not computed (see computeChallenge)
 	static bool verify(RelaxedR1CSInstance<E>& U, const F& ppDigest, const RelaxedR1CSInstance<E>& U1, const RelaxedR1CSInstance<E>& U2, const G& commT)
 	{
+		if (U1.X.size() != U2.X.size()) return false;
 		F r;
 		if (!computeScalar(r, ppDigest, U1, U2, commT)) return false;
 		U = U1;

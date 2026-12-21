@@ -115,11 +115,15 @@ struct SumcheckProof {
 	}
 	/*
 		verifier of the batched sum-check: claim = sum_i coeffs[i] 2^(n - numRounds[i]) claims[i], n = max numRounds[i]
+		return false if the sizes of claims, numRounds_ and coeffs are not the same
 	*/
 	bool verifyBatch(F& e, std::vector<F>& r, const std::vector<F>& claims, const std::vector<size_t>& numRounds_, const std::vector<F>& coeffs, size_t degreeBound, Transcript<F>& T) const
 	{
+		if (claims.size() != numRounds_.size() || claims.size() != coeffs.size()) return false;
 		size_t n = 0;
 		for (size_t i = 0; i < numRounds_.size(); i++) n = (std::max)(n, numRounds_[i]);
+		// check the number of rounds before the doublings below (they cost n - numRounds_[i])
+		if (polys.size() != n) return false;
 		F claim;
 		claim.clear();
 		for (size_t i = 0; i < claims.size(); i++) {

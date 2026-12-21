@@ -127,6 +127,23 @@ CYBOZU_TEST_AUTO(verify)
 		CYBOZU_TEST_ASSERT(!vk.verify(p, c.X));
 		CYBOZU_TEST_ASSERT(!vk.verify(groth16::Proof(), c.X));
 	}
+	// a key whose update() is not called, or whose coefficients are broken
+	{
+		groth16::VerifyingKey bad;
+		bad.alpha1 = vk.alpha1;
+		bad.beta2 = vk.beta2;
+		bad.gamma2 = vk.gamma2;
+		bad.delta2 = vk.delta2;
+		bad.IC = vk.IC;
+		CYBOZU_TEST_ASSERT(!bad.verify(c.proof, c.X));
+		bad.update();
+		CYBOZU_TEST_ASSERT(bad.verify(c.proof, c.X));
+		bad.gammaCoeff.pop_back();
+		CYBOZU_TEST_ASSERT(!bad.verify(c.proof, c.X));
+		bad.update();
+		bad.deltaCoeff.clear();
+		CYBOZU_TEST_ASSERT(!bad.verify(c.proof, c.X));
+	}
 	// a point of the twist which is not in G2 (the order is not r)
 	{
 		G2 Q;
@@ -350,6 +367,11 @@ CYBOZU_TEST_AUTO(vkJson)
 			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 4294967295"),
 			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 99999999999"),
 			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": \"2\""),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 2.0"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 2e1"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 2x"),
+			replaceStr(json, "\"nPublic\": 2", "\"nPublic\": 02"),
+			replaceStr(json, "\"1\"", "\"01\""),
 			replaceStr(json, "\"vk_alpha_1\"", "\"vk_alpha\""),
 			replaceStr(json, "\"vk_beta_2\"", "\"vk_beta\""),
 			replaceStr(json, "\"vk_gamma_2\"", "\"vk_gamma\""),

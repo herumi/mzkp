@@ -15,10 +15,12 @@
 
 namespace mzkp {
 
+// the minimum k such that n <= 2^k (the bit size of size_t if n > 2^(the bit size - 1): 2^k is not representable)
 inline size_t log2ceil(size_t n)
 {
+	if (n <= 1) return 0;
 	size_t k = 0;
-	while ((size_t(1) << k) < n) k++;
+	for (size_t t = n - 1; t != 0; t >>= 1) k++;
 	return k;
 }
 

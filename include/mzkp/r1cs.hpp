@@ -64,7 +64,7 @@ struct Writer {
 	Writer(void *_buf, size_t _maxSize) : buf(static_cast<uint8_t*>(_buf)), maxSize(_maxSize), pos(0), ok(true), skeleton(false) {}
 	void write(const void *p, size_t n)
 	{
-		if (!ok) return;
+		if (!ok || n == 0) return; // p may be null if n = 0
 		if (buf) {
 			if (pos + n > maxSize) {
 				ok = false;

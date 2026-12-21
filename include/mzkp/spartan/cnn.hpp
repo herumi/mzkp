@@ -209,7 +209,7 @@ struct CNNModel {
 private:
 	bool addLinear(CNNLayer& L, uint32_t shift, bool relu)
 	{
-		if (bits == 0 || shift + bits > 62 || !L.out.isValid()) return false;
+		if (bits == 0 || uint64_t(shift) + bits > 62 || !L.out.isValid()) return false;
 		L.shift = shift;
 		L.relu = relu;
 		L.makeLimbBits(bits);
@@ -253,16 +253,20 @@ public:
 	/*
 		call this after all the layers are added
 		limbBits of the layers are made again from (shift, bits), so they always agree with the statement.
-		return false if bits or shift is out of the range of setInput / addDense / addConv.
+		return false if bits or shift is out of the range of setInput / addDense / addConv,
+		or the shapes of a layer are not those made by addDense / addConv / addPool
+		(in is the output of the previous layer and out is determined by in and the type).
 	*/
 	bool finalize()
 	{
 		const size_t n = layers.size();
 		table.clear();
 		if (n == 0 || bits == 0 || bits > 20) return false;
+		if (!input.isValid() || input.size() < 2) return false;
 		bool hasLinear = false;
 		for (size_t l = 0; l < n; l++) {
 			CNNLayer& L = layers[l];
+			if (!isValidShape(L, l == 0 ? input : layers[l - 1].out)) return false;
 			if (L.isLinear()) {
 				hasLinear = true;
 				if (uint64_t(L.shift) + bits > 62) return false;
@@ -322,6 +326,23 @@ public:
 		return true;
 	}
 	bool isValid() const { return !layers.empty() && table.size() == 3; }
+	// in and out of the layer are those made by addDense / addConv / addPool after the layer whose output is prev
+	static bool isValidShape(const CNNLayer& L, const TensorShape& prev)
+	{
+		if (!(L.in == prev) || !L.in.isValid() || !L.out.isValid()) return false;
+		switch (L.type) {
+		case CNNLayer::Dense:
+			return L.out.c >= 2 && L.out.h == 1 && L.out.w == 1 && L.in.size() >= 2;
+		case CNNLayer::Conv:
+			if (L.out.c < 2 || L.kh == 0 || L.kw == 0 || L.kh > L.in.h || L.kw > L.in.w || L.in.c * L.kh * L.kw < 2) return false;
+			return L.out.h == L.in.h - L.kh + 1 && L.out.w == L.in.w - L.kw + 1;
+		case CNNLayer::Pool:
+			if ((L.in.h & 1) || (L.in.w & 1)) return false;
+			return L.out == TensorShape(L.in.c, L.in.h / 2, L.in.w / 2) && L.out.vars() != 0;
+		default:
+			return false;
+		}
+	}
 	// the same model over another field (the symbolic one)
 	template<class F2>
 	bool copyTo(CNNModel<F2>& m) const
@@ -620,7 +641,8 @@ struct CNNCore {
 			const CNNLayerProof<F>& p = proof.layer[l];
 			const Vec& ev = p.ev;
 			if (!L.isLinear()) {
-				if (p.mm.sc.numRounds() != 0) return false; // not used
+				// mm is not used (it is not in the serialized proof)
+				if (p.mm.sc.numRounds() != 0 || !p.mm.evalA.isZero() || !p.mm.evalB.isZero()) return false;
 				Vec tau(L.outVars());
 				T.squeeze("pt", tau.data(), tau.size());
 				Vec s;

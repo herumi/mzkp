@@ -146,6 +146,33 @@ void testPacked()
 		bad.clear();
 		CYBOZU_TEST_ASSERT(!proof.verify(rho2, lay, bad, T));
 	}
+	// a broken layout: the offset of a slot with a claim must be aligned and in the table, and vars <= numVars
+	{
+		const size_t s = claims[0].slot;
+		const size_t n = size_t(1) << lay.vars[s];
+		CYBOZU_TEST_ASSERT(lay.isValidSlot(s));
+		const size_t tbl[] = { lay.offset[s] + 1, lay.offset[s] + n - 1, lay.offset[s] + lay.size(), lay.size() };
+		for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+			if (tbl[i] == lay.offset[s]) continue; // a slot of one element
+			PackedLayout bad = lay;
+			bad.offset[s] = tbl[i];
+			CYBOZU_TEST_ASSERT(!bad.isValidSlot(s));
+			Transcript<F> T("packed");
+			CYBOZU_TEST_ASSERT(!proof.verify(rho2, bad, claims, T));
+		}
+		PackedLayout bad = lay;
+		bad.vars[s] = lay.numVars + 1;
+		typename P::Claims c2 = claims;
+		c2[0].point.resize(bad.vars[s]);
+		Transcript<F> T("packed");
+		CYBOZU_TEST_ASSERT(!proof.verify(rho2, bad, c2, T));
+		bad = lay;
+		bad.numVars = sizeof(size_t) * 8;
+		CYBOZU_TEST_ASSERT(!bad.isValidSlot(s));
+		bad = lay;
+		bad.offset.pop_back();
+		CYBOZU_TEST_ASSERT(!bad.isValidSlot(s));
+	}
 }
 
 // the claims of several packed polynomials of the different sizes are reduced to the evaluations at one point

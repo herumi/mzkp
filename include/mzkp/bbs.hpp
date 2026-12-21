@@ -300,7 +300,8 @@ public:
 	// verify the proof made by prove
 	bool verify(const Params& params, const PublicKey& pub, const Fr *discMsg, const size_t *disc, size_t discN, const void *nonce, size_t nonceSize) const
 	{
-		if (hasCommit()) return false;
+		// commX is not that of this proof (do not give it to the other proof system)
+		if (hasCommit() || !commX.isZero()) return false;
 		std::vector<uint32_t> d;
 		if (!local::toU32(d, disc, discN, params.numMsg()) || !isValidSize(params, discN)) return false;
 		bbsPublicKey cpub;

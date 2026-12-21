@@ -79,6 +79,23 @@ CYBOZU_TEST_AUTO(eq)
 	CYBOZU_TEST_EQUAL(EqPoly<F>::evaluate(bitsOf(5, n), bitsOf(6, n)), 0);
 }
 
+CYBOZU_TEST_AUTO(log2ceilTest)
+{
+	const size_t top = size_t(1) << (sizeof(size_t) * 8 - 1);
+	const struct {
+		size_t n;
+		size_t k;
+	} tbl[] = {
+		{ 0, 0 }, { 1, 0 }, { 2, 1 }, { 3, 2 }, { 4, 2 }, { 5, 3 }, { 8, 3 }, { 9, 4 }, { 1024, 10 }, { 1025, 11 },
+		{ top - 1, sizeof(size_t) * 8 - 1 }, { top, sizeof(size_t) * 8 - 1 },
+		// 2^k is not representable (it did not return)
+		{ top + 1, sizeof(size_t) * 8 }, { size_t(-1), sizeof(size_t) * 8 },
+	};
+	for (size_t i = 0; i < CYBOZU_NUM_OF_ARRAY(tbl); i++) {
+		CYBOZU_TEST_EQUAL(log2ceil(tbl[i].n), tbl[i].k);
+	}
+}
+
 CYBOZU_TEST_AUTO(multilinear)
 {
 	const size_t n = 4;
@@ -392,6 +409,29 @@ CYBOZU_TEST_AUTO(sumcheckBatch)
 	CYBOZU_TEST_ASSERT(r == r2);
 	F expect = coeffs[0] * EqPoly<F>::evaluate(points[0], r0) * evals[0] + coeffs[1] * EqPoly<F>::evaluate(points[1], r) * evals[1];
 	CYBOZU_TEST_EQUAL(e, expect);
+	// the sizes of the claims, the numbers of rounds and the coefficients must be the same
+	{
+		std::vector<F> c2 = claims, k2 = coeffs;
+		std::vector<size_t> n2 = nr;
+		c2.push_back(F(0));
+		Transcript<F> t1("b");
+		CYBOZU_TEST_ASSERT(!proof.verifyBatch(e, r2, c2, nr, coeffs, 2, t1));
+		k2.pop_back();
+		Transcript<F> t2("b");
+		CYBOZU_TEST_ASSERT(!proof.verifyBatch(e, r2, claims, nr, k2, 2, t2));
+		k2 = coeffs;
+		k2.push_back(F(0));
+		Transcript<F> t3("b");
+		CYBOZU_TEST_ASSERT(!proof.verifyBatch(e, r2, claims, nr, k2, 2, t3));
+		n2.push_back(0);
+		Transcript<F> t4("b");
+		CYBOZU_TEST_ASSERT(!proof.verifyBatch(e, r2, claims, n2, coeffs, 2, t4));
+		// a huge number of rounds is rejected before the doublings
+		n2 = nr;
+		n2[1] = size_t(-1);
+		Transcript<F> t5("b");
+		CYBOZU_TEST_ASSERT(!proof.verifyBatch(e, r2, claims, n2, coeffs, 2, t5));
+	}
 	// a wrong claim
 	std::vector<F> bad = claims;
 	bad[0] += 1;

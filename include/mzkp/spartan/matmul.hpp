@@ -188,6 +188,12 @@ struct MatMulProof {
 	SumcheckProof<F> sc;
 	F evalA, evalB;
 
+	// the default constructor of F does not initialize the value
+	MatMulProof()
+	{
+		evalA.clear();
+		evalB.clear();
+	}
 	void save(local::Writer& w) const
 	{
 		sc.save(w);

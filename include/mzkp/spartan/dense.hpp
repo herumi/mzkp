@@ -50,7 +50,7 @@ struct DenseLayer {
 	{
 		const uint64_t lim = uint64_t(1) << 32;
 		if (numOut_ < 2 || numIn_ < 2 || numOut_ >= lim || numIn_ >= lim) return false;
-		if (bits_ == 0 || bits_ > 20 || shift_ + bits_ > 62) return false;
+		if (bits_ == 0 || bits_ > 20 || uint64_t(shift_) + bits_ > 62) return false;
 		numOut = numOut_;
 		numIn = numIn_;
 		shift = shift_;
@@ -81,7 +81,20 @@ struct DenseLayer {
 		}
 		return true;
 	}
-	bool isValid() const { return numOut >= 2 && numIn >= 2 && table.size() == 3; }
+	// the same ranges as init, and limbBits is that made by init from shift and bits
+	bool isValid() const
+	{
+		const uint64_t lim = uint64_t(1) << 32;
+		if (numOut < 2 || numIn < 2 || numOut >= lim || numIn >= lim || table.size() != 3) return false;
+		if (bits == 0 || bits > 20 || uint64_t(shift) + bits > 62) return false;
+		uint32_t rem = shift;
+		for (size_t k = 0; k < limbBits.size(); k++) {
+			const uint32_t w = (std::min)(rem, bits);
+			if (w == 0 || limbBits[k] != w) return false;
+			rem -= w;
+		}
+		return rem == 0;
+	}
 	size_t outVars() const { return log2ceil(numOut); }
 	size_t inVars() const { return log2ceil(numIn); }
 	size_t numLimbs() const { return limbBits.size(); }

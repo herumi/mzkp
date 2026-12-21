@@ -140,6 +140,12 @@ void testNIFS()
 			u2.X[0] += 1;
 			N::verify(U3, ppDigest, U, u2, commT);
 			CYBOZU_TEST_ASSERT(!(U2 == U3));
+			// the sizes of X must be the same
+			u2 = u;
+			u2.X.push_back(F(0));
+			CYBOZU_TEST_ASSERT(!N::verify(U3, ppDigest, U, u2, commT));
+			u2.X.clear();
+			CYBOZU_TEST_ASSERT(!N::verify(U3, ppDigest, U, u2, commT));
 		}
 		// folding an unsatisfiable instance breaks the relaxed one
 		{
@@ -237,6 +243,13 @@ void testNIFSRelaxed()
 	CYBOZU_TEST_ASSERT(U == U3);
 	N::verify(U3, ppDigest + 1, U1, U2, commT);
 	CYBOZU_TEST_ASSERT(!(U == U3));
+	// the sizes of X must be the same
+	{
+		RelaxedR1CSInstance<E> bad = U2;
+		bad.X.push_back(F(0));
+		CYBOZU_TEST_ASSERT(!N::verify(U3, ppDigest, U1, bad, commT));
+		CYBOZU_TEST_ASSERT(!N::verify(U3, ppDigest, bad, U2, commT));
+	}
 	// the challenge depends on all the inputs and it is less than 2^CHALLENGE_BIT
 	{
 		F c0, c;

@@ -287,6 +287,18 @@ void testCNN(const char *name, const CommitmentKey<G>& ck, const TensorShape& in
 		CYBOZU_TEST_ASSERT(rd.ok);
 		CYBOZU_TEST_EQUAL(rd.pos, buf.size());
 		CYBOZU_TEST_ASSERT(CA::verify(p2, vk, ck, model, pm.comm, input, output));
+		// mm of a Pool layer is not in the bytes: it is zero and a proof with another value is rejected
+		for (size_t l = 0; l < n; l++) {
+			if (model.layers[l].isLinear()) continue;
+			CYBOZU_TEST_ASSERT(p2.core.layer[l].mm.evalA.isZero() && p2.core.layer[l].mm.evalB.isZero());
+			CYBOZU_TEST_ASSERT(proof.core.layer[l].mm.evalA.isZero() && proof.core.layer[l].mm.evalB.isZero());
+			Proof bad = proof;
+			bad.core.layer[l].mm.evalA = 1;
+			CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
+			bad = proof;
+			bad.core.layer[l].mm.evalB = 1;
+			CYBOZU_TEST_ASSERT(!CA::verify(bad, vk, ck, model, pm.comm, input, output));
+		}
 		Proof p3;
 		local::Reader rd2(buf.data(), buf.size() - 1);
 		p3.load(rd2);
@@ -523,6 +535,49 @@ CYBOZU_TEST_AUTO(model)
 		a.bits = 12;
 		CYBOZU_TEST_ASSERT(a.finalize());
 		CYBOZU_TEST_ASSERT(a.isValid());
+	}
+	// in and out of the layers must be those made by the API
+	{
+		CNNModel<F> a = model;
+		CYBOZU_TEST_ASSERT(a.finalize());
+		// the same bit sizes as (3, 9, 8)
+		a.layers[0].in = TensorShape(3, 10, 8);
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		CYBOZU_TEST_ASSERT(!a.isValid());
+		a = model;
+		a.layers[1].in.w = 5;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.layers[2].in.c = 5;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.layers[0].out.h = 7;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.layers[1].out.c = 3;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.layers[2].out.h = 2;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.layers[0].kh = 3;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.layers[1].type = 3;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		a.input.h = 10;
+		CYBOZU_TEST_ASSERT(!a.finalize());
+		a = model;
+		CYBOZU_TEST_ASSERT(a.finalize());
+	}
+	// shift + bits does not wrap around
+	{
+		CNNModel<F> a;
+		CYBOZU_TEST_ASSERT(a.setInput(3, 9, 8, 20));
+		CYBOZU_TEST_ASSERT(!a.addDense(3, 0xfffffff0, false));
+		CYBOZU_TEST_ASSERT(!a.addConv(4, 2, 3, 0xfffffff0, true));
+		CYBOZU_TEST_ASSERT(a.layers.empty());
 	}
 	// only Pool
 	CNNModel<F> m2;

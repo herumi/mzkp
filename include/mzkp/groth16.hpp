@@ -46,6 +46,8 @@ inline bool nextJsonDec(std::string& out, std::string_view s, size_t& pos, const
 			while (q < n && '0' <= s[q] && s[q] <= '9') q++;
 			if (q == n) return false;
 			if (s[q] == '"' && q > pos + 1) {
+				// a decimal string does not begin with 0 except "0"
+				if (s[pos + 1] == '0' && q > pos + 2) return false;
 				out.assign(s.data() + pos + 1, q - pos - 1);
 				pos = q + 1;
 				return true;
@@ -132,6 +134,9 @@ inline bool readJsonU32(uint32_t& out, std::string_view s, std::string_view key)
 		q++;
 	}
 	if (q == pos) return false;
+	// not 02, and the value ends here (not 2.0, 2e1, 2x)
+	if (s[pos] == '0' && q > pos + 1) return false;
+	if (q == n || !(mcl::fp::isSpace(s[q]) || s[q] == ',' || s[q] == '}')) return false;
 	out = uint32_t(v);
 	return true;
 }
@@ -1291,6 +1296,9 @@ struct VerifyingKey {
 	bool verify(const Proof& proof, const Fr *X, size_t n) const
 	{
 		if (IC.empty() || n != IC.size() - 1) return false;
+		// update() was not called
+		const size_t coeffSize = mcl::getPrecomputedQcoeffSize();
+		if (gammaCoeff.size() != coeffSize || deltaCoeff.size() != coeffSize) return false;
 		if (!proof.isValid()) return false;
 		// e(A, B) e(-L, gamma2) e(-C, delta2) = e(alpha1, beta2)
 		G1 L;

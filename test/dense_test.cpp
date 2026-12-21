@@ -106,6 +106,37 @@ CYBOZU_TEST_AUTO(layer)
 	CYBOZU_TEST_ASSERT(!L.init(4, 4, 3, true, 21));
 	CYBOZU_TEST_ASSERT(!L.init(4, 4, 51, true, 12));
 	CYBOZU_TEST_ASSERT(!L.isValid());
+	// shift + bits does not wrap around
+	CYBOZU_TEST_ASSERT(!L.init(4, 4, 0xfffffff0, true, 20));
+	// isValid has the same ranges as init and limbBits is that of init
+	CYBOZU_TEST_ASSERT(L.init(4, 4, 17, true, 4));
+	CYBOZU_TEST_ASSERT(L.isValid());
+	{
+		Layer bad = L;
+		bad.shift = 0xffffffff;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.shift = 16;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.bits = 21;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.limbBits.back() = 2;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.limbBits.pop_back();
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.limbBits.push_back(0);
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.numOut = size_t(-1);
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+		bad = L;
+		bad.numIn = size_t(1) << 32;
+		CYBOZU_TEST_ASSERT(!bad.isValid());
+	}
 }
 
 template<class DA, class G, class F>
