@@ -19,6 +19,8 @@ The details which are not in [readme.md](readme.md). The API is not fixed yet an
 
 Call `mzkp::init()` (`mzkp/init.hpp`, included by the headers of mzkp) once before any other function. It initializes mcl for the curves of the build and the Poseidon parameters, and returns true if success. `initCurve()` is the low-level one which initializes only the curves, without the Poseidon parameters. The C API has `mzkpInit` and `mzkpGroth16Init` instead. These functions are not thread safe.
 
+The provers take their random numbers from the random source of the OS (through mcl). If it fails, a function returns false or throws `cybozu::Exception`, depending on the function. Handle both in C++, and do not use the output of a failed call. No exception goes out of the [C API](#c-api): its functions return 0 or NULL.
+
 ## Build configurations
 
 | command | curve | `MZKP_CURVE` | IVC | suffix | compile options |
