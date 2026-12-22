@@ -1,4 +1,4 @@
-# mzkp v0.90.0
+# mzkp v0.90
 
 mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://github.com/herumi/mcl).
 
@@ -163,3 +163,11 @@ See [Samples](api.md#samples) for the options and the other samples, and [Timing
 
 modified new BSD License ([LICENSE](LICENSE))
 http://opensource.org/licenses/BSD-3-Clause
+
+## Author
+
+MITSUNARI Shigeo(herumi@nifty.com)
+
+## Sponsors welcome
+[GitHub Sponsor](https://github.com/sponsors/herumi)
+
