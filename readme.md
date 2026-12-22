@@ -22,6 +22,8 @@ The prover is not constant-time: its running time and memory accesses depend on 
 
 See [api.md](api.md) for the details and [bench.md](bench.md) for the comparison with microsoft/Nova, gnark and rapidsnark.
 
+Rust binding: [mzkp-rust](https://github.com/herumi/mzkp-rust) (the crate [mzkp](https://crates.io/crates/mzkp)) for Groth16 and the IVC.
+
 ## Build
 
 ```
