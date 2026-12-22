@@ -356,10 +356,10 @@ struct PreprocessedR1CSSNARK {
 		{
 			cybozu::Sha256 h;
 			h.update("mzkp.ppsnark.vk", 15);
-			h.update(&numCons, sizeof(numCons));
-			h.update(&numVars, sizeof(numVars));
-			h.update(&numIO, sizeof(numIO));
-			h.update(&N, sizeof(N));
+			local::updateU32(h, numCons);
+			local::updateU32(h, numVars);
+			local::updateU32(h, numIO);
+			local::updateU64(h, N);
 			comm.update(h);
 			uint8_t md[32];
 			h.digest(md, sizeof(md), 0, 0);

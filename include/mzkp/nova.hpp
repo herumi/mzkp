@@ -478,8 +478,7 @@ public:
 	{
 		cybozu::Sha256 h;
 		h.update("mzkp.pp", 7);
-		uint64_t a = arity;
-		h.update(&a, sizeof(a));
+		local::updateU64(h, arity);
 		shape1.update(h);
 		shape2.update(h);
 		ck1.update(h);

@@ -240,8 +240,9 @@ private:
 	*/
 	static void absorbSeg(Transcript<F>& T, std::string_view label, size_t n, const G& C)
 	{
-		const uint64_t n64 = n;
-		T.absorbBytes(label, &n64, sizeof(n64));
+		uint8_t buf[8];
+		cybozu::Set64bitAsLE(buf, n);
+		T.absorbBytes(label, buf, sizeof(buf));
 		T.absorbPoint(label, C);
 	}
 	// the prover commits each message and absorbs the commitment

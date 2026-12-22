@@ -10,6 +10,7 @@
 #include <mcl/bn.hpp>
 #include <mzkp/init.hpp> // the engines and mzkp::init
 #include <cybozu/sha2.hpp>
+#include <cybozu/endian.hpp>
 #include <mzkp/parallel.hpp>
 #include <mzkp/random.hpp>
 #include <mzkp/pool.hpp>
@@ -37,6 +38,20 @@ inline void setDigest(F& x, const uint8_t md[32])
 	bool b;
 	x.setArray(&b, buf, 32); // little endian
 	assert(b); (void)b;
+}
+
+inline void updateU32(cybozu::Sha256& h, uint32_t v)
+{
+	uint8_t t[4];
+	cybozu::Set32bitAsLE(t, v);
+	h.update(t, sizeof(t));
+}
+
+inline void updateU64(cybozu::Sha256& h, uint64_t v)
+{
+	uint8_t t[8];
+	cybozu::Set64bitAsLE(t, v);
+	h.update(t, sizeof(t));
 }
 
 // the serialized size of an element
@@ -77,13 +92,13 @@ struct Writer {
 	void writeU32(uint32_t v)
 	{
 		uint8_t t[4];
-		for (size_t i = 0; i < 4; i++) t[i] = uint8_t(v >> (8 * i));
+		cybozu::Set32bitAsLE(t, v);
 		write(t, 4);
 	}
 	void writeU64(uint64_t v)
 	{
 		uint8_t t[8];
-		for (size_t i = 0; i < 8; i++) t[i] = uint8_t(v >> (8 * i));
+		cybozu::Set64bitAsLE(t, v);
 		write(t, 8);
 	}
 	template<class T>
@@ -140,17 +155,13 @@ struct Reader {
 	{
 		uint8_t t[4];
 		if (!read(t, 4)) return 0;
-		uint32_t v = 0;
-		for (size_t i = 0; i < 4; i++) v |= uint32_t(t[i]) << (8 * i);
-		return v;
+		return cybozu::Get32bitAsLE(t);
 	}
 	uint64_t readU64()
 	{
 		uint8_t t[8];
 		if (!read(t, 8)) return 0;
-		uint64_t v = 0;
-		for (size_t i = 0; i < 8; i++) v |= uint64_t(t[i]) << (8 * i);
-		return v;
+		return cybozu::Get64bitAsLE(t);
 	}
 	template<class T>
 	void readElem(T& x)
@@ -231,12 +242,17 @@ inline void msm(G& out, const G *pts, const F *sc, size_t n)
 	G::mulVecConstRef(out, pts, sc, n);
 }
 
-template<class T>
-inline void updateVec(cybozu::Sha256& h, const std::vector<T>& v)
+// the number of the elements (8 bytes) and the elements (4 bytes each), little endian
+inline void updateU32Vec(cybozu::Sha256& h, const std::vector<uint32_t>& v)
 {
-	uint64_t n = v.size();
-	h.update(&n, sizeof(n));
-	if (n > 0) h.update(v.data(), sizeof(T) * v.size());
+	updateU64(h, v.size());
+	const size_t BATCH = 1024;
+	uint8_t buf[4 * BATCH];
+	for (size_t top = 0; top < v.size(); top += BATCH) {
+		const size_t m = (std::min)(BATCH, v.size() - top);
+		for (size_t i = 0; i < m; i++) cybozu::Set32bitAsLE(buf + 4 * i, v[top + i]);
+		h.update(buf, 4 * m);
+	}
 }
 
 } // mzkp::local
@@ -332,10 +348,10 @@ struct SparseMatrix {
 	}
 	void update(cybozu::Sha256& h) const
 	{
-		h.update(&numRows, sizeof(numRows));
-		h.update(&numCols, sizeof(numCols));
-		local::updateVec(h, rowPtr);
-		local::updateVec(h, colIdx);
+		local::updateU32(h, numRows);
+		local::updateU32(h, numCols);
+		local::updateU32Vec(h, rowPtr);
+		local::updateU32Vec(h, colIdx);
 		for (size_t i = 0; i < val.size(); i++) {
 			uint8_t buf[64];
 			size_t n = val[i].serialize(buf, sizeof(buf));
@@ -493,10 +509,9 @@ struct CommitmentKey {
 	bool operator==(const CommitmentKey& rhs) const { return gen == rhs.gen && h == rhs.h && kzgG2 == rhs.kzgG2; }
 	void update(cybozu::Sha256& hash) const
 	{
-		uint64_t n = gen.size();
-		hash.update(&n, sizeof(n));
-		uint64_t k = kzgG2.size();
-		hash.update(&k, sizeof(k));
+		local::updateU64(hash, gen.size());
+		const uint64_t k = kzgG2.size();
+		local::updateU64(hash, k);
 		if (k > 0) hash.update(kzgG2.data(), kzgG2.size());
 		uint8_t buf[128];
 		for (size_t i = 0; i < gen.size(); i++) {
@@ -527,22 +542,24 @@ struct CommitmentKey {
 		const size_t labelSize = label.size();
 		std::vector<uint8_t> msg(labelSize + 8 + 4);
 		memcpy(msg.data(), label.data(), labelSize);
-		for (size_t k = 0; k < 8; k++) msg[labelSize + k] = uint8_t(uint64_t(i) >> (8 * k));
+		cybozu::Set64bitAsLE(&msg[labelSize], i);
 		for (uint32_t ctr = 0; ctr < maxTry; ctr++) {
-			for (size_t k = 0; k < 4; k++) msg[labelSize + 8 + k] = uint8_t(ctr >> (8 * k));
+			cybozu::Set32bitAsLE(&msg[labelSize + 8], ctr);
 			mcl::hashAndMapToG1(P, msg.data(), msg.size(), dst, sizeof(dst) - 1);
 			if (!P.isZero()) return true;
 		}
 #else
 		cybozu::Sha256 hash;
-		const uint64_t idx = i;
 		for (uint32_t ctr = 0; ctr < maxTry; ctr++) {
 			uint8_t md[32];
 			hash.clear();
 			hash.update(label.data(), label.size());
 			hash.update("mzkp.ck", 7);
-			hash.update(&idx, sizeof(idx));
-			hash.digest(md, sizeof(md), &ctr, sizeof(ctr));
+			// i (8 bytes) and ctr (4 bytes), little endian
+			local::updateU64(hash, i);
+			uint8_t ctrBuf[4];
+			cybozu::Set32bitAsLE(ctrBuf, ctr);
+			hash.digest(md, sizeof(md), ctrBuf, sizeof(ctrBuf));
 			Base x, y;
 			x.setArrayMask(md, 32);
 			if (G::getYfromX(y, x, false)) {
@@ -793,9 +810,9 @@ struct R1CSShape {
 	// digest of the shape: H(numCons, numVars, numIO, A, B, C) truncated to HASH_BIT bits
 	void update(cybozu::Sha256& h) const
 	{
-		h.update(&numCons, sizeof(numCons));
-		h.update(&numVars, sizeof(numVars));
-		h.update(&numIO, sizeof(numIO));
+		local::updateU32(h, numCons);
+		local::updateU32(h, numVars);
+		local::updateU32(h, numIO);
 		A.update(h);
 		B.update(h);
 		C.update(h);

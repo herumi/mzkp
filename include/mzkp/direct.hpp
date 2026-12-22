@@ -180,7 +180,7 @@ public:
 		shape.update(h);
 		ck.update(h);
 		// the way of the setup (rowBits is in the serialized header)
-		h.update(&rowBits, sizeof(rowBits));
+		local::updateU32(h, rowBits);
 		uint8_t md[32];
 		h.digest(md, sizeof(md), 0, 0);
 		memcpy(digest, md, 32);

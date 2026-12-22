@@ -213,13 +213,13 @@ private:
 	static void writeU32(uint32_t v, FILE *fp)
 	{
 		uint8_t t[4];
-		for (int i = 0; i < 4; i++) t[i] = uint8_t(v >> (8 * i));
+		cybozu::Set32bitAsLE(t, v);
 		fwrite(t, 1, 4, fp);
 	}
 	static void writeU64(uint64_t v, FILE *fp)
 	{
 		uint8_t t[8];
-		for (int i = 0; i < 8; i++) t[i] = uint8_t(v >> (8 * i));
+		cybozu::Set64bitAsLE(t, v);
 		fwrite(t, 1, 8, fp);
 	}
 };

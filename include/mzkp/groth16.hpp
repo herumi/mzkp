@@ -1777,13 +1777,13 @@ inline bool saveZkey(std::string_view path, const ProvingKey& pk, const Verifyin
 	};
 	auto putU32 = [&](uint32_t v) {
 		uint8_t t[4];
-		for (size_t i = 0; i < 4; i++) t[i] = uint8_t(v >> (8 * i));
+		cybozu::Set32bitAsLE(t, v);
 		put(t, 4);
 	};
 	auto putSec = [&](uint32_t id, uint64_t size) {
 		putU32(id);
 		uint8_t t[8];
-		for (size_t i = 0; i < 8; i++) t[i] = uint8_t(size >> (8 * i));
+		cybozu::Set64bitAsLE(t, size);
 		put(t, 8);
 	};
 	// num items of unit bytes: f(dst, i) writes the i-th one

@@ -50,8 +50,7 @@ class Transcript {
 	}
 	void update(cybozu::Sha256& h, std::string_view label) const
 	{
-		uint64_t n = label.size();
-		h.update(&n, sizeof(n));
+		local::updateU64(h, label.size());
 		h.update(label.data(), label.size());
 	}
 public:
@@ -68,8 +67,7 @@ public:
 		h.update(state_, sizeof(state_));
 		h.update("ab", 2);
 		update(h, label);
-		uint64_t n64 = n;
-		h.update(&n64, sizeof(n64));
+		local::updateU64(h, n);
 		h.digest(state_, sizeof(state_), data, n);
 	}
 	// domain separator
@@ -116,7 +114,7 @@ public:
 		h.update(state_, sizeof(state_));
 		h.update("sq", 2);
 		update(h, label);
-		h.update(&round_, sizeof(round_));
+		local::updateU64(h, round_);
 		h.digest(state_, sizeof(state_), 0, 0);
 		round_++;
 		bool b;
