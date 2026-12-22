@@ -801,6 +801,7 @@ struct JpkiCertCircuitT : Circuit<F> {
 	/*
 		set the witness by the certificate (DER) and the modulus of the CA
 		The signature is not verified here (prove fails if it is wrong).
+		blind must be secret, uniformly random and new for each c which must not be linked (the same blind gives the same c)
 		return false if the certificate does not fit the parameters or the attributes are not found
 	*/
 	bool set(const uint8_t *der, size_t size, const BigUint& caN, const F& _blind)

@@ -223,6 +223,7 @@ bool ok = proof.verify(vk, pp, hk, Xpub, commX);
 See [readme.md](readme.md#groth16) for an example of the prover and the verifier.
 
 - `proof.prove(pk, z)` does not check that the wires z satisfy the R1CS. The proof is not valid if they do not.
+- `prove` trusts the proving key: the zero knowledge of Groth16 assumes honest keys. If the keys are made by the verifier, then verify the proof by the verifying key of the same keys before sending it (`mzkpGroth16Verify` in the C API). A proof made with a broken proving key can disclose the wires, but it is not accepted by `verify`. If the verification fails, then do not send the proof and do not retry with another witness.
 - The public signals are z[1], ..., z[numPublic] (the public outputs and then the public inputs of Circom).
 - `setJson` / `getJson` of `VerifyingKey` and `Proof`, and `setPublicJson` / `getPublicJson` are for verification_key.json, proof.json and public.json of snarkjs. The set functions take `std::string_view`.
 - `serialize` / `deserialize` of `VerifyingKey` and `Proof` are the compact binary form of mzkp.
@@ -423,6 +424,7 @@ bool ok = proof.verify(params, pub, discMsg, disc, discN, nonce, nonceSize);
 - The messages of BBS are the scalars (m[0], ..., m[L-1], s). s is the blinding factor of the holder and is never disclosed. The header is empty and the nonce is the presentation header.
 - `Proof::data` made by `prove` is a proof of the draft.
 - `proveWithCommitment` also makes a commitment of some hidden messages, which is given to `HiddenInputSNARK` to prove a statement on them (e.g. the range of the date of birth). This proof is an extension of mcl (`bbsProofGenCom`), not of the draft.
+- The blinding factor `t` of `proveWithCommitment` must be uniformly random and new for each proof (`t.setByCSPRNG()`). The commitment is determined by the committed messages and `t`, so two proofs with the same `t` are linkable and disclose the difference of the committed messages, and a zero or known `t` lets anyone test the candidates of the messages. The same `t` is used only for the proof of `HiddenInputSNARK` on this commitment (as `rX`).
 
 ## Multithreading
 

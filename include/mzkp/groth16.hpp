@@ -980,7 +980,7 @@ struct Proof {
 	{
 		return prove(pk, z.data(), z.size());
 	}
-	// prove with the given r and s (r = s = 0: not zero knowledge, for tests)
+	// prove with the given r and s (for tests). r and s must be uniformly random and new for each proof, otherwise it is not zero knowledge
 	bool proveWithRandom(const ProvingKey& pk, const mcl::Fr *z, size_t n, const mcl::Fr& r, const mcl::Fr& s)
 	{
 		typedef mcl::Fr Fr;
