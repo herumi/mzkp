@@ -11,6 +11,20 @@
 #include <stdint.h>
 
 /*
+	WebAssembly: the following macros are defined automatically (they can also be defined by the user for the other targets).
+	MZKP_DONT_USE_AES: random.hpp does not use cybozu/aes.hpp, which needs OpenSSL for wasm.
+	MZKP_DONT_USE_MMAP: binfile.hpp reads a file by fread instead of mmap.
+*/
+#ifdef __wasm__
+	#ifndef MZKP_DONT_USE_AES
+		#define MZKP_DONT_USE_AES
+	#endif
+	#ifndef MZKP_DONT_USE_MMAP
+		#define MZKP_DONT_USE_MMAP
+	#endif
+#endif
+
+/*
 	The cycle is fixed by MCL_USE_GRUMPKIN of mcl:
 	1: bn254 (BN_SNARK1) and Grumpkin (MCL_FP_BIT = MCL_FR_BIT = 256)
 	2: bn382 and Grumpkin382 (MCL_FP_BIT = MCL_FR_BIT = 384)

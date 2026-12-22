@@ -22,7 +22,7 @@
 	the result does not depend on the number of threads.
 	The seed and the keystream are cleared after use.
 
-	Define MZKP_DONT_USE_AES to use F::setByCSPRNG for each element
+	Define MZKP_DONT_USE_AES to use F::setByCSPRNG for each element (it is defined automatically for WebAssembly, see config.hpp)
 	(cybozu/aes.hpp needs AES-NI on x64, CommonCrypto on macOS, bcrypt on Windows / ARM64 and OpenSSL on the others).
 */
 #include <mzkp/config.hpp>

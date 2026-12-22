@@ -9,7 +9,12 @@
 	The fields of the files must be those of the build (the byte sizes are FIELD_BYTE for Fr and BASE_BYTE for Fp).
 */
 #include <mzkp/r1cs.hpp>
+#ifdef MZKP_DONT_USE_MMAP
+#include <stdio.h>
+#include <vector>
+#else
 #include <cybozu/mmap.hpp>
+#endif
 #include <string>
 #include <string_view>
 
@@ -19,18 +24,44 @@ namespace local {
 
 /*
 	call f(buf, size) with the read-only mapping of the file
-	return false if the file can not be opened (cybozu::Exception of cybozu::Mmap is caught here)
+	return false if the file can not be opened or an exception is thrown (by cybozu::Mmap, f or out of memory)
+	MZKP_DONT_USE_MMAP: the whole file is read into memory instead of the mapping.
 */
 template<class Func>
 inline bool withMappedFile(std::string_view path, const Func& f)
 {
+#ifdef MZKP_DONT_USE_MMAP
+	FILE *fp = fopen(std::string(path).c_str(), "rb"); // path may not be terminated by 0
+	if (fp == NULL) return false;
+	bool ok = false;
+	try {
+		size_t size = 0;
+		std::vector<uint8_t> buf;
+		for (;;) {
+			const size_t CHUNK = size_t(1) << 20;
+			if (buf.size() - size < CHUNK) buf.resize(buf.size() + (std::max)(CHUNK, buf.size()));
+			const size_t n = fread(buf.data() + size, 1, buf.size() - size, fp);
+			if (n == 0) break;
+			size += n;
+		}
+		ok = ferror(fp) == 0;
+		fclose(fp);
+		fp = NULL;
+		if (ok) ok = f(static_cast<const void*>(buf.data()), size);
+	} catch (...) {
+		ok = false;
+	}
+	if (fp) fclose(fp);
+	return ok;
+#else
 	try {
 		cybozu::Mmap m{std::string(path)}; // path may not be terminated by 0
 		if (!m.isValid()) return false;
 		return f(static_cast<const void*>(m.get()), size_t(m.size()));
-	} catch (cybozu::Exception&) {
+	} catch (...) {
 		return false;
 	}
+#endif
 }
 
 // a section of the binary file format of iden3 (magic, version, nSections, { id (u32), size (u64), data })
