@@ -1,3 +1,5 @@
+[![Build Status](https://github.com/herumi/mzkp/actions/workflows/test.yml/badge.svg)](https://github.com/herumi/mzkp/actions/workflows/test.yml)
+
 # mzkp v0.90
 
 mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://github.com/herumi/mcl).
