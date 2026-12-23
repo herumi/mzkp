@@ -754,7 +754,7 @@ private:
 		for (size_t i = 1; i < NUM_EVALS; i++) pw[i] = pw[i - 1] * cb;
 		std::vector<G> pts(NUM_EVALS);
 		for (size_t i = 0; i < NUM_EVALS; i++) pts[i] = *comms[i];
-		G::mulVecConstRef(comm, pts.data(), pw.data(), NUM_EVALS);
+		G::mulVec(comm, pts.data(), pw.data(), NUM_EVALS);
 		eval.clear();
 		for (size_t i = 0; i < NUM_EVALS; i++) eval += pw[i] * ev[i];
 		if (poly) {

@@ -1027,10 +1027,10 @@ struct Proof {
 			}
 		});
 		G1 H;
-		G1::mulVecConstRef(H, pk.pH.data(), a, N);
+		G1::mulVec(H, pk.pH.data(), a, N);
 		// the MSMs of the wires
 		G1 B1;
-		G1::mulVecConstRef(A, pk.pA.data(), z, n);
+		G1::mulVec(A, pk.pA.data(), z, n);
 		{
 			// the wires of B (b is free now. numVars may be larger than N)
 			const size_t nb = pk.bIdx.size();
@@ -1040,10 +1040,10 @@ struct Proof {
 			parallelFor(nb, local::VEC_PAR_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
 				for (size_t k = begin; k < end; k++) zb[k] = z[idx[k]];
 			});
-			G1::mulVecConstRef(B1, pk.pB1.data(), zb, nb);
-			G2::mulVecConstRef(B, pk.pB2.data(), zb, nb);
+			G1::mulVec(B1, pk.pB1.data(), zb, nb);
+			G2::mulVec(B, pk.pB2.data(), zb, nb);
 		}
-		G1::mulVecConstRef(C, pk.pC.data(), z + pk.numPublic + 1, pk.pC.size());
+		G1::mulVec(C, pk.pC.data(), z + pk.numPublic + 1, pk.pC.size());
 		// A = alpha1 + sum z[i] pA[i] + r delta1
 		G1 T;
 		A += pk.alpha1;
@@ -1303,7 +1303,7 @@ struct VerifyingKey {
 		// e(A, B) e(-L, gamma2) e(-C, delta2) = e(alpha1, beta2)
 		G1 L;
 		if (n > 0) {
-			G1::mulVecConstRef(L, IC.data() + 1, X, n);
+			G1::mulVec(L, IC.data() + 1, X, n);
 			L += IC[0];
 		} else {
 			L = IC[0];

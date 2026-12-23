@@ -173,7 +173,7 @@ struct ZkR1CSSNARK {
 					const size_t pos = i * C;
 					const size_t len = pos >= n0 ? 0 : (std::min)(C, n0 - pos);
 					// mulVec of mcl handles 0, 1, -1 and the small values of the witness (the scalars are sorted by the bit size)
-					G::mulVecConstRefPar(rows[i], ck.gen.data(), w + (len ? pos : 0), len, 0, mcl::ec::ParallelFor::seq());
+					G::mulVecPar(rows[i], ck.gen.data(), w + (len ? pos : 0), len, 0, mcl::ec::ParallelFor::seq());
 					G::mul(t, ck.h, blind[i]);
 					rows[i] += t;
 				}
@@ -618,7 +618,7 @@ struct ZkR1CSSNARK {
 		if (commW.size() == 1) {
 			comm = commW[0];
 		} else {
-			G::mulVecConstRef(comm, commW.data(), L.data(), commW.size());
+			G::mulVec(comm, commW.data(), L.data(), commW.size());
 		}
 		comm *= c;
 		comm += D;
