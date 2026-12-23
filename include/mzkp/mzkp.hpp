@@ -16,7 +16,7 @@
 
 namespace mzkp {
 
-static constexpr int version = 0x0900; // 0xABCD = A.BC.D
+static constexpr int version = 0x0910; // 0xABCD = A.BC.D
 
 // mzkp::init() is in mzkp/init.hpp
 

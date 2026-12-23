@@ -1,6 +1,6 @@
 [![Build Status](https://github.com/herumi/mzkp/actions/workflows/test.yml/badge.svg)](https://github.com/herumi/mzkp/actions/workflows/test.yml)
 
-# mzkp v0.90
+# mzkp v0.91
 
 mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://github.com/herumi/mcl).
 
@@ -162,6 +162,11 @@ See [Samples](api.md#samples) for the options and the other samples, and [Timing
 - `include/mzkp/spartan/`, `include/mzkp/transcript.hpp`, `include/mzkp/kzg.hpp`: Spartan for relaxed R1CS with and without preprocessing (Fiat-Shamir transcript, multilinear polynomials, sum-check, IPA, HyperKZG, the KZG SRS)
 - `include/mzkp/parallel.hpp`: parallelFor of the prover
 - `include/mzkp/{sha256,pbkdf2,chacha20,poly1305,chacha20poly1305,aes,bignum,circom}.hpp`: the [gadgets](api.md#gadgets)
+
+## History
+
+- 2026/12/23 v0.91 bump mcl to v4.50
+- 2026/12/22 v0.90 first version
 
 ## License
 
