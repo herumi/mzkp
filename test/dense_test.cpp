@@ -73,7 +73,7 @@ CYBOZU_TEST_AUTO(layer)
 		CYBOZU_TEST_EQUAL(L.table.size(), size_t(3));
 		CYBOZU_TEST_EQUAL(L.table[0].size(), tbl[ti].tableSize);
 		std::vector<int64_t> W, bias, x, out, q;
-		std::vector<std::vector<int64_t> > lo;
+		std::vector<std::vector<int64_t>> lo;
 		makeInput(W, bias, x, L);
 		CYBOZU_TEST_ASSERT(L.eval(out, q, lo, W, bias, x));
 		const int64_t half = int64_t(1) << (L.bits - 1);
@@ -379,8 +379,8 @@ void testKZG(const char *name, size_t size)
 
 CYBOZU_TEST_AUTO(argumentHyperKZG)
 {
-	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2", 256);
-	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1", 256);
+	testKZG<HyperKZGc2<BnEngine>>("HyperKZGc2", 256);
+	testKZG<HyperKZGc1<BnEngine>>("HyperKZGc1", 256);
 }
 
 // 12 bits with two limbs
@@ -393,7 +393,7 @@ CYBOZU_TEST_AUTO(bits12)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, size, "dense"));
-	typedef DenseLayerArgumentT<BnEngine, HyperKZG<BnEngine> > DA;
+	typedef DenseLayerArgumentT<BnEngine, HyperKZG<BnEngine>> DA;
 	testArgument<DA, mcl::G1, mcl::Fr>("HyperKZG", ck, 10, 30, 22, true, 12, true);
 	testArgument<DA, mcl::G1, mcl::Fr>("HyperKZG", ck, 64, 256, 20, true, 12, true);
 	testArgument<DA, mcl::G1, mcl::Fr>("HyperKZG", ck, 10, 30, 22, false, 12);

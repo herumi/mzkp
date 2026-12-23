@@ -24,7 +24,7 @@ namespace mzkp {
 */
 template<class E, class EE> struct ZkR1CSSNARK;
 
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct RelaxedR1CSSNARK {
 	friend struct ZkR1CSSNARK<E, EE>; // spartan/zksnark.hpp uses accumulateABC and evaluateMatrices
 	typedef typename E::Scalar F;
@@ -253,7 +253,7 @@ struct RelaxedR1CSSNARK {
 		std::vector<F> coeffs(2);
 		coeffs[0] = 1;
 		coeffs[1] = rho;
-		std::vector<std::vector<F> > points(2);
+		std::vector<std::vector<F>> points(2);
 		points[0].assign(ry.begin() + 1, ry.end());
 		points[1] = rx;
 		std::vector<F> claims(2);
@@ -459,7 +459,7 @@ private:
 		const size_t numBlocks = (len >> COL_SHIFT) + 1;
 		std::vector<uint32_t> hist(numBlocks);
 		{
-			std::vector<std::vector<uint32_t> > part(nt);
+			std::vector<std::vector<uint32_t>> part(nt);
 			for (int m = 0; m < 3; m++) {
 				const uint32_t *colIdx = Ms[m]->colIdx.data();
 				parallelFor(Ms[m]->nnz(), PAR_MIN_NNZ, [&](size_t begin, size_t end, size_t tid) {

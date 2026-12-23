@@ -51,7 +51,7 @@ void testProd()
 		const size_t N = size_t(1) << n;
 		std::vector<F> tau(n);
 		for (size_t i = 0; i < n; i++) setRand(tau[i]);
-		std::vector<std::vector<F> > D(K);
+		std::vector<std::vector<F>> D(K);
 		for (size_t k = 0; k < K; k++) {
 			D[k].resize(N);
 			for (size_t i = 0; i < N; i++) setRand(D[k][i]);
@@ -65,7 +65,7 @@ void testProd()
 			for (size_t k = 0; k < K; k++) t *= D[k][i];
 			claim += t;
 		}
-		const std::vector<std::vector<F> > org = D;
+		const std::vector<std::vector<F>> org = D;
 		SumcheckProof<F> sc;
 		std::vector<F> r, r2, ev;
 		{
@@ -618,8 +618,8 @@ void testKZG(const char *name)
 
 CYBOZU_TEST_AUTO(argumentHyperKZG)
 {
-	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2");
-	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
+	testKZG<HyperKZGc2<BnEngine>>("HyperKZGc2");
+	testKZG<HyperKZGc1<BnEngine>>("HyperKZGc1");
 }
 
 // 12 bits : the shape of LeNet for a 3 x 32 x 32 input
@@ -632,7 +632,7 @@ CYBOZU_TEST_AUTO(lenet)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, size, "cnn"));
-	typedef CNNArgumentT<BnEngine, HyperKZG<BnEngine> > CA;
+	typedef CNNArgumentT<BnEngine, HyperKZG<BnEngine>> CA;
 	const LayerDef def[] = { { 'c', 6, 5, 5, true }, { 'p', 0, 0, 0, false }, { 'c', 16, 5, 5, true }, { 'p', 0, 0, 0, false }, { 'd', 120, 0, 0, true }, { 'd', 84, 0, 0, true }, { 'd', 10, 0, 0, false } };
 	testCNN<CA, mcl::G1, mcl::Fr>("HyperKZG", ck, TensorShape(3, 32, 32), def, 7, 12, 12, true);
 }

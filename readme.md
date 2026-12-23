@@ -4,11 +4,18 @@
 
 mzkp is a C++17 library of zero-knowledge (ZK) proofs built on [mcl](https://github.com/herumi/mcl).
 
-- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed ZK proof.
-- DirectSNARK: a zkSNARK of one R1CS circuit (Spartan, [Setty 2019](https://eprint.iacr.org/2019/550), with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
 - Groth16: the prover and the verifier compatible with [snarkjs](https://github.com/iden3/snarkjs) / [rapidsnark](https://github.com/iden3/rapidsnark) (`.zkey`, `.wtns`, proof.json, verification_key.json) on bn254 or BLS12-381. The proofs and the verifying keys are also exchanged with [arkworks](https://github.com/arkworks-rs/groth16) (ark-groth16), and a proof is written as the calldata of the Solidity verifier of snarkjs.
+- IVC: Nova (folding scheme, [Kothapalli, Setty, Tzialla 2021](https://eprint.iacr.org/2021/370)) with [CycleFold](https://eprint.iacr.org/2023/1192) on the bn254 / Grumpkin cycle (or the bn382 / Grumpkin382 cycle), and its compressed ZK proof.
+- Rust binding: [mzkp-rust](https://github.com/herumi/mzkp-rust) (the crate [mzkp](https://crates.io/crates/mzkp)) for Groth16 and the IVC.
+- DirectSNARK: a zkSNARK of one R1CS circuit (Spartan, [Setty 2019](https://eprint.iacr.org/2019/550), with IPA or HyperKZG) on bn254, bn382 or BLS12-381.
 - Lookup and CNN: a lookup argument ([LogUp](https://eprint.iacr.org/2022/1530) with GKR) and a ZK argument for the inference of a quantized CNN, without an R1CS circuit of it. See [Lookup and CNN arguments](api.md#lookup-and-cnn-arguments).
 - Gadgets: Poseidon, SHA-256, PBKDF2, ChaCha20-Poly1305, AES, multi-precision integers, and a loader of Circom / snarkjs files.
+
+## Benchmark
+
+See [bench.md](bench.md) for the comparison with microsoft/Nova, gnark and rapidsnark.
+
+## Notes
 
 bn254 is the curve also called alt_bn128 (`MCL_BN_SNARK1` of mcl), not `MCL_BN254`.
 
@@ -20,10 +27,6 @@ This library is experimental and has not yet been reviewed by a third party. The
 
 The prover is not constant-time: its running time and memory accesses depend on the secret values (the witness). Do not use it where an attacker can observe them.
 
-See [api.md](api.md) for the details and [bench.md](bench.md) for the comparison with microsoft/Nova, gnark and rapidsnark.
-
-Rust binding: [mzkp-rust](https://github.com/herumi/mzkp-rust) (the crate [mzkp](https://crates.io/crates/mzkp)) for Groth16 and the IVC.
-
 ## Build
 
 ```
@@ -34,6 +37,48 @@ make test
 ```
 
 The default is the bn254 / Grumpkin cycle. Link only `lib/libmzkp256.a`, which also contains mcl. Compile your C++ code with `-DMCL_FP_BIT=256 -DMCL_USE_GRUMPKIN=1`, the same options as the library. See [Build configurations](api.md#build-configurations) for the other curves.
+
+## Demo
+
+`sample/hashchain.cpp` proves a hash chain $z_{i+1} = \mathrm{Poseidon}^k(z_i)$ by the IVC and verifies it in a time independent of the number of steps.
+
+```
+make sample
+bin/hashchain.exe prove  -n 1000 -k 100 -x 123 -o proof.bin   # 1000 steps, 100 hashes per step
+bin/hashchain.exe verify -n 1000 -k 100 -x 123 -o proof.bin
+```
+
+See [Samples](api.md#samples) for the options and the other samples, and [Timing](api.md#timing) for the performance.
+
+## Groth16
+
+`mzkp/groth16.hpp` reads the files of Circom / snarkjs and makes a proof which snarkjs and rapidsnark verify (and verifies theirs). The curve is that of the build: bn254 (bn128 of Circom), or BLS12-381 with `MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`.
+
+```cpp
+#include <mzkp/mzkp.hpp>
+#include <mzkp/groth16.hpp>
+using namespace mzkp;
+
+init(); // mzkp::init(): call it once at first
+// the prover
+groth16::ProvingKey pk;
+pk.loadZkey("circuit.zkey");
+std::vector<mcl::Fr> z;
+groth16::loadWitness(z, "witness.wtns");
+groth16::Proof proof;
+proof.prove(pk, z);
+std::string proofJson = proof.getJson(); // proof.json of snarkjs
+std::string publicJson = groth16::getPublicJson(z.data() + 1, pk.numPublic); // public.json
+
+// the verifier
+groth16::VerifyingKey vk;
+vk.setJson(vkJson); // the text of verification_key.json, or vk.loadZkey("circuit.zkey")
+std::vector<mcl::Fr> X;
+groth16::setPublicJson(X, publicJson);
+bool ok = vk.verify(proof, X);
+```
+
+`groth16::setup` makes the keys from an R1CS with a random trapdoor (for tests and benchmarks: there is no MPC ceremony) and `groth16::saveZkey` writes them as a `.zkey` file. See [Groth16](api.md#groth16) and the [C API](api.md#groth16-c-api).
 
 ## IVC
 
@@ -54,7 +99,7 @@ struct CubicCircuit : StepCircuit<mcl::Fr> {
 	}
 };
 
-init(); // mzkp::init() : call it once at first
+init(); // mzkp::init(): call it once at first
 CubicCircuit step;
 PublicParams pp;
 pp.setup(step);
@@ -100,47 +145,9 @@ bool ok = ds.verify(vk, pp, X);
 
 `DirectSNARK` uses Pedersen + IPA (no trusted setup). `DirectSNARKKZG` (HyperKZG) and `DirectSNARKPP` (preprocessing) need an SRS. See [DirectSNARK](api.md#directsnark) and [Gadgets](api.md#gadgets).
 
-## Groth16
+## API
 
-`mzkp/groth16.hpp` reads the files of Circom / snarkjs and makes a proof which snarkjs and rapidsnark verify (and verifies theirs). The curve is that of the build: bn254 (bn128 of Circom), or BLS12-381 with `MCL_USE_GRUMPKIN=0 MCL_FP_BIT=384 MCL_FR_BIT=256`.
-
-```cpp
-#include <mzkp/mzkp.hpp>
-#include <mzkp/groth16.hpp>
-using namespace mzkp;
-
-init(); // mzkp::init() : call it once at first
-// the prover
-groth16::ProvingKey pk;
-pk.loadZkey("circuit.zkey");
-std::vector<mcl::Fr> z;
-groth16::loadWitness(z, "witness.wtns");
-groth16::Proof proof;
-proof.prove(pk, z);
-std::string proofJson = proof.getJson(); // proof.json of snarkjs
-std::string publicJson = groth16::getPublicJson(z.data() + 1, pk.numPublic); // public.json
-
-// the verifier
-groth16::VerifyingKey vk;
-vk.setJson(vkJson); // the text of verification_key.json, or vk.loadZkey("circuit.zkey")
-std::vector<mcl::Fr> X;
-groth16::setPublicJson(X, publicJson);
-bool ok = vk.verify(proof, X);
-```
-
-`groth16::setup` makes the keys from an R1CS with a random trapdoor (for tests and benchmarks: there is no MPC ceremony) and `groth16::saveZkey` writes them as a `.zkey` file. See [Groth16](api.md#groth16) and the [C API](api.md#groth16-c-api).
-
-## Demo
-
-`sample/hashchain.cpp` proves a hash chain $z_{i+1} = \mathrm{Poseidon}^k(z_i)$ by the IVC and verifies it in a time independent of the number of steps.
-
-```
-make sample
-bin/hashchain.exe prove  -n 1000 -k 100 -x 123 -o proof.bin   # 1000 steps, 100 hashes per step
-bin/hashchain.exe verify -n 1000 -k 100 -x 123 -o proof.bin
-```
-
-See [Samples](api.md#samples) for the options and the other samples, and [Timing](api.md#timing) for the performance.
+See [api.md](api.md) for the details.
 
 ## Files
 

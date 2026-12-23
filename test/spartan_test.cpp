@@ -376,7 +376,7 @@ CYBOZU_TEST_AUTO(sumcheckBatch)
 	MultilinearPoly<F> P0, P1;
 	randPoly(P0, n0);
 	randPoly(P1, n1);
-	std::vector<std::vector<F> > points(2);
+	std::vector<std::vector<F>> points(2);
 	points[0].resize(n0);
 	points[1].resize(n1);
 	for (size_t i = 0; i < n0; i++) setRand(points[0][i]);
@@ -387,7 +387,7 @@ CYBOZU_TEST_AUTO(sumcheckBatch)
 	std::vector<F> coeffs(2);
 	coeffs[0] = 1;
 	setRand(coeffs[1]);
-	std::vector<MultilinearPoly<F> > P(2);
+	std::vector<MultilinearPoly<F>> P(2);
 	P[0] = P0;
 	P[1] = P1;
 	SumcheckProof<F> proof;
@@ -436,7 +436,7 @@ CYBOZU_TEST_AUTO(sumcheckBatch)
 	std::vector<F> bad = claims;
 	bad[0] += 1;
 	Transcript<F> tp2("b");
-	std::vector<MultilinearPoly<F> > P2(2);
+	std::vector<MultilinearPoly<F>> P2(2);
 	P2[0] = P0;
 	P2[1] = P1;
 	SumcheckProof<F> proof2;

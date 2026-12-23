@@ -373,8 +373,8 @@ void testKZG(const char *name)
 
 CYBOZU_TEST_AUTO(argumentHyperKZG)
 {
-	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2");
-	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
+	testKZG<HyperKZGc2<BnEngine>>("HyperKZGc2");
+	testKZG<HyperKZGc1<BnEngine>>("HyperKZGc1");
 }
 
 // MZKP_BENCH=1 : a x b matrix times a vector, and a square product
@@ -388,7 +388,7 @@ CYBOZU_TEST_AUTO(bench)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, size, "matmul"));
-	typedef MatMulArgumentT<BnEngine, HyperKZG<BnEngine> > MA;
+	typedef MatMulArgumentT<BnEngine, HyperKZG<BnEngine>> MA;
 	testArgument<MA, mcl::G1, mcl::Fr>("HyperKZG", ck, 1024, 1024, 1, true);
 	testArgument<MA, mcl::G1, mcl::Fr>("HyperKZG", ck, 512, 512, 512, true);
 }

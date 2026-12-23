@@ -566,7 +566,7 @@ struct RecursiveSNARKT {
 	typedef PublicParamsT<E1, E2> PP;
 	typedef AugmentedCircuit<E1, E2> Circuit1;
 	typedef ECCircuit<E1> Circuit2;
-	typedef NIFS<E1, ROScalar<E1> > NIFS1; // the primary folding (the challenge over E1::Scalar)
+	typedef NIFS<E1, ROScalar<E1>> NIFS1; // the primary folding (the challenge over E1::Scalar)
 	typedef NIFS<E2> NIFS2; // the EC folding (the challenge over E2::Base = E1::Scalar)
 
 	RelaxedR1CSInstance<E1> rU1;

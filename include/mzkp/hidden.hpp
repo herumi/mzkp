@@ -31,7 +31,7 @@
 
 namespace mzkp {
 
-template<class E, class S = RelaxedR1CSSNARK<E> >
+template<class E, class S = RelaxedR1CSSNARK<E>>
 struct HiddenInputSNARKT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -40,7 +40,7 @@ struct HiddenInputSNARKT {
 	typedef typename Direct::ProverKey ProverKey;
 	typedef typename Direct::VerifierKey VerifierKey;
 	typedef CommitmentKey<G> HK;
-	typedef NIFSRelaxed<E, ROTranscript<E> > NIFS;
+	typedef NIFSRelaxed<E, ROTranscript<E>> NIFS;
 
 	// the proof
 	G commW; // the commitment of the witness (blinded)
@@ -348,14 +348,14 @@ typedef RangeCircuitT<mcl::Fr> RangeCircuit;
 // Pedersen + IPA
 typedef HiddenInputSNARKT<BnEngine> HiddenInputSNARK;
 // HyperKZG (DirectPublicParams::setupKZG); hk is still a Pedersen key
-typedef HiddenInputSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > HiddenInputSNARKKZG;
+typedef HiddenInputSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine>>> HiddenInputSNARKKZG;
 
 /*
 	HiddenInputSNARK with ZkR1CSSNARK (spartan/zksnark.hpp): the same statement (X_pub, commX = Com_hk(X_hid; rX)).
 	The hidden inputs are a segment of the messages of the sum-checks (see the header of zksnark.hpp), so the witness is not folded with a random pair.
 	rowBits of setup is that of DirectSNARKZT.
 */
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct HiddenInputSNARKZT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -448,6 +448,6 @@ struct HiddenInputSNARKZT {
 };
 
 typedef HiddenInputSNARKZT<BnEngine> HiddenInputSNARKZ;
-typedef HiddenInputSNARKZT<BnEngine, LinearEE<BnEngine::Point> > HiddenInputSNARKZL; // the linear-size opening (see DirectSNARKZL)
+typedef HiddenInputSNARKZT<BnEngine, LinearEE<BnEngine::Point>> HiddenInputSNARKZL; // the linear-size opening (see DirectSNARKZL)
 
 } // mzkp

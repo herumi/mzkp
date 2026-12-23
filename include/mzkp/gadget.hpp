@@ -47,7 +47,7 @@ struct PoseidonGadget {
 		len.setConst(F(n));
 		P::hash(ops, out, in, n, zero, len);
 	}
-	static void hash(ConstraintSystem<F>& cs, Lin<F>& out, const std::vector<Lin<F> >& in)
+	static void hash(ConstraintSystem<F>& cs, Lin<F>& out, const std::vector<Lin<F>>& in)
 	{
 		hash(cs, out, in.data(), in.size());
 	}
@@ -1048,7 +1048,7 @@ struct ScalarInstanceGadget {
 		out = t;
 	}
 	/*
-		the challenge of NIFS: r = ROScalar(ppDigest, U, u, T) (the same as NIFS<E, ROScalar<E> >::computeChallenge)
+		the challenge of NIFS: r = ROScalar(ppDigest, U, u, T) (the same as NIFS<E, ROScalar<E>>::computeChallenge)
 	*/
 	static void computeChallenge(CS& cs, std::vector<L>& rBits, const L& ppDigest, const Relaxed& U, const Strict& u, const PointL& T)
 	{

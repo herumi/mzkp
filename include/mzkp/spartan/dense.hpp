@@ -37,7 +37,7 @@ namespace mzkp {
 */
 template<class F>
 struct DenseLayer {
-	typedef std::vector<std::vector<F> > Cols;
+	typedef std::vector<std::vector<F>> Cols;
 	size_t numOut, numIn;
 	uint32_t shift, bits;
 	bool relu;
@@ -106,7 +106,7 @@ struct DenseLayer {
 		out, q: numOut values, lo[k]: the limbs
 		return false if the sizes are wrong or q is out of the range
 	*/
-	bool eval(std::vector<int64_t>& out, std::vector<int64_t>& q, std::vector<std::vector<int64_t> >& lo, const std::vector<int64_t>& W, const std::vector<int64_t>& bias, const std::vector<int64_t>& x) const
+	bool eval(std::vector<int64_t>& out, std::vector<int64_t>& q, std::vector<std::vector<int64_t>>& lo, const std::vector<int64_t>& W, const std::vector<int64_t>& bias, const std::vector<int64_t>& x) const
 	{
 		if (!isValid() || W.size() != numOut * numIn || bias.size() != numOut || x.size() != numIn) return false;
 		out.resize(numOut);
@@ -145,7 +145,7 @@ template<class F>
 struct DenseLayerWitness {
 	DenseMatrix<F> W;
 	std::vector<F> bias, x, out, q;
-	std::vector<std::vector<F> > lo;
+	std::vector<std::vector<F>> lo;
 	std::vector<int64_t> outInt; // out as integers (the input of the next layer)
 
 	static void toField(std::vector<F>& y, const std::vector<int64_t>& v)
@@ -161,7 +161,7 @@ struct DenseLayerWitness {
 	bool set(const DenseLayer<F>& L, const std::vector<int64_t>& W_, const std::vector<int64_t>& bias_, const std::vector<int64_t>& x_)
 	{
 		std::vector<int64_t> qi;
-		std::vector<std::vector<int64_t> > loi;
+		std::vector<std::vector<int64_t>> loi;
 		if (!L.eval(outInt, qi, loi, W_, bias_, x_)) return false;
 		W.rows = L.numOut;
 		W.cols = L.numIn;
@@ -346,7 +346,7 @@ public:
 	The openings are four: the random linear combination of q, lo_k, out and bias at ri, x at rj, W at (ri, rj) and the multiplicities at rt.
 	EE: the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= 2^(outVars + inVars) and the size of the table.
 */
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct DenseLayerArgumentT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;

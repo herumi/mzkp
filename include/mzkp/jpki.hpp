@@ -855,7 +855,7 @@ struct JpkiCertCircuitT : Circuit<F> {
 	bool synthesize(ConstraintSystem<F>& cs) const override
 	{
 		if (param.hiddenAttr || param.addrChunks > 0) return false;
-		std::vector<Lin<F> > bytes, m;
+		std::vector<Lin<F>> bytes, m;
 		const bool ok = synthesizeCert(cs, bytes, m);
 		allocCommitment(cs, m.data());
 		return ok;
@@ -876,7 +876,7 @@ struct JpkiCertCircuitT : Circuit<F> {
 		the public inputs N, the signature of the CA and the attributes
 		bytes: the bytes of the padded tbs, m: the scalars of the attributes (param.numScalars() elements)
 	*/
-	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bytes, std::vector<Lin<F> >& m) const
+	bool synthesizeCert(ConstraintSystem<F>& cs, std::vector<Lin<F>>& bytes, std::vector<Lin<F>>& m) const
 	{
 		typedef Lin<F> L;
 		typedef Sha256Gadget<F> Sha;

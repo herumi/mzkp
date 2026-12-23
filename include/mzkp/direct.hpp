@@ -252,12 +252,12 @@ public:
 /*
 	S: the SNARK of the relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
 */
-template<class E, class S = RelaxedR1CSSNARK<E> >
+template<class E, class S = RelaxedR1CSSNARK<E>>
 struct DirectSNARKT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
 	typedef DirectPublicParamsT<E> PP;
-	typedef NIFSRelaxed<E, ROTranscript<E> > NIFS;
+	typedef NIFSRelaxed<E, ROTranscript<E>> NIFS;
 
 	struct ProverKey {
 		typename S::ProverKey pk;
@@ -462,10 +462,10 @@ public:
 
 /*
 	DirectSNARK with ZkR1CSSNARK (spartan/zksnark.hpp): the witness is not folded with a random pair of the size of the circuit.
-	The statement, the public parameters and the keys are those of DirectSNARKT<E, RelaxedR1CSSNARK<E, EE> >.
+	The statement, the public parameters and the keys are those of DirectSNARKT<E, RelaxedR1CSSNARK<E, EE>>.
 	The proof is larger by the folded messages of the sum-checks.
 */
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct DirectSNARKZT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -575,21 +575,21 @@ typedef DirectPublicParamsT<BnEngine> DirectPublicParams;
 // Pedersen + IPA (no trusted setup)
 typedef DirectSNARKT<BnEngine> DirectSNARK;
 // HyperKZG (DirectPublicParams::setupKZG). c1 (the default): the opening by one commitment
-typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKKZGc1;
+typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine>>> DirectSNARKKZGc1;
 typedef DirectSNARKKZGc1 DirectSNARKKZG;
 // the preprocessing SNARK with HyperKZG (DirectPublicParams::setupKZG(c, srs, true))
-typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> > > DirectSNARKPPc1;
+typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine>>> DirectSNARKPPc1;
 typedef DirectSNARKPPc1 DirectSNARKPP;
 // the same with HyperKZGc2 (the opening by two commitments: the prover has one more MSM, the verifier has one Miller loop less)
-typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKKZGc2;
-typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > > DirectSNARKPPc2;
+typedef DirectSNARKT<BnEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine>>> DirectSNARKKZGc2;
+typedef DirectSNARKT<BnEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine>>> DirectSNARKPPc2;
 // ZkR1CSSNARK: the sum-checks run on the original witness (Pedersen + IPA, and HyperKZG)
 typedef DirectSNARKZT<BnEngine> DirectSNARKZ;
-typedef DirectSNARKZT<BnEngine, HyperKZGc1<BnEngine> > DirectSNARKZKZG;
+typedef DirectSNARKZT<BnEngine, HyperKZGc1<BnEngine>> DirectSNARKZKZG;
 /*
 	the linear-size opening (spartan/linear.hpp): the proof has 2^(numVarsLog - rowBits) more scalars and the prover does not run the IPA.
 	Use it with rowBits about the half of numVarsLog (rowBits = 0 sends a vector as long as the witness).
 */
-typedef DirectSNARKZT<BnEngine, LinearEE<BnEngine::Point> > DirectSNARKZL;
+typedef DirectSNARKZT<BnEngine, LinearEE<BnEngine::Point>> DirectSNARKZL;
 
 } // mzkp

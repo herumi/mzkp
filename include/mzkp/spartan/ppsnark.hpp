@@ -146,7 +146,7 @@ struct RoundPoints {
 	static void cubic(F& p0, F& c3, F& pm1, const MP *eq, const MP& A, const MP& B, const MP *C, bool minusOne)
 	{
 		const size_t half = A.size() / 2;
-		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+		Sum3<F> acc = parallelSum<Sum3<F>>(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
 			F dA, dB, dC, dE, t, u;
 			for (size_t i = begin; i < end; i++) {
 				F::sub(dA, A.Z[half + i], A.Z[i]);
@@ -189,7 +189,7 @@ struct RoundPoints {
 	static void triple(F& p0, F& c3, F& pm1, const MP& A, const MP& B, const MP& C)
 	{
 		const size_t half = A.size() / 2;
-		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+		Sum3<F> acc = parallelSum<Sum3<F>>(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
 			F dA, dB, dC, t;
 			for (size_t i = begin; i < end; i++) {
 				F::sub(dA, A.Z[half + i], A.Z[i]);
@@ -218,7 +218,7 @@ struct RoundPoints {
 	static void quad(F& p0, F& pm1, const MP& A, const MP& B)
 	{
 		const size_t half = A.size() / 2;
-		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+		Sum3<F> acc = parallelSum<Sum3<F>>(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
 			F dA, dB, t, u;
 			for (size_t i = begin; i < end; i++) {
 				F::mul(t, A.Z[i], B.Z[i]);
@@ -238,7 +238,7 @@ struct RoundPoints {
 	static void linearDiff(F& p0, F& pm1, const MP& A, const MP& B)
 	{
 		const size_t half = A.size() / 2;
-		Sum3<F> acc = parallelSum<Sum3<F> >(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
+		Sum3<F> acc = parallelSum<Sum3<F>>(Sum3<F>(), half, PAR_MIN_CHUNK, [&](size_t begin, size_t end, Sum3<F>& s) {
 			for (size_t i = begin; i < end; i++) {
 				F a, b;
 				F::sub(a, A.Z[i], B.Z[i]);
@@ -330,7 +330,7 @@ struct WitnessBoundInstance : SumcheckInstance<F> {
 	Spartan with preprocessing for committed relaxed R1CS
 	The prover commits L_row, L_col and the four memory oracles (blind 0); the verifier does O(log N) field work, a 15-point MSM and one evaluation argument.
 */
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct PreprocessedR1CSSNARK {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;

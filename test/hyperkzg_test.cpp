@@ -219,7 +219,7 @@ CYBOZU_TEST_AUTO(ptau)
 #include <cybozu/benchmark.hpp>
 
 // the default is the opening by one commitment
-static_assert(std::is_same<HyperKZG<BnEngine>, HyperKZGc1<BnEngine> >::value, "HyperKZG must be HyperKZGc1");
+static_assert(std::is_same<HyperKZG<BnEngine>, HyperKZGc1<BnEngine>>::value, "HyperKZG must be HyperKZGc1");
 
 inline mcl::G1& getW(HyperKZGc2<BnEngine>::Proof& proof, size_t k) { return proof.w[k]; }
 inline mcl::G1& getW(HyperKZGc1<BnEngine>::Proof& proof, size_t) { return proof.w; }
@@ -531,8 +531,8 @@ void testOtherGenerator(size_t ell)
 CYBOZU_TEST_AUTO(otherGenerator)
 {
 	for (size_t ell = 1; ell <= 4; ell++) {
-		testOtherGenerator<HyperKZGc2<BnEngine> >(ell);
-		testOtherGenerator<HyperKZGc1<BnEngine> >(ell);
+		testOtherGenerator<HyperKZGc2<BnEngine>>(ell);
+		testOtherGenerator<HyperKZGc1<BnEngine>>(ell);
 	}
 }
 

@@ -35,7 +35,7 @@ void testPoseidon()
 		const size_t n = ns[k];
 		ConstraintSystem<F> cs(true);
 		std::vector<F> in(n);
-		std::vector<Lin<F> > inL(n);
+		std::vector<Lin<F>> inL(n);
 		for (size_t i = 0; i < n; i++) {
 			setRand(in[i]);
 			inL[i] = cs.allocLin(in[i]);
@@ -66,7 +66,7 @@ void randPoint(typename E::Point& P)
 
 // 128-bit random scalar as bits and as a field element of S
 template<class F, class S>
-void randChallenge(ConstraintSystem<F>& cs, std::vector<Lin<F> >& bits, S& r, uint8_t buf[32])
+void randChallenge(ConstraintSystem<F>& cs, std::vector<Lin<F>>& bits, S& r, uint8_t buf[32])
 {
 	memset(buf, 0, 32);
 	for (size_t i = 0; i < CHALLENGE_BIT / 8; i++) buf[i] = uint8_t(g_rg.get32());
@@ -139,7 +139,7 @@ void testPoint()
 	PG::toNative(t, pR);
 	CYBOZU_TEST_EQUAL(t, P + Q);
 	// scalar mul
-	std::vector<Lin<F> > bits;
+	std::vector<Lin<F>> bits;
 	S r;
 	uint8_t buf[32];
 	randChallenge(cs, bits, r, buf);
@@ -150,7 +150,7 @@ void testPoint()
 	G::mul(R, P, r);
 	CYBOZU_TEST_EQUAL(t, R);
 	// k = 0, 1, 2^128 - 1
-	std::vector<Lin<F> > zeroBits(CHALLENGE_BIT), oneBits(CHALLENGE_BIT), maxBits(CHALLENGE_BIT);
+	std::vector<Lin<F>> zeroBits(CHALLENGE_BIT), oneBits(CHALLENGE_BIT), maxBits(CHALLENGE_BIT);
 	for (size_t i = 0; i < CHALLENGE_BIT; i++) {
 		zeroBits[i] = cs.allocBit(false);
 		oneBits[i] = cs.allocBit(i == 0);
@@ -180,7 +180,7 @@ void testPoint()
 	// scalar mul with the GLV endomorphism : R = [(2 k1 + 1) + lambda (2 k2 + 1)] P for the challenge c = k1 + 2^64 k2
 	{
 		const size_t n = CHALLENGE_BIT / 2;
-		std::vector<Lin<F> > cBits;
+		std::vector<Lin<F>> cBits;
 		S c, rg;
 		randChallenge(cs, cBits, c, buf);
 		c0 = cs.numCons();
@@ -191,7 +191,7 @@ void testPoint()
 		G::mul(R, P, rg);
 		CYBOZU_TEST_EQUAL(t, R);
 		// with the shared products
-		std::vector<Lin<F> > andBits(n);
+		std::vector<Lin<F>> andBits(n);
 		for (size_t i = 0; i < n; i++) cs.mul(andBits[i], cBits[i], cBits[n + i]);
 		c0 = cs.numCons();
 		PG::scalarMulGLV(cs, pR, pP, cBits.data(), n, E::glvBeta(), andBits.data());
@@ -277,7 +277,7 @@ void testLimbs()
 			CYBOZU_TEST_EQUAL(c.c[0].value, lX.c[0].value);
 			CYBOZU_TEST_EQUAL(c.c[1].value, lX.c[1].value);
 		}
-		std::vector<Lin<F> > bits;
+		std::vector<Lin<F>> bits;
 		uint8_t buf[32];
 		randChallenge(cs, bits, r, buf);
 		if (cases == 3) {
@@ -385,7 +385,7 @@ void testInstance()
 	IG::toNative(U2, cU);
 	CYBOZU_TEST_ASSERT(U == U2);
 	// the challenge agrees with the native one
-	std::vector<Lin<F> > rBits;
+	std::vector<Lin<F>> rBits;
 	uint32_t c0 = cs.numCons();
 	IG::computeChallenge(cs, rBits, cd, cU, cu, cT);
 	printf("computeChallenge numCons=%u\n", cs.numCons() - c0);
@@ -450,7 +450,7 @@ CYBOZU_TEST_AUTO(instance)
 
 /*
 	ScalarInstanceGadget<E> : the instances of E in the circuit over E::Scalar
-	the challenge and the folding agree with NIFS<E, ROScalar<E> >
+	the challenge and the folding agree with NIFS<E, ROScalar<E>>
 */
 template<class E>
 void testScalarInstance()
@@ -462,7 +462,7 @@ void testScalarInstance()
 	typedef typename SG::Strict Strict;
 	typedef typename SG::PointL PointL;
 	typedef typename SG::PointC PointC;
-	typedef NIFS<E, ROScalar<E> > N;
+	typedef NIFS<E, ROScalar<E>> N;
 	ConstraintSystem<F> cs(true);
 	RelaxedR1CSInstance<E> U;
 	R1CSInstance<E> u;
@@ -484,7 +484,7 @@ void testScalarInstance()
 	SG::toNative(U2, cU);
 	CYBOZU_TEST_ASSERT(U == U2);
 	// the challenge agrees with the native one
-	std::vector<Lin<F> > rBits;
+	std::vector<Lin<F>> rBits;
 	uint32_t c0 = cs.numCons();
 	SG::computeChallenge(cs, rBits, cd, cU, cu, cT);
 	printf("scalar computeChallenge numCons=%u\n", cs.numCons() - c0);

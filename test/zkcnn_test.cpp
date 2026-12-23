@@ -444,8 +444,8 @@ void testKZG(const char *name)
 
 CYBOZU_TEST_AUTO(argumentHyperKZG)
 {
-	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2");
-	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
+	testKZG<HyperKZGc2<BnEngine>>("HyperKZGc2");
+	testKZG<HyperKZGc1<BnEngine>>("HyperKZGc1");
 }
 
 // 12 bits : the shape of LeNet for a 3 x 32 x 32 input
@@ -458,7 +458,7 @@ CYBOZU_TEST_AUTO(lenet)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, size, "zkcnn"));
-	typedef ZKCNNArgumentT<BnEngine, HyperKZG<BnEngine> > ZA;
+	typedef ZKCNNArgumentT<BnEngine, HyperKZG<BnEngine>> ZA;
 	const LayerDef def[] = { { 'c', 6, 5, 5, true }, { 'p', 0, 0, 0, false }, { 'c', 16, 5, 5, true }, { 'p', 0, 0, 0, false }, { 'd', 120, 0, 0, true }, { 'd', 84, 0, 0, true }, { 'd', 10, 0, 0, false } };
 	testZK<ZA, mcl::G1, mcl::Fr>("HyperKZG", ck, TensorShape(3, 32, 32), def, 7, 12, 12, true);
 }

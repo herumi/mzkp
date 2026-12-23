@@ -26,7 +26,7 @@ namespace mzkp {
 /*
 	S1, S2: the SNARKs of the primary / secondary relaxed R1CS (RelaxedR1CSSNARK<E, EE> or PreprocessedR1CSSNARK<E, EE>)
 */
-template<class E1, class E2, class S1 = RelaxedR1CSSNARK<E1>, class S2 = RelaxedR1CSSNARK<E2> >
+template<class E1, class E2, class S1 = RelaxedR1CSSNARK<E1>, class S2 = RelaxedR1CSSNARK<E2>>
 struct CompressedSNARKT {
 	typedef typename E1::Scalar F1;
 	typedef typename E2::Scalar F2;
@@ -35,7 +35,7 @@ struct CompressedSNARKT {
 	typedef PublicParamsT<E1, E2> PP;
 	typedef RecursiveSNARKT<E1, E2> RS;
 	typedef typename RS::NIFS1 NIFS1;
-	typedef NIFSRelaxed<E1, ROScalar<E1> > NIFSRelaxed1;
+	typedef NIFSRelaxed<E1, ROScalar<E1>> NIFSRelaxed1;
 	typedef NIFSRelaxed<E2> NIFSRelaxed2;
 
 	struct ProverKey {
@@ -265,13 +265,13 @@ struct CompressedSNARKT {
 // Pedersen + IPA on both curves
 typedef CompressedSNARKT<BnEngine, GrumpkinEngine> CompressedSNARK;
 // HyperKZG on the BN254 side (the primary commitment key must be a KZG key: PublicParams::setupKZG), IPA on the Grumpkin side
-typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKKZGc1;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine>>, RelaxedR1CSSNARK<GrumpkinEngine>> CompressedSNARKKZGc1;
 typedef CompressedSNARKKZGc1 CompressedSNARKKZG;
 // the preprocessing SNARK with HyperKZG on the BN254 side (PublicParams::setupKZG with preprocessing = true), IPA on the Grumpkin side
-typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKPPc1;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc1<BnEngine>>, RelaxedR1CSSNARK<GrumpkinEngine>> CompressedSNARKPPc1;
 typedef CompressedSNARKPPc1 CompressedSNARKPP;
 // the same with HyperKZGc2 (the opening by two commitments). HyperKZGc1 (one commitment) is the default
-typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKKZGc2;
-typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> >, RelaxedR1CSSNARK<GrumpkinEngine> > CompressedSNARKPPc2;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, RelaxedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine>>, RelaxedR1CSSNARK<GrumpkinEngine>> CompressedSNARKKZGc2;
+typedef CompressedSNARKT<BnEngine, GrumpkinEngine, PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine>>, RelaxedR1CSSNARK<GrumpkinEngine>> CompressedSNARKPPc2;
 
 } // mzkp

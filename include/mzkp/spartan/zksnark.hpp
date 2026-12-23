@@ -55,7 +55,7 @@
 
 namespace mzkp {
 
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct ZkR1CSSNARK {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;

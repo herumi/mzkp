@@ -560,7 +560,7 @@ CYBOZU_TEST_AUTO(compressedPP)
 		printf("  hashes + foldings %.1f msec\n", msec(clk));
 		clk.clear();
 		clk.begin();
-		typedef PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine> > PPS;
+		typedef PreprocessedR1CSSNARK<BnEngine, HyperKZGc2<BnEngine>> PPS;
 		CYBOZU_TEST_ASSERT(PPS::verify(cs.snark1, vk.vk1, pp.ck1, Un1));
 		clk.end();
 		printf("  primary (preprocessing + HyperKZG) %.1f msec\n", msec(clk));

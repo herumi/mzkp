@@ -323,7 +323,7 @@ struct ROTranscript {
 	r = (2 k1 + 1) + lambda (2 k2 + 1) for c = k1 + 2^64 k2: local::challengeToGLVScalar)
 	or ROTranscript<E> (SHA-256; only for a folding which no circuit verifies, r = c).
 */
-template<class E, class RO_ = RO<E> >
+template<class E, class RO_ = RO<E>>
 struct NIFS {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -395,7 +395,7 @@ struct NIFS {
 	NIFS for two relaxed pairs (used by the compressed SNARK to fold a random relaxed pair into the running pair)
 	The challenge c = RO_(ppDigest, U1, U2, commT) absorbs both relaxed instances, the folding scalar is RO_::toScalar(c) as NIFS.
 */
-template<class E, class RO_ = RO<E> >
+template<class E, class RO_ = RO<E>>
 struct NIFSRelaxed {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
