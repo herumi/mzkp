@@ -239,7 +239,7 @@ inline size_t nextPow2(size_t n)
 template<class G, class F>
 inline void msm(G& out, const G *pts, const F *sc, size_t n)
 {
-	G::mulVecConstRef(out, pts, sc, n);
+	G::mulVec(out, pts, sc, n);
 }
 
 // the number of the elements (8 bytes) and the elements (4 bytes each), little endian

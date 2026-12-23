@@ -460,7 +460,7 @@ struct HyperKZGc2 : local::HyperKZGBase<E> {
 		F::neg(neg, Rz);
 		sc.push_back(neg);
 		G L;
-		G::mulVecConstRef(L, pts.data(), sc.data(), pts.size());
+		G::mulVec(L, pts.data(), sc.data(), pts.size());
 		// e(L, H) e(-w1, tau H) = 1
 		G Ps[2] = { L, -proof.w[1] };
 		G2 Qs[2] = { vk.H, vk.tauH };
@@ -580,7 +580,7 @@ struct HyperKZGc1 : local::HyperKZGBase<E> {
 			sc.push_back(r4);
 		}
 		G Ps[3];
-		G::mulVecConstRef(Ps[0], pts.data(), sc.data(), pts.size());
+		G::mulVec(Ps[0], pts.data(), sc.data(), pts.size());
 		G::mul(Ps[1], proof.w, r2);
 		G::neg(Ps[2], proof.w);
 		// e(P0, H) e(r^2 W, tau H + tau^2 H) e(-W, tau^3 H) = 1

@@ -298,7 +298,7 @@ struct IPA {
 			sc.push_back(t);
 		}
 		G PHat;
-		G::mulVecConstRef(PHat, pts.data(), sc.data(), pts.size());
+		G::mulVec(PHat, pts.data(), sc.data(), pts.size());
 		PHat += P;
 		// check PHat = aHat gHat + aHat bHat Q
 		G lhs, t;
