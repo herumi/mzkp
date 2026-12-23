@@ -71,7 +71,7 @@ inline F prefixIndicatorEval(const F *r, size_t k, size_t n)
 template<class F>
 struct FracSumProof {
 	F P, Q; // the root
-	std::vector<SumcheckProof<F> > sc; // sc[k - 1]: the sum-check of the layer k (k rounds), k = 1, ..., n - 1
+	std::vector<SumcheckProof<F>> sc; // sc[k - 1]: the sum-check of the layer k (k rounds), k = 1, ..., n - 1
 	std::vector<F> evals; // 4 n values: p(0, rho), p(1, rho), q(0, rho), q(1, rho) of the layer k + 1 for k = 0, ..., n - 1
 
 	void save(local::Writer& w) const
@@ -106,7 +106,7 @@ struct FracSumProof {
 		if (N == 0 || local::nextPow2(N) != N || q.size() != N) return false;
 		const size_t n = log2ceil(N);
 		// lp[k], lq[k]: the layer k
-		std::vector<std::vector<F> > lp(n + 1), lq(n + 1);
+		std::vector<std::vector<F>> lp(n + 1), lq(n + 1);
 		lp[n].swap(p);
 		lq[n].swap(q);
 		for (size_t k = n; k > 0; k--) {
@@ -239,7 +239,7 @@ struct FracSumProof {
 */
 template<class F>
 struct LogUpProof {
-	typedef std::vector<std::vector<F> > Cols;
+	typedef std::vector<std::vector<F>> Cols;
 	FracSumProof<F> fw, ft;
 	std::vector<F> evalW;
 	F evalM;
@@ -349,7 +349,7 @@ public:
 			}
 			if (!dup) slot[pos] = uint32_t(j + 1);
 		}
-		std::vector<std::atomic<uint32_t> > cnt(N);
+		std::vector<std::atomic<uint32_t>> cnt(N);
 		for (size_t j = 0; j < N; j++) cnt[j].store(0, std::memory_order_relaxed);
 		std::atomic<bool> ok(true);
 		parallelFor(n, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, size_t) {
@@ -499,7 +499,7 @@ public:
 	EE: the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= max(2^kw, 2^kt).
 	n >= 2 and N >= 2. Not zero-knowledge.
 */
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct LookupArgumentT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;

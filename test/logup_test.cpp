@@ -165,7 +165,7 @@ CYBOZU_TEST_AUTO(fracSum)
 	the witness : n random rows of the table
 */
 template<class F>
-void makeTable(std::vector<std::vector<F> >& t, size_t numCols, size_t N)
+void makeTable(std::vector<std::vector<F>>& t, size_t numCols, size_t N)
 {
 	t.assign(numCols, std::vector<F>(N));
 	for (size_t j = 0; j < N; j++) {
@@ -179,7 +179,7 @@ void makeTable(std::vector<std::vector<F> >& t, size_t numCols, size_t N)
 }
 
 template<class F>
-void makeWitness(std::vector<std::vector<F> >& w, std::vector<uint32_t>& idx, const std::vector<std::vector<F> >& t, size_t n)
+void makeWitness(std::vector<std::vector<F>>& w, std::vector<uint32_t>& idx, const std::vector<std::vector<F>>& t, size_t n)
 {
 	const size_t N = t[0].size();
 	w.assign(t.size(), std::vector<F>(n));
@@ -479,8 +479,8 @@ void testKZG(const char *name)
 
 CYBOZU_TEST_AUTO(argumentKZG)
 {
-	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2");
-	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
+	testKZG<HyperKZGc2<BnEngine>>("HyperKZGc2");
+	testKZG<HyperKZGc1<BnEngine>>("HyperKZGc1");
 }
 
 // a range check of 2^16 values of 12 bits
@@ -494,5 +494,5 @@ CYBOZU_TEST_AUTO(timing)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, n, "logup"));
-	testArgument<LookupArgumentT<BnEngine, HyperKZG<BnEngine> >, mcl::G1, mcl::Fr>("HyperKZG", ck, 1, n, N, true);
+	testArgument<LookupArgumentT<BnEngine, HyperKZG<BnEngine>>, mcl::G1, mcl::Fr>("HyperKZG", ck, 1, n, N, true);
 }

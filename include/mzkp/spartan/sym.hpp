@@ -13,7 +13,7 @@
 	- the product of two forms which are not constants is a new variable z with the constraint a b = z,
 	- a == b records the constraint a - b = 0 and returns true (the comparison of two constants is the real one),
 	- isZero() of a form which is not a constant records x inv = 1 for a new variable inv and returns false,
-	- Transcript<Sym<F> >::absorb takes the next message of the prover (its variables get the next indices),
+	- Transcript<Sym<F>>::absorb takes the next message of the prover (its variables get the next indices),
 	  and squeeze gives a real challenge as a constant. They are forwarded to SymIO.
 	The result is an R1CS (SymCtx::getShape) whose matrices depend on the challenges, and it is satisfied by the messages
 	and the auxiliary variables (SymCtx::computeWitness) iff the verifier accepts.
@@ -177,7 +177,7 @@ struct SymCtx {
 	std::vector<int32_t> index;
 	std::vector<uint32_t> msgId; // the id of the message variable
 	std::vector<Con> cons;
-	std::vector<std::pair<int, size_t> > auxOps; // (the operation, the index of the constraint) of the auxiliary variables
+	std::vector<std::pair<int, size_t>> auxOps; // (the operation, the index of the constraint) of the auxiliary variables
 	std::vector<size_t> segSize; // the sizes of the messages
 	SymIO<F> *io;
 	bool ok;
@@ -386,7 +386,7 @@ struct SymScope {
 	the transcript of the symbolic verifier: the messages and the challenges are those of SymCtx::io
 */
 template<class F>
-class Transcript<Sym<F> > {
+class Transcript<Sym<F>> {
 	typedef Sym<F> S;
 	SymCtx<F>& ctx_;
 public:

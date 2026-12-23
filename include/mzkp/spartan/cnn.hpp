@@ -171,7 +171,7 @@ struct CNNLayer {
 */
 template<class F>
 struct CNNModel {
-	typedef std::vector<std::vector<F> > Cols;
+	typedef std::vector<std::vector<F>> Cols;
 	enum {
 		TagRelu = 0,
 		TagRange = 1
@@ -184,15 +184,15 @@ struct CNNModel {
 	PackedLayout layModel, layWit;
 	std::vector<size_t> slotW, slotB; // the model (the linear layers)
 	std::vector<size_t> slotQ, slotAct; // the witness. slotAct[l]: the input of the layer l (l >= 1)
-	std::vector<std::vector<size_t> > slotLo;
+	std::vector<std::vector<size_t>> slotLo;
 	size_t slotM;
 	// the blocks of the witness of the lookup
 	PackedLayout layLook;
 	std::vector<size_t> blkAct;
-	std::vector<std::vector<size_t> > blkLo;
+	std::vector<std::vector<size_t>> blkLo;
 	std::vector<size_t> blkScaled; // the block of 2^(bits - w) lo_k of the last limb (valid if scaleBits[l] > 0)
 	std::vector<uint32_t> scaleBits; // bits - w, or 0 if there is no short limb
-	std::vector<std::vector<size_t> > blkPool; // the four blocks of out - in_k
+	std::vector<std::vector<size_t>> blkPool; // the four blocks of out - in_k
 
 	CNNModel() : bits(0), slotM(0) {}
 	// call this at first
@@ -365,7 +365,7 @@ public:
 	Pool:  empty
 */
 struct CNNWeights {
-	std::vector<std::vector<int64_t> > W, bias;
+	std::vector<std::vector<int64_t>> W, bias;
 };
 
 /*
@@ -413,7 +413,7 @@ struct CNNLayerProof {
 template<class F>
 struct CNNCoreProof {
 	LogUpProof<F> logup;
-	std::vector<CNNLayerProof<F> > layer;
+	std::vector<CNNLayerProof<F>> layer;
 	PackedOpenMulti<F> open; // the claims of the witness and the model are reduced to their evaluations at one point
 	void save(local::Writer& w) const
 	{
@@ -489,7 +489,7 @@ struct CNNCore {
 		}
 	}
 	// the values of the three columns of the witness of the lookup at rw from the claims of the layers
-	static void columnsAt(F col[3], const Model& model, const std::vector<CNNLayerProof<F> >& layer, const Vec& rw)
+	static void columnsAt(F col[3], const Model& model, const std::vector<CNNLayerProof<F>>& layer, const Vec& rw)
 	{
 		const PackedLayout& lay = model.layLook;
 		for (int c = 0; c < 3; c++) col[c].clear();
@@ -691,7 +691,7 @@ struct CNNCore {
 	}
 };
 
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct CNNArgumentT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;
@@ -708,7 +708,7 @@ struct CNNArgumentT {
 	// the model of the prover
 	struct ProverModel {
 		CNNWeights weights;
-		std::vector<DenseMatrix<F> > Wm; // the matrices of the weights
+		std::vector<DenseMatrix<F>> Wm; // the matrices of the weights
 		std::vector<Vec> bias;
 		Vec poly; // the packed polynomial of the weights and the biases
 		G comm;

@@ -151,8 +151,8 @@ void testCubic()
 			// a pair can not be copied, and a move takes it out of the source
 			static_assert(!std::is_copy_constructible<typename DS::Precomputed>::value, "Precomputed must not be copyable");
 			static_assert(!std::is_copy_assignable<typename DS::Precomputed>::value, "Precomputed must not be copyable");
-			static_assert(!std::is_copy_constructible<RandomRelaxedPair<E> >::value, "RandomRelaxedPair must not be copyable");
-			static_assert(!std::is_copy_assignable<RandomRelaxedPair<E> >::value, "RandomRelaxedPair must not be copyable");
+			static_assert(!std::is_copy_constructible<RandomRelaxedPair<E>>::value, "RandomRelaxedPair must not be copyable");
+			static_assert(!std::is_copy_assignable<RandomRelaxedPair<E>>::value, "RandomRelaxedPair must not be copyable");
 			typename DS::Precomputed src;
 			CYBOZU_TEST_ASSERT(DS::precompute(src, pp));
 			const RelaxedR1CSInstance<E> U0 = src.pair.U;

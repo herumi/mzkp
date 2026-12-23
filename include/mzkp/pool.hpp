@@ -58,7 +58,7 @@ inline std::mutex& poolRegistryMutex()
 template<class T>
 class VecPool {
 	std::mutex m_;
-	std::vector<std::vector<T> > vecs_; // all are empty with a capacity of POOL_MIN_BYTE or more
+	std::vector<std::vector<T>> vecs_; // all are empty with a capacity of POOL_MIN_BYTE or more
 	VecPool()
 	{
 		std::lock_guard<std::mutex> lk(poolRegistryMutex());
@@ -133,7 +133,7 @@ public:
 	{
 		VecPool& p = instance();
 		std::lock_guard<std::mutex> lk(p.m_);
-		std::vector<std::vector<T> >().swap(p.vecs_);
+		std::vector<std::vector<T>>().swap(p.vecs_);
 	}
 	// the total bytes of the kept buffers
 	static size_t bytes()

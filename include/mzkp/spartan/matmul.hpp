@@ -246,7 +246,7 @@ struct MatMulProof {
 	EE: the evaluation argument (IPA<G> or HyperKZG<E> with a KZG key). The size of the key must be >= the sizes of the tables.
 	Each matrix must have at least two elements. Not zero-knowledge.
 */
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 struct MatMulArgumentT {
 	typedef typename E::Scalar F;
 	typedef typename E::Point G;

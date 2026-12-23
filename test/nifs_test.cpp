@@ -75,7 +75,7 @@ void makeCubicPair(R1CSInstance<E>& U, R1CSWitness<E>& w, const CommitmentKey<ty
 	CYBOZU_TEST_ASSERT(w.commit(U.commW, ck));
 }
 
-template<class E, class RO_ = RO<E> >
+template<class E, class RO_ = RO<E>>
 void testNIFS()
 {
 	typedef typename E::Scalar F;
@@ -191,18 +191,18 @@ CYBOZU_TEST_AUTO(nifs)
 CYBOZU_TEST_AUTO(nifsROScalar)
 {
 #if MZKP_FIELD_BYTE == MZKP_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
-	testNIFS<BnEngine, ROScalar<BnEngine> >();
+	testNIFS<BnEngine, ROScalar<BnEngine>>();
 #endif
 #if MCL_USE_GRUMPKIN != 0
-	testNIFS<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
+	testNIFS<GrumpkinEngine, ROScalar<GrumpkinEngine>>();
 #endif
 }
 
 CYBOZU_TEST_AUTO(nifsROTranscript)
 {
-	testNIFS<BnEngine, ROTranscript<BnEngine> >();
+	testNIFS<BnEngine, ROTranscript<BnEngine>>();
 #if MCL_USE_GRUMPKIN != 0
-	testNIFS<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
+	testNIFS<GrumpkinEngine, ROTranscript<GrumpkinEngine>>();
 #endif
 }
 
@@ -354,20 +354,20 @@ void testNIFSRelaxed()
 
 CYBOZU_TEST_AUTO(nifsRelaxed)
 {
-	testNIFSRelaxed<BnEngine, RO<BnEngine> >();
+	testNIFSRelaxed<BnEngine, RO<BnEngine>>();
 #if MCL_USE_GRUMPKIN != 0
-	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine> >();
+	testNIFSRelaxed<GrumpkinEngine, RO<GrumpkinEngine>>();
 #endif
 #if MZKP_FIELD_BYTE == MZKP_BASE_BYTE // ROScalar needs the fields of the same size (not BLS12-381)
-	testNIFSRelaxed<BnEngine, ROScalar<BnEngine> >();
+	testNIFSRelaxed<BnEngine, ROScalar<BnEngine>>();
 #endif
 #if MCL_USE_GRUMPKIN != 0
-	testNIFSRelaxed<GrumpkinEngine, ROScalar<GrumpkinEngine> >();
+	testNIFSRelaxed<GrumpkinEngine, ROScalar<GrumpkinEngine>>();
 #endif
 	// the SHA-256 version (DirectSNARK)
-	testNIFSRelaxed<BnEngine, ROTranscript<BnEngine> >();
+	testNIFSRelaxed<BnEngine, ROTranscript<BnEngine>>();
 #if MCL_USE_GRUMPKIN != 0
-	testNIFSRelaxed<GrumpkinEngine, ROTranscript<GrumpkinEngine> >();
+	testNIFSRelaxed<GrumpkinEngine, ROTranscript<GrumpkinEngine>>();
 #endif
 }
 
@@ -426,8 +426,8 @@ CYBOZU_TEST_AUTO(roSmall)
 	// the digest
 	CYBOZU_TEST_ASSERT(!(NIFSRelaxed<E>::verify(out, uBig, U, U, T)));
 	// the other oracles absorb u as it is
-	CYBOZU_TEST_ASSERT((NIFSRelaxed<E, ROScalar<E> >::verify(out, digest, U, Ubig, T)));
-	CYBOZU_TEST_ASSERT((NIFSRelaxed<E, ROTranscript<E> >::verify(out, digest, U, Ubig, T)));
+	CYBOZU_TEST_ASSERT((NIFSRelaxed<E, ROScalar<E>>::verify(out, digest, U, Ubig, T)));
+	CYBOZU_TEST_ASSERT((NIFSRelaxed<E, ROTranscript<E>>::verify(out, digest, U, Ubig, T)));
 }
 #endif
 

@@ -56,8 +56,8 @@ struct PoseidonT : Poseidon<F, Param> {
 
 CYBOZU_TEST_AUTO(testVector)
 {
-	testVectors<PoseidonT<mcl::Fr, poseidon_param::BnFr> >(poseidon_param::BnFr_testN, poseidon_param::BnFr_test, 6);
-	testVectors<PoseidonT<mcl::Fp, poseidon_param::BnFp> >(poseidon_param::BnFp_testN, poseidon_param::BnFp_test, 6);
+	testVectors<PoseidonT<mcl::Fr, poseidon_param::BnFr>>(poseidon_param::BnFr_testN, poseidon_param::BnFr_test, 6);
+	testVectors<PoseidonT<mcl::Fp, poseidon_param::BnFp>>(poseidon_param::BnFp_testN, poseidon_param::BnFp_test, 6);
 }
 
 template<class P, class F>

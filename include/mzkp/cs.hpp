@@ -457,7 +457,7 @@ public:
 		The value of x must be less than 2^n (ok = false otherwise).
 		n + 1 constraints
 	*/
-	void toBits(std::vector<Lin<F> >& bits, const Lin<F>& x, size_t n)
+	void toBits(std::vector<Lin<F>>& bits, const Lin<F>& x, size_t n)
 	{
 		uint8_t buf[FIELD_BYTE];
 		memset(buf, 0, sizeof(buf));
@@ -477,7 +477,7 @@ public:
 		strict bit decomposition: bits (bitSize of F) and the value represented by the bits is less than the modulus of F
 		(the decomposition is canonical: a malicious prover cannot use x + p)
 	*/
-	void toBitsStrict(std::vector<Lin<F> >& bits, const Lin<F>& x)
+	void toBitsStrict(std::vector<Lin<F>>& bits, const Lin<F>& x)
 	{
 		const size_t n = F::getBitSize();
 		toBits(bits, x, n);
@@ -489,7 +489,7 @@ public:
 		m_i = 1: eq_new = eq AND bits[i] (if bits[i] = 0 the value is less)
 		m_i = 0: eq AND bits[i] = 0 (bits[i] must be 0 while the prefix is equal)
 	*/
-	void assertLessThanModulus(const std::vector<Lin<F> >& bits)
+	void assertLessThanModulus(const std::vector<Lin<F>>& bits)
 	{
 		const size_t n = F::getBitSize();
 		assert(bits.size() == n);
@@ -523,7 +523,7 @@ public:
 	// x is in [0, 2^n): n + 1 constraints
 	void assertRange(const Lin<F>& x, size_t n)
 	{
-		std::vector<Lin<F> > bits;
+		std::vector<Lin<F>> bits;
 		toBits(bits, x, n);
 	}
 

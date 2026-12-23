@@ -182,7 +182,7 @@ struct HyperKZGBase {
 		F zero;
 		zero.clear();
 		// fold
-		std::vector<std::vector<F> > P(ell);
+		std::vector<std::vector<F>> P(ell);
 		local::poolCopy(P[0], poly);
 		for (size_t i = 0; i + 1 < ell; i++) {
 			const std::vector<F>& src = P[i];

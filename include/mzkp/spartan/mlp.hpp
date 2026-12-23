@@ -37,7 +37,7 @@ struct MLPModel : CNNModel<F> {
 */
 typedef CNNWeights MLPWeights;
 
-template<class E, class EE = IPA<typename E::Point> >
+template<class E, class EE = IPA<typename E::Point>>
 using MLPArgumentT = CNNArgumentT<E, EE>;
 
 } // mzkp

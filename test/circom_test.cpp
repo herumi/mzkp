@@ -59,7 +59,7 @@ struct BinWriter {
 	}
 };
 
-typedef std::vector<std::pair<uint32_t, Fr> > LC;
+typedef std::vector<std::pair<uint32_t, Fr>> LC;
 
 /*
 	y = x^3 + x + c (y : public output, c : public input, x : private input)

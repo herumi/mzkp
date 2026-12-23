@@ -117,7 +117,7 @@ struct PackedClaim {
 */
 template<class F>
 struct PackedOpenProof {
-	typedef std::vector<PackedClaim<F> > Claims;
+	typedef std::vector<PackedClaim<F>> Claims;
 	SumcheckProof<F> sc;
 	F eval;
 
@@ -223,7 +223,7 @@ public:
 */
 template<class F>
 struct PackedOpenMulti {
-	typedef std::vector<PackedClaim<F> > Claims;
+	typedef std::vector<PackedClaim<F>> Claims;
 	SumcheckProof<F> sc;
 	std::vector<F> evals;
 
@@ -283,7 +283,7 @@ public:
 		F c;
 		std::vector<F> total;
 		start(c, total, claims, T);
-		std::vector<MultilinearPoly<F> > A(m), B(m);
+		std::vector<MultilinearPoly<F>> A(m), B(m);
 		F pw = 1;
 		for (size_t i = 0; i < m; i++) {
 			std::vector<F> a;

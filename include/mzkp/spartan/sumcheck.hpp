@@ -73,7 +73,7 @@ struct SumcheckInstance {
 template<class F>
 struct SumcheckProof {
 	typedef MultilinearPoly<F> MP;
-	std::vector<std::vector<F> > polys; // the compressed round polynomials
+	std::vector<std::vector<F>> polys; // the compressed round polynomials
 
 	size_t numRounds() const { return polys.size(); }
 	void save(local::Writer& w) const
@@ -172,7 +172,7 @@ public:
 			const size_t half = size_t(1) << (n - 1 - j);
 			const bool bind = j > 0;
 			const F *rPrev = bind ? &r[j - 1] : 0;
-			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+			local::Sum3<F> acc = parallelSum<local::Sum3<F>>(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 				F t, u, dP0, dP1, dQ0, dQ1, dE, a0, a1, b0, b1, em;
 				for (size_t i = begin; i < end; i++) {
 					if (bind) {
@@ -288,7 +288,7 @@ public:
 			const size_t L2 = e2.size();
 			assert(e1.size() * L2 == half);
 			// v[0] = t(0), v[1] = the leading coefficient of t
-			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+			local::Sum3<F> acc = parallelSum<local::Sum3<F>>(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 				F t, dA, dB, u0, u2;
 				size_t i = begin;
 				while (i < end) {
@@ -445,7 +445,7 @@ public:
 					z[e] *= omr;
 				}
 			};
-			local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), (std::max)(LO, HI), local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+			local::Sum3<F> acc = parallelSum<local::Sum3<F>>(local::Sum3<F>(), (std::max)(LO, HI), local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 				F t, dA, dB;
 				for (size_t i = begin; i < end; i++) {
 					if (bind) {
@@ -538,7 +538,7 @@ public:
 				const F *rPrev = bind ? &r[j - 1] : 0;
 				F *az = A[i].Z.data();
 				F *bz = B[i].Z.data();
-				local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+				local::Sum3<F> acc = parallelSum<local::Sum3<F>>(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 					F t, dA, dB;
 					for (size_t k = begin; k < end; k++) {
 						if (bind) {
@@ -586,7 +586,7 @@ public:
 		The verifier checks e = eq~(tau, r) prod_k evals[k] for e of verify with degreeBound = D.size() + 1.
 	*/
 	static constexpr size_t MaxProd = 6;
-	bool proveProdWithEq(std::vector<F>& r, std::vector<F>& evals, const F& claim, const std::vector<F>& tau, std::vector<std::vector<F> >& D, Transcript<F>& T)
+	bool proveProdWithEq(std::vector<F>& r, std::vector<F>& evals, const F& claim, const std::vector<F>& tau, std::vector<std::vector<F>>& D, Transcript<F>& T)
 	{
 		const size_t n = tau.size();
 		const size_t K = D.size();
@@ -693,7 +693,7 @@ public:
 		An instance with n_i < n is constant in the first n - n_i rounds and joins the last n_i rounds.
 		evals[i] = P_i(r[n - n_i ..]).
 	*/
-	bool proveBatchEval(std::vector<F>& r, std::vector<F>& evals, const std::vector<F>& claims, std::vector<MP>& P, const std::vector<std::vector<F> >& points, const std::vector<F>& coeffs, Transcript<F>& T)
+	bool proveBatchEval(std::vector<F>& r, std::vector<F>& evals, const std::vector<F>& claims, std::vector<MP>& P, const std::vector<std::vector<F>>& points, const std::vector<F>& coeffs, Transcript<F>& T)
 	{
 		const size_t m = P.size();
 		if (claims.size() != m || points.size() != m || coeffs.size() != m) return false;
@@ -734,7 +734,7 @@ public:
 					const F *rPrev = bind ? &r[j - 1] : 0;
 					F *pz = P[i].Z.data();
 					F *ez = Eq[i].Z.data();
-					local::Sum3<F> acc = parallelSum<local::Sum3<F> >(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
+					local::Sum3<F> acc = parallelSum<local::Sum3<F>>(local::Sum3<F>(), half, local::SC_MIN_CHUNK, [&](size_t begin, size_t end, local::Sum3<F>& s) {
 						F t2, dA2, dB2;
 						for (size_t k = begin; k < end; k++) {
 							if (bind) {

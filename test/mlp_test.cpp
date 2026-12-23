@@ -45,7 +45,7 @@ void testPacked()
 	CYBOZU_TEST_EQUAL(lay.numVars, size_t(7)); // 32 + 32 + 8 + 8 + 4 + 2 + 1 = 87
 	std::vector<F> poly(lay.size());
 	for (size_t i = 0; i < poly.size(); i++) poly[i].clear();
-	std::vector<std::vector<F> > slot(lay.vars.size());
+	std::vector<std::vector<F>> slot(lay.vars.size());
 	std::vector<bool> used(lay.size());
 	for (size_t i = 0; i < slot.size(); i++) {
 		const size_t n = size_t(1) << lay.vars[i];
@@ -187,7 +187,7 @@ void testPackedMulti(size_t numPoly)
 	typedef PackedClaim<F> C;
 	const size_t varsTbl[3][4] = { { 2, 3, 0, 1 }, { 5, 4, 5, 2 }, { 0, 1, 0, 0 } };
 	std::vector<PackedLayout> lay(numPoly);
-	std::vector<std::vector<F> > poly(numPoly);
+	std::vector<std::vector<F>> poly(numPoly);
 	std::vector<typename P::Claims> claims(numPoly);
 	size_t n = 0;
 	for (size_t i = 0; i < numPoly; i++) {
@@ -599,8 +599,8 @@ void testKZG(const char *name)
 
 CYBOZU_TEST_AUTO(argumentHyperKZG)
 {
-	testKZG<HyperKZGc2<BnEngine> >("HyperKZGc2");
-	testKZG<HyperKZGc1<BnEngine> >("HyperKZGc1");
+	testKZG<HyperKZGc2<BnEngine>>("HyperKZGc2");
+	testKZG<HyperKZGc1<BnEngine>>("HyperKZGc1");
 }
 
 // 12 bits : 64 -> 32 -> 10
@@ -613,7 +613,7 @@ CYBOZU_TEST_AUTO(bits12)
 	srs.getG2Bytes(g2);
 	CommitmentKey<mcl::G1> ck;
 	CYBOZU_TEST_ASSERT(ck.setupFromSRS(srs.tauG1, g2, size, "mlp"));
-	typedef MLPArgumentT<BnEngine, HyperKZG<BnEngine> > MA;
+	typedef MLPArgumentT<BnEngine, HyperKZG<BnEngine>> MA;
 	const LayerDef def[] = { { 32, true }, { 10, false } };
 	testMLP<MA, mcl::G1, mcl::Fr>("HyperKZG", ck, 64, def, 2, 12, 12, true);
 	testMLP<MA, mcl::G1, mcl::Fr>("HyperKZG", ck, 64, def, 2, 12, 12);
