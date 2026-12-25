@@ -18,7 +18,7 @@ The comparison of mzkp with other implementations on bn254 (2026-12-17). See [Ti
 |---|---|
 | mzkp | 8875a5d (mcl 7e2f963c) |
 | [microsoft/Nova](https://github.com/microsoft/Nova) | 01b1e2d |
-| [gnark](https://github.com/Consensys/gnark) | 4807887a (gnark-crypto f708dfb8e) |
+| [gnark](https://github.com/Consensys-Incorporated/gnark) | 4807887a (gnark-crypto f708dfb8e) |
 | [rapidsnark](https://github.com/iden3/rapidsnark) | 81eddf1 |
 
 ## IVC: microsoft/Nova
